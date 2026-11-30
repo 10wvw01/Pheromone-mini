@@ -270,7 +270,7 @@ func (app *App) addDependencies(deps []dependency, names map[string][]contract.F
 	return nil
 }
 
-// addRules 按 V0.6 §7.2–7.4 校验规则，保留同一数据桶的各条规则供独立匹配。
+// addRules 按 V0.6 §7.2–7.4 校验规则，按 Bucket 保存规则，供运行时按优先级匹配。
 func (app *App) addRules(rules []trigger, names map[string][]contract.FunctionIdentity) error {
 	seen := make(map[string]bool)
 	for i, t := range rules {

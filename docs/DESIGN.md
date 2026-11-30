@@ -580,7 +580,7 @@ AND
 event.Key == trigger.KeyName
 ~~~
 
-### 7.4 功能点 EVT-05：同 Bucket 多 Trigger 独立处理
+### 7.4 功能点 EVT-05：同 Bucket 多 Trigger 的匹配优先级
 
 一个 Bucket 可以关联多条 Trigger。先匹配该 Bucket 下全部 BY_NAME 规则。至少一条精确命中时，仅为这些规则生成任务。无精确命中时，为该 Bucket 下全部 IMMEDIATE 规则生成任务。多个任务可以共享同一 data_addr。
 
@@ -1801,7 +1801,7 @@ Fake Pool 使用真实 TaskPool 类型且完成复制 / 拒绝 / 异步消费自
 
 ### EVT-05：同 Bucket 多 Trigger
 - **优先级：** P0
-- **行为：** 每条命中 Trigger 独立生成 Task。
+- **行为：** 每条被选中的 Trigger 独立生成 Task。优先选择精确命中的 BY_NAME 规则，无精确命中时选择 IMMEDIATE 规则。
 - **验收：** 不漏触发、不合并不同目标。
 
 ### EVT-06：DIRECT 与 Trigger 路径隔离

@@ -6,7 +6,7 @@
 go run ./examples
 ```
 
-程序先调用真实的 `api.TriggerInit` 注册三个 App，再由示例 SDK 调用真实的 `api.EventTriggerNotify`。Mock Pool 逐项出队，消费任务携带的批数据地址。示例校验 主流水 10 个任务及 1 个兜底任务的顺序、五字段入队契约、各 App 的最终结果，以及 BY_NAME 优先、IMMEDIATE 兜底和 DIRECT 优先的行为。任何校验失败都会以非零状态退出，成功时最后一行是 `E2E passed`。
+程序先调用真实的 `api.TriggerInit` 注册三个 App，再由示例 SDK 调用真实的 `api.EventTriggerNotify`。Mock Pool 逐项出队，消费任务携带的批数据地址。示例校验主流水 10 个任务及 1 个兜底任务的顺序、五字段入队契约、各 App 的最终结果，以及 BY_NAME 优先、IMMEDIATE 兜底和 DIRECT 优先的行为。任何校验失败都会以非零状态退出，成功时最后一行是 `E2E passed`。
 
 ## 三个 App 的调用链
 

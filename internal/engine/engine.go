@@ -181,7 +181,7 @@ func (r *Runtime) beginNotify(event contract.DataReadyEvent, source contract.Fun
 	return app, app.Buckets[event.Bucket], nil
 }
 
-// Notify selects DIRECT first, then evaluates the matching App's bucket rules.
+// Notify tries DIRECT first, then exact BY_NAME matches, then IMMEDIATE fallback.
 func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.FunctionIdentity) error {
 	app, rules, err := r.beginNotify(event, source)
 	if err != nil {

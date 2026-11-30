@@ -6,7 +6,7 @@
 go run ./examples
 ```
 
-程序先调用真实的 `api.TriggerInit` 注册三个 App，再由示例 SDK 调用真实的 `api.EventTriggerNotify`。Mock Pool 逐项出队，消费任务携带的批数据地址。示例校验 10 个任务的顺序、五字段入队契约、各 App 的最终结果，以及 BY_NAME 不命中和 DIRECT 抢占普通规则的行为。任何校验失败都会以非零状态退出，成功时最后一行是 `E2E passed`。
+程序先调用真实的 `api.TriggerInit` 注册三个 App，再由示例 SDK 调用真实的 `api.EventTriggerNotify`。Mock Pool 逐项出队，消费任务携带的批数据地址。示例校验 主流水 10 个任务及 1 个兜底任务的顺序、五字段入队契约、各 App 的最终结果，以及 BY_NAME 优先、IMMEDIATE 兜底和 DIRECT 优先的行为。任何校验失败都会以非零状态退出，成功时最后一行是 `E2E passed`。
 
 ## 三个 App 的调用链
 
@@ -20,7 +20,7 @@ go run ./examples
 
 跨 App 依赖由示例业务流程控制。等 `ingest` 的批次提交后，Actor 才启动 `score`。等 `score` 的批次也提交后，Actor 再启动 `report`。每个 App 的入口事件均携带本 App 的地址和会话，业务函数通过 SDK 显式读取其他 App 的结果。读取本身不会发送通知。产出新批次时，SDK 只在当前 App 下提交并通知，来源函数也属于当前 App。生产中的跨 App 读取权限和数据回收由实际 SDK 负责。
 
-`triggers[].bucket` 定义普通触发规则所在的 Bucket。BY_NAME 的 `primitive.key_name` 对应事件的 `Key`，例如 `ingest/normalized/Ready` 不命中 `ready`。DIRECT 由 `dependencies` 声明，函数引用在当前 App 内解析。示例中 `ingest/validated` 同时配置了普通规则，`validate` 的 DIRECT 命中后只生成 `enrich`。旧配置迁移时删除顶层 `buckets` 和各处 `trigger_option`。
+`triggers[].bucket` 定义普通触发规则所在的 Bucket。`ingest/normalized` 同时配置两种规则。`Key=ready` 精确命中 BY_NAME，只派发 `validate`。`Key=REady` 没有精确命中，回退到 IMMEDIATE，只派发 `fallback`，预期输出 `ingest/result/fallback = [999]`。DIRECT 由 `dependencies` 声明，函数引用在当前 App 内解析。示例中 `ingest/validated` 同时配置了普通规则，`validate` 的 DIRECT 命中后只生成 `enrich`。旧配置迁移时删除顶层 `buckets` 和各处 `trigger_option`。
 
 ## 上游接口
 

@@ -28,13 +28,11 @@ func run() error {
 	}
 
 	sdk := make(demoSDK)
-	actor := api.FunctionIdentity{}
-	// Key 区分大小写；此事件不应入队。后续 DIRECT 命中也不能触发 fallback。
-	if err := sdk.commit(batchKey{"ingest", "normalized", "Ready"}, session, []int{999}, actor); err != nil {
+	// REady 只命中 normalized 的 IMMEDIATE。主流水后续提交 ready 时只应生成 validate。
+	if err := runChain(sdk, batchKey{"ingest", "normalized", "REady"}, []int{999}, []step{
+		{"fallback", batchKey{"ingest", "result", "fallback"}, mapValues(func(n int) int { return n })},
+	}, []int{999}); err != nil {
 		return err
-	}
-	if unexpected, ok := mockpool.TryDequeue(); ok {
-		return fmt.Errorf("unexpected task for nonmatching key: %+v", unexpected)
 	}
 
 	ingestResult := batchKey{"ingest", "result", "ready"}

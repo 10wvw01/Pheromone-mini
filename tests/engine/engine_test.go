@@ -209,7 +209,7 @@ func FuzzNotify(f *testing.F) {
 	})
 }
 
-func TestIndependentRuleDescriptors(t *testing.T) {
+func TestByNamePriorityAndImmediateFallback(t *testing.T) {
 	body, err := os.ReadFile(samplePath)
 	if err != nil {
 		t.Fatal(err)
@@ -227,11 +227,14 @@ func TestIndependentRuleDescriptors(t *testing.T) {
 	})
 	t.Cleanup(r.Close)
 	assertCode(t, r.Init("app.json"), 0)
-	// Both triggers address the same target and must still submit separately.
-	evt := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_shared", Key: "ready", SessionID: "session"}
-	assertCode(t, r.Notify(evt, contract.FunctionIdentity{}), 0)
-	if len(submitted) != 2 || submitted[0] != submitted[1] || submitted[0].DataAddr != evt.DataAddr {
-		t.Fatalf("TEST-EVT-04/TSK-07: wrong independent tasks: %+v", submitted)
+	evt := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_shared", SessionID: "session"}
+	for _, key := range []string{"ready", "REady"} {
+		submitted = nil
+		evt.Key = key
+		assertCode(t, r.Notify(evt, contract.FunctionIdentity{}), 0)
+		if len(submitted) != 1 || submitted[0].FuncName != "processor" || submitted[0].DataAddr != evt.DataAddr {
+			t.Fatalf("key %q: want one processor task, got %+v", key, submitted)
+		}
 	}
 }
 

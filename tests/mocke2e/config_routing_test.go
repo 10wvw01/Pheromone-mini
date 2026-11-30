@@ -173,7 +173,6 @@ func (l *routingLane) stage(index, motif, width int, previous flowResult) flowRe
 		l.rule(in.bucket, in.key, target)
 		l.expect(in, observer)
 		l.expect(in, observer)
-		l.expect(in, observer)
 		return l.expect(in, target)
 	case 3:
 		const exact = " Å键 "

@@ -50,7 +50,7 @@ V0.6 以 Pheromone 的两级调度、Data Bucket 和 Trigger 设计为基础，�
 | Function 资源 | 保留 CPU / Memory / GPU / Disk / Network Resource 字段；Task Router 必查 CPU / Memory，按需检查 GPU / Disk / Network；不定义未经确认的 Execution |
 | DIRECT | 独立依赖路径；(so_name, func_name) → 目标函数标识列表 |
 | Trigger | IMMEDIATE、BY_NAME |
-| 多 Trigger | 一个 Bucket 可关联多条 Trigger；逐条匹配，逐条生成任务 |
+| 多 Trigger | 一个 Bucket 可关联多条 Trigger。优先派发全部 BY_NAME 精确命中项，无精确命中时派发 IMMEDIATE |
 | DIRECT 优先级 | 来源标识存在 DIRECT 目标时走 DIRECT；否则执行 Bucket Trigger 匹配 |
 | DataReadyEvent | AppName、Bucket、Key、SessionID、DataAddr |
 | 通知参数 | DataReadyEvent 包含 AppName、Bucket、Key、SessionID、DataAddr，来源 FunctionIdentity 单独传入 |
@@ -566,7 +566,7 @@ direct_index[app_name][(so_name, func_name)] -> [{目标函数标识}]
 
 ### 7.2 功能点 EVT-03：Immediate 匹配
 
-Immediate 表示该 Bucket 收到有效数据就绪事件时命中；每条匹配规则独立生成 TaskAction。
+该 Bucket 收到有效数据就绪事件且没有 BY_NAME 精确命中时，所有 IMMEDIATE 规则各生成一个 TaskAction。
 
 ### 7.3 功能点 EVT-04：ByName 精确匹配
 
@@ -582,7 +582,7 @@ event.Key == trigger.KeyName
 
 ### 7.4 功能点 EVT-05：同 Bucket 多 Trigger 独立处理
 
-一个 Bucket 可以关联多条 Trigger。事件到达后逐条匹配；每条命中的 Trigger 单独生成 TaskAction；每个目标任务单独构建 TaskInvocation。多个任务可以共享同一 data_addr。
+一个 Bucket 可以关联多条 Trigger。先匹配该 Bucket 下全部 BY_NAME 规则。至少一条精确命中时，仅为这些规则生成任务。无精确命中时，为该 Bucket 下全部 IMMEDIATE 规则生成任务。多个任务可以共享同一 data_addr。
 
 ### 7.5 功能点 EVT-06：DIRECT 与 Bucket Trigger 路径隔离
 
@@ -889,7 +889,7 @@ func EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) e
 1. 检查初始化状态。随后检查 AppName、Bucket、Key、SessionID 和 DataAddr。
 2. 按事件 AppName 查找已注册 App。来源非零时，三元组必须精确匹配该 App 已注册的函数。
 3. 来源命中 DIRECT 时，为每个目标生成任务，跳过 Bucket 规则。
-4. 否则在当前 App 查找 Bucket 对应的规则。IMMEDIATE 匹配 Bucket，BY_NAME 再精确匹配 Key。每条命中规则各生成一个任务。
+4. 否则在当前 App 查找 Bucket 对应的规则。优先为 Key 精确匹配的 BY_NAME 规则各生成一个任务。无精确匹配时，为该 Bucket 下的 IMMEDIATE 规则各生成一个任务。
 5. Router 先做资源准入，再提交五字段请求。资源不足、探测或计算失败、Pool 暂时无容量时，按 Delay Queue 配置处理。
 
 延时调度为模块内部异步处理；资源失败和 Pool NoCapacity 共用现有配置，不新增 API。任务首次因任一可延时原因等待时建立 deadline，后续重试和原因切换不重置；到期优先终止。
@@ -1514,7 +1514,7 @@ A、B 可在上下游开发期间独立执行。不同层次的状态、缺陷�
 | TEST-EVT-01 | Immediate Bucket 收到事件 | 命中 |
 | TEST-EVT-02 | ByName Bucket + Key 完全匹配 | 命中 |
 | TEST-EVT-03 | ByName Key 不匹配 | 不命中 |
-| TEST-EVT-04 | 同 Bucket 两条 Trigger 均命中 | 生成两个独立 Task |
+| TEST-EVT-04 | 同 Bucket 多条规则满足同一优先级 | 每条被选规则各生成一个 Task |
 | TEST-EVT-05 | 当前 App 下没有 Bucket 规则，来源也无 DIRECT 目标 | 成功返回，生成零个任务 |
 | TEST-EVT-06 | event.Key 为空 | 返回 ErrInvalidArgument |
 | TEST-EVT-07 | 未支持的 Bucket Trigger 原语或非 DIRECT 依赖 | TriggerInit 返回 ErrInvalidConfig（1004），不发布该 App |
@@ -1791,7 +1791,7 @@ Fake Pool 使用真实 TaskPool 类型且完成复制 / 拒绝 / 异步消费自
 
 ### EVT-03：Immediate
 - **优先级：** P0
-- **行为：** Bucket 收到有效事件时命中 Immediate。
+- **行为：** Bucket 收到有效事件且没有 BY_NAME 精确命中时，派发 Immediate。
 - **验收：** 目标 func_name 正确。
 
 ### EVT-04：ByName
@@ -1994,7 +1994,7 @@ Pheromone 的 Trigger 输入核心是 BucketKey（Bucket、Key、Session）；Tr
 - [trigger.hpp：BucketKey、TriggerAction、ImmediateTrigger、ByNameTrigger](https://github.com/MincYu/pheromone/blob/4d22677aa20dd94069da06d47ec2608504bf6bf4/common/include/trigger.hpp)
 - [notify_handler.cpp：遍历 Bucket Trigger 列表](https://github.com/MincYu/pheromone/blob/4d22677aa20dd94069da06d47ec2608504bf6bf4/src/coordinator/notify_handler.cpp)
 
-V0.6 保留 Immediate、ByName、同 Bucket 多 Trigger 独立匹配和 Trigger Option 0 / 1 / 2。
+V0.6 支持 IMMEDIATE 和 BY_NAME。同 Bucket 优先选择全部 BY_NAME 精确命中项，未精确命中时派发 IMMEDIATE。
 
 ## A.5 Data Bucket 与通知字段
 

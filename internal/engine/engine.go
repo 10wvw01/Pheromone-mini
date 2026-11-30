@@ -207,8 +207,18 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 		}
 		return nil
 	}
+	matchedByName := false
 	for _, rule := range rules {
-		if rule.Key == "" || rule.Key == event.Key {
+		if rule.Key == event.Key {
+			dispatch(rule.Action, "TRIGGER", rule.Name)
+			matchedByName = true
+		}
+	}
+	if matchedByName {
+		return nil
+	}
+	for _, rule := range rules {
+		if rule.Key == "" {
 			dispatch(rule.Action, "TRIGGER", rule.Name)
 		}
 	}

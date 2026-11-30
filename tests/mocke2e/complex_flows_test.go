@@ -111,8 +111,7 @@ func complexFlows() []flowCase {
 			name:   "same-target-immediate-and-by-name",
 			apps:   app([]flowRule{immediate("input", "A"), immediate("mid", "B"), named("mid", "a", "B"), named("mid", "a", "Z")}),
 			inputs: seed, relays: []flowRelay{relay("A", "mid", "a")},
-			want: []flowResult{want("A", "input", "k", "A[seed]"), want("B", "mid", "a", "B[A[seed]]"),
-				want("B", "mid", "a", "B[A[seed]]"), want("Z", "mid", "a", "Z[A[seed]]")},
+			want: []flowResult{want("A", "input", "k", "A[seed]"), want("B", "mid", "a", "B[A[seed]]"), want("Z", "mid", "a", "Z[A[seed]]")},
 		},
 		{
 			name: "concurrent-sessions-sharing-a-key", concurrent: true,

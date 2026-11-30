@@ -216,3 +216,8 @@ func (l *Linux) number(path string) (uint64, error) {
 	}
 	return n, nil
 }
+
+// NewSystem selects the host resource probe on Linux.
+func NewSystem(clock timing.Clock) Probe {
+	return NewLinux(clock, nil)
+}

@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || windows
 
 package mocke2e
 
@@ -10,10 +10,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -107,6 +107,7 @@ func (p *fakePool) audit() []poolAttempt {
 type mockSDK struct {
 	mu        sync.Mutex
 	mem       [][]byte
+	pins      runtime.Pinner
 	committed map[api.DataReadyEvent]api.DataReadyEvent
 	lengths   map[unsafe.Pointer]int
 	events    map[unsafe.Pointer]api.DataReadyEvent
@@ -121,12 +122,15 @@ func (s *mockSDK) commit(event api.DataReadyEvent, source api.FunctionIdentity, 
 			return api.DataReadyEvent{}, errors.New("attempt to overwrite immutable object")
 		}
 	} else {
-		buf, err := syscall.Mmap(-1, 0, max(1, len(data)), syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_PRIVATE|syscall.MAP_ANON)
+		buf, err := allocateBatch(max(1, len(data)))
 		if err != nil {
 			s.mu.Unlock()
 			return api.DataReadyEvent{}, err
 		}
 		copy(buf, data)
+		if runtime.GOOS == "windows" {
+			s.pins.Pin(&buf[0])
+		}
 		s.mem = append(s.mem, buf)
 		a = event
 		a.DataAddr = unsafe.Pointer(&buf[0])
@@ -139,8 +143,9 @@ func (s *mockSDK) commit(event api.DataReadyEvent, source api.FunctionIdentity, 
 }
 
 func (s *mockSDK) close(t *testing.T) {
+	s.pins.Unpin()
 	for _, b := range s.mem {
-		if err := syscall.Munmap(b); err != nil {
+		if err := releaseBatch(b); err != nil {
 			t.Error(err)
 		}
 	}

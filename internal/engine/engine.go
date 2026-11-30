@@ -60,7 +60,7 @@ func New(d Dependencies) *Runtime {
 		d.Clock = timing.System{}
 	}
 	if d.Probe == nil {
-		d.Probe = resource.NewLinux(d.Clock, nil)
+		d.Probe = resource.NewSystem(d.Clock)
 	}
 	if d.Logger == nil {
 		d.Logger = slog.Default()

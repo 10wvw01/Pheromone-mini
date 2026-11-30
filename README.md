@@ -34,6 +34,16 @@ go vet ./...
 go test -race -count=1 ./...
 ```
 
-上游从 `triggerEngine/api` 调用 `TriggerInit` 和 `EventTriggerNotify`。同一进程内的各 App 共用一个下游 Pool，由下游管理。当前绑定到根目录 `mockpool`；真实 Pool 接入时替换 `internal/engine/pool.go` 的入队适配。Router 默认通过 Linux 资源接口完成准入。
+Windows x64 上可在 PowerShell 使用 Go 1.26.2 执行：
+
+```powershell
+go build ./...
+go test -count=1 ./...
+go run ./examples
+```
+
+Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存和磁盘空间，沿用现有资源准入及失败处理。CPU 可用量是单处理器组的系统负载估算，内存使用系统物理内存统计。涉及 Windows Job Object 配额的部署应提供与实际配额对应的资源探测器。Windows 默认探测器对多处理器组、GPU 和网络带宽需求返回探测失败。
+
+上游从 `triggerEngine/api` 调用 `TriggerInit` 和 `EventTriggerNotify`。同一进程内的各 App 共用一个下游 Pool，由下游管理。当前绑定到根目录 `mockpool`；真实 Pool 接入时替换 `internal/engine/pool.go` 的入队适配。Router 默认通过运行平台的资源接口完成准入。
 
 测试代码、辅助包和测试数据统一放在 `tests/` 目录。全量测试包含 100 个复杂 `app.json` 配置路由场景（`TestComplexConfigRouting`）和 100 个复杂流程场景（`TestComplexDataDriven`）。

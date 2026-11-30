@@ -1379,10 +1379,10 @@ CPU / Memory 总是检查。GPU 声明 required=true 或任一 GPU 数值非零�
 
 ### 16.2 构建要求
 
-- Linux 环境。
+- Linux 或 Windows x64。
 - Go 工具链版本由项目构建环境统一锁定。
 - 使用 gofmt。
-- Resource Probe 依赖 Linux procfs / cgroup 文件接口。
+- Linux 默认 Resource Probe 使用 procfs / cgroup。Windows 默认 Resource Probe 使用 Win32 CPU、物理内存和磁盘接口，按单处理器组估算可用 CPU。Windows Job Object 配额需要适配器。默认探测器遇到多处理器组、GPU 或网络带宽需求时返回探测失败。
 - CI 至少执行 go test ./...、go vet ./... 和 go test -race ./...；并增加配置 / 事件模糊测试、Mock 端到端及资源原始样本 / 目标环境检查。测试设施就绪后执行，不能把设计要求当成已运行结果。
 
 ### 16.3 实现顺序
@@ -2535,7 +2535,7 @@ Mock 与被测模块引用同一份生产类型及接口定义，编译时检查
 
 ## E.3 Mock SDK 与数据内存
 
-1. 基础链路夹具使用 Linux mmap 分配的稳定内存，保存输入数据与长度，完成写入后才通知。不得把未固定 Go Heap 指针作为异步借用数据地址。
+1. 基础链路夹具在 Linux 使用 mmap 分配内存，在 Windows 固定 Go 批数据缓冲区，保存输入数据与长度，完成写入后才通知。不得把未固定 Go Heap 指针作为异步借用数据地址。
 2. 测试函数通过测试用 Object SDK 辅助层写出新对象；写入完成后调用真实 EventTriggerNotify。来源标识从当前执行任务的 AppName、SOName 和 FuncName 注入，外部 Actor 传 FunctionIdentity{}。
 3. 同一 App / Session / Bucket / Key 的测试对象写入后保持不可变；使用不同 Key 表示新对象，不通过覆盖旧对象制造生命周期歧义。
 4. 夹具持有全部测试映射，直到事件发生器停止、在途通知退出、内部延时项结束且 Fake Pool 消费退出，才统一解除映射；断言前后字节内容和地址一致性。

@@ -182,12 +182,14 @@ func TestSharedSnapshots(t *testing.T) {
 	out := make(chan sampleResult, workers)
 	start := make(chan struct{})
 	var done sync.WaitGroup
+	done.Add(workers)
 	for range workers {
-		done.Go(func() {
+		go func() {
+			defer done.Done()
 			<-start
 			s, err := p.Read(t.Context(), config.Domain{}, contract.FunctionInfo{})
 			out <- sampleResult{s, err}
-		})
+		}()
 	}
 	close(start)
 	waitTimer(t, clock, 100*time.Millisecond)
@@ -407,6 +409,124 @@ func TestBandwidthIntegerPrecision(t *testing.T) {
 	}
 	if dim, err := resource.Evaluate(req.Resource, result.s); err != nil || dim != "network" {
 		t.Fatalf("one Mbps missing at uint64 max: dimension=%q error=%v", dim, err)
+	}
+}
+
+func TestBackgroundSamplingPrewarmsAndRefreshesSharedSnapshots(t *testing.T) {
+	clock := testclock.New()
+	read := fileReader(clock, files(t, "host"), nil)
+	var cpuReads, memoryReads, networkReads atomic.Int64
+	probe := resource.NewLinuxWithSystemReaders(clock, nil, func(path string) ([]byte, error) {
+		switch path {
+		case "/proc/stat":
+			cpuReads.Add(1)
+		case "/proc/meminfo":
+			memoryReads.Add(1)
+		case "/proc/net/dev":
+			networkReads.Add(1)
+		}
+		return read(path)
+	}, nil)
+	domain := config.Domain{NetworkInterface: "eth0", NetworkLimitMbps: 10}
+	fn := contract.FunctionInfo{Resource: contract.ResourceSpec{CPUCores: 1, MemoryMB: 1, NetworkMbps: 1}}
+	ctx, cancel := context.WithCancel(t.Context())
+	var workers sync.WaitGroup
+	ready := make(chan struct{})
+	go func() {
+		probe.Warm(ctx, &workers, domain.NetworkInterface)
+		close(ready)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-ready
+		workers.Wait()
+	})
+	const window = 100 * time.Millisecond
+	waitForBoth := func(offset time.Duration) {
+		t.Helper()
+		wait, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		if err := clock.WaitTimers(wait, clock.Now().Add(offset), 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertCached := func(at time.Time) {
+		t.Helper()
+		out := make(chan sampleResult, 1)
+		go func() {
+			s, err := probe.Read(ctx, domain, fn)
+			out <- sampleResult{s, err}
+		}()
+		result := getSample(t, out)
+		if result.err != nil || !result.s.SampleTime.Equal(at) || result.s.NetworkAvailable != 10 {
+			t.Fatalf("expected cached CPU and network snapshots: %+v", result)
+		}
+	}
+	waitForBoth(window)
+	clock.Advance(window)
+	select {
+	case <-ready:
+	case <-time.After(time.Second):
+		t.Fatal("prewarming blocked")
+	}
+	first := clock.Now()
+	assertCached(first)
+	if cpuReads.Load() != 2 || memoryReads.Load() != 1 || networkReads.Load() != 2 {
+		t.Fatalf("unexpected prewarm reads: CPU=%d memory=%d network=%d", cpuReads.Load(), memoryReads.Load(), networkReads.Load())
+	}
+	waitForBoth(window)
+	assertCached(first)
+	clock.Advance(window)
+	waitForBoth(window)
+	second := clock.Now()
+	assertCached(second)
+	if cpuReads.Load() != 3 || memoryReads.Load() != 2 || networkReads.Load() != 3 {
+		t.Fatalf("rolling refresh did not reuse the baseline: CPU=%d memory=%d network=%d", cpuReads.Load(), memoryReads.Load(), networkReads.Load())
+	}
+
+	// An overslept window is rejected; the workers back off and rebuild a baseline.
+	clock.Advance(175 * time.Millisecond)
+	waitForBoth(window)
+	assertCached(second)
+	clock.Advance(window)
+	waitForBoth(window)
+	clock.Advance(window)
+	waitForBoth(window)
+	assertCached(clock.Now())
+	if cpuReads.Load() != 5 || memoryReads.Load() != 3 || networkReads.Load() != 5 {
+		t.Fatalf("unexpected reads after rebuilding baseline: CPU=%d memory=%d network=%d", cpuReads.Load(), memoryReads.Load(), networkReads.Load())
+	}
+}
+
+func TestCPUAndNetworkSamplingOverlap(t *testing.T) {
+	clock := testclock.New()
+	probe := fromFiles(clock, files(t, "host"), nil)
+	domain := config.Domain{NetworkInterface: "eth0", NetworkLimitMbps: 10}
+	fn := contract.FunctionInfo{Resource: contract.ResourceSpec{CPUCores: 1, MemoryMB: 1, NetworkMbps: 1}}
+	const interval = 100 * time.Millisecond
+	for _, phase := range []string{"cold", "expired"} {
+		t.Run(phase, func(t *testing.T) {
+			out := make(chan sampleResult, 1)
+			go func() {
+				s, err := probe.Read(t.Context(), domain, fn)
+				out <- sampleResult{s, err}
+			}()
+			due := clock.Now().Add(interval)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if err := clock.WaitTimers(ctx, due, 2); err != nil {
+				t.Fatalf("CPU and network timers did not overlap: %v", err)
+			}
+			clock.Advance(interval)
+			result := getSample(t, out)
+			if result.err != nil || !result.s.SampleTime.Equal(due) {
+				t.Fatalf("sampling did not finish in one window: %+v", result)
+			}
+			if dim, err := resource.Evaluate(fn.Resource, result.s); dim != "" || err != nil {
+				t.Fatalf("admission: dimension=%q, error=%v", dim, err)
+			}
+		})
+		clock.Advance(201 * time.Millisecond)
 	}
 }
 

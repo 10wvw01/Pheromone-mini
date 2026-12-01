@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/bits"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -32,6 +33,15 @@ type windowsProbe struct {
 // NewSystem selects the native Windows resource probe.
 func NewSystem(clock timing.Clock) Probe {
 	return &windowsProbe{clock: clock}
+}
+
+// Warm starts the shared CPU and memory sampler and waits for its first attempt.
+func (p *windowsProbe) Warm(ctx context.Context, workers *sync.WaitGroup, _ string) {
+	ready := p.base.startRefresh(ctx, workers, p.clock, rollingSample(ctx, p.clock, readWindowsCPU, readWindowsCPU,
+		func(first, last windowsTimes, _ time.Duration, at time.Time) (Snapshot, time.Time, error) {
+			return windowsSnapshot(first, last, at)
+		}))
+	waitForSample(ctx, ready)
 }
 
 func (p *windowsProbe) Read(ctx context.Context, domain config.Domain, fn contract.FunctionInfo) (Snapshot, error) {
@@ -81,18 +91,26 @@ type memoryStatusEx struct {
 	totalVirtual, availableVirtual, availableExtendedVirtual uint64
 }
 
-func (p *windowsProbe) sample(ctx context.Context) (Snapshot, time.Time, error) {
+func readWindowsCPU() (windowsTimes, error) {
 	groups, _, err := getActiveProcessorGroupCount.Call()
 	if groups != 1 {
 		if groups == 0 {
-			return Snapshot{}, time.Time{}, ReadFailure(fmt.Errorf("GetActiveProcessorGroupCount: %w", err))
+			return windowsTimes{}, ReadFailure(fmt.Errorf("GetActiveProcessorGroupCount: %w", err))
 		}
-		return Snapshot{}, time.Time{}, ReadFailure(fmt.Errorf("Windows CPU sampling requires a single processor group, found %d", groups))
+		return windowsTimes{}, ReadFailure(fmt.Errorf("Windows CPU sampling requires a single processor group, found %d", groups))
 	}
-	first, last, _, at, err := pair(ctx, p.clock, readWindowsTimes)
+	return readWindowsTimes()
+}
+
+func (p *windowsProbe) sample(ctx context.Context) (Snapshot, time.Time, error) {
+	first, last, _, at, err := pair(ctx, p.clock, readWindowsCPU)
 	if err != nil {
 		return Snapshot{}, time.Time{}, err
 	}
+	return windowsSnapshot(first, last, at)
+}
+
+func windowsSnapshot(first, last windowsTimes, at time.Time) (Snapshot, time.Time, error) {
 	available, err := windowsCPUAvailable(first, last, runtime.NumCPU())
 	if err != nil {
 		return Snapshot{}, time.Time{}, err

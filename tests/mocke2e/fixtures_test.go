@@ -80,7 +80,9 @@ func (p *fakePool) TryEnqueue(task api.TaskInvocation) api.EnqueueResult {
 }
 
 func (p *fakePool) start() {
-	p.worker.Go(func() {
+	p.worker.Add(1)
+	go func() {
+		defer p.worker.Done()
 		for task := range p.queue {
 			f := p.execute[[2]string{task.SOName, task.FuncName}]
 			if f == nil {
@@ -90,7 +92,7 @@ func (p *fakePool) start() {
 			bytes, err := f(task)
 			p.output <- execution{task, bytes, err}
 		}
-	})
+	}()
 }
 
 func (p *fakePool) close() {

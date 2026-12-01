@@ -4,6 +4,8 @@ import (
 	"container/heap"
 	"context"
 	"log/slog"
+	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,9 +22,39 @@ type pendingTask struct {
 	domain        config.Domain
 	delay         config.Delay
 	log           *slog.Logger
+	logFields     taskLogFields
 	firstDeferred time.Time
 	deadline      time.Time
 	next          time.Time
+}
+
+type taskLogFields struct {
+	bucket, key, sourceSO, sourceFunc string
+	route, trigger                    string
+	owned                             bool
+}
+
+// own copies the event strings that may outlive Notify.
+func (f *taskLogFields) own() {
+	if f.owned {
+		return
+	}
+	f.bucket = strings.Clone(f.bucket)
+	f.key = strings.Clone(f.key)
+	f.sourceSO = strings.Clone(f.sourceSO)
+	f.sourceFunc = strings.Clone(f.sourceFunc)
+	f.owned = true
+}
+
+// canCheckUnboundLevel reports whether With leaves the handler's level filter unchanged.
+func canCheckUnboundLevel(handler slog.Handler) bool {
+	switch handler.(type) {
+	case *slog.TextHandler, *slog.JSONHandler:
+		return true
+	}
+	// slog.Default uses an unexported handler. Other handlers keep With-before-Enabled semantics.
+	typ := reflect.TypeOf(handler)
+	return typ != nil && typ.Kind() == reflect.Pointer && typ.Elem().PkgPath() == "log/slog" && typ.Elem().Name() == "defaultHandler"
 }
 
 // delayHeap 按下次尝试时间排序，支持调度协程优先处理最早到期的任务，见 V0.6 §14.4。
@@ -51,10 +83,11 @@ func (h *delayHeap) Pop() any {
 
 // router 执行资源预检查、任务池入队和进程级延迟重试，见 V0.6 §9.2–9.5。
 type router struct {
-	pool  contract.TaskPool
-	probe resource.Probe
-	clock timing.Clock
-	log   *slog.Logger
+	pool              contract.TaskPool
+	probe             resource.Probe
+	clock             timing.Clock
+	log               *slog.Logger
+	checkUnboundLevel bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -74,26 +107,44 @@ func newRouter(d Dependencies) *router {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &router{
 		pool: d.Pool, probe: d.Probe, clock: d.Clock, log: d.Logger,
-		ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), limit: d.DelayLimit,
+		checkUnboundLevel: canCheckUnboundLevel(d.Logger.Handler()),
+		ctx:               ctx, cancel: cancel, wake: make(chan struct{}, 1), limit: d.DelayLimit,
 	}
 }
 
 // submit 按 V0.6 §14.1、§14.5 先执行一次完整提交，出现允许延迟的结果时才安排重试。
-func (r *router) submit(task contract.TaskInvocation, function contract.FunctionInfo, domain config.Domain, delay config.Delay, log *slog.Logger) {
-	p := &pendingTask{task: task, function: function, domain: domain, delay: delay, log: log}
-	if r.attempt(p) {
-		r.schedule(p, false)
+func (r *router) submit(task contract.TaskInvocation, function contract.FunctionInfo, domain config.Domain, delay config.Delay, fields taskLogFields) {
+	p := pendingTask{task: task, function: function, domain: domain, delay: delay, logFields: fields}
+	if r.attempt(&p) {
+		r.schedule(&p, nil)
 	}
+}
+
+func (r *router) logTask(p *pendingTask, level slog.Level, message string, args ...any) {
+	ctx := context.Background()
+	if p.log == nil {
+		if r.checkUnboundLevel && !r.log.Enabled(ctx, level) {
+			return
+		}
+		f := p.logFields
+		f.own()
+		p.log = r.log.With("app_name", p.task.AppName, "bucket", f.bucket,
+			"source_so_name", f.sourceSO, "source_func_name", f.sourceFunc,
+			"route_path", f.route, "trigger_name", f.trigger, "so_name", p.task.SOName, "func_name", p.task.FuncName,
+			"session_id", p.task.SessionID, "key", f.key)
+		p.logFields = taskLogFields{}
+	}
+	p.log.Log(ctx, level, message, args...)
 }
 
 // stopAttempt 按 V0.6 §14.5–14.6 拒绝期限已到或调度已被取消的尝试。
 func (r *router) stopAttempt(p *pendingTask) bool {
 	if !p.deadline.IsZero() && !r.clock.Now().Before(p.deadline) {
-		p.log.Info("TASK_DELAY_EXPIRED", "delay_state", "expired", "first_deferred", p.firstDeferred, "deadline", p.deadline)
+		r.logTask(p, slog.LevelInfo, "TASK_DELAY_EXPIRED", "delay_state", "expired", "first_deferred", p.firstDeferred, "deadline", p.deadline)
 		return true
 	}
 	if r.ctx.Err() != nil {
-		p.log.Info("TASK_CANCELLED", "delay_state", "closed")
+		r.logTask(p, slog.LevelInfo, "TASK_CANCELLED", "delay_state", "closed")
 		return true
 	}
 	return false
@@ -129,17 +180,17 @@ func (r *router) attempt(p *pendingTask) bool {
 	// 只有暂时没有容量的情况可以重试。
 	switch result {
 	case contract.EnqueueAccepted:
-		p.log.Debug("TASK_ACCEPTED", "pool_result", result, "delay_state", "accepted")
+		r.logTask(p, slog.LevelDebug, "TASK_ACCEPTED", "pool_result", result, "delay_state", "accepted")
 		return false
 	case contract.EnqueueNoCapacity:
 		if !p.delay.Enabled {
-			p.log.Info("PROCESS_DISPATCH_REQUIRED", "pool_result", result, "delay_reason", "POOL_NO_CAPACITY",
+			r.logTask(p, slog.LevelInfo, "PROCESS_DISPATCH_REQUIRED", "pool_result", result, "delay_reason", "POOL_NO_CAPACITY",
 				"delay_enabled", false, "delay_state", "rejected")
 			return false
 		}
 		return r.deferTask(p, "POOL_NO_CAPACITY", "pool_result", result)
 	default:
-		p.log.Error("POOL_ERROR", "pool_result", result, "delay_state", "terminated")
+		r.logTask(p, slog.LevelError, "POOL_ERROR", "pool_result", result, "delay_state", "terminated")
 		return false
 	}
 }
@@ -156,13 +207,15 @@ func (r *router) deferTask(p *pendingTask, reason string, fields ...any) bool {
 		}
 		state = "deferred"
 	}
-	p.log.Info(reason, append(fields, "delay_reason", reason, "delay_enabled", p.delay.Enabled,
+	r.logTask(p, slog.LevelInfo, reason, append(fields, "delay_reason", reason, "delay_enabled", p.delay.Enabled,
 		"delay_state", state, "first_deferred", p.firstDeferred, "deadline", p.deadline)...)
 	return p.delay.Enabled && !r.stopAttempt(p)
 }
 
 // schedule 按 V0.6 §14.4–14.5 安排下次尝试。已经入队的任务重试时沿用现有名额。
-func (r *router) schedule(p *pendingTask, retry bool) {
+// queued is nil for the initial attempt, whose state is copied only after admission.
+func (r *router) schedule(p, queued *pendingTask) {
+	first := queued == nil
 	// 下一次唤醒时间不得晚于最终期限。
 	p.next = r.clock.Now().Add(p.delay.RetryInterval)
 	if p.deadline.Before(p.next) {
@@ -171,29 +224,38 @@ func (r *router) schedule(p *pendingTask, retry bool) {
 
 	r.mu.Lock()
 	if r.ctx.Err() != nil {
-		if retry {
+		if !first {
 			r.count--
 		}
 		r.mu.Unlock()
-		p.log.Info("TASK_CANCELLED", "delay_state", "closed")
+		r.logTask(p, slog.LevelInfo, "TASK_CANCELLED", "delay_state", "closed")
 		return
 	}
 	// 首次加入队列时检查容量，正在重试的任务已经占用一个名额。
-	if !retry && r.count >= r.limit {
+	if first && r.count >= r.limit {
 		r.mu.Unlock()
-		p.log.Info("TASK_DELAY_FULL", "delay_state", "rejected", "deadline", p.deadline)
+		r.logTask(p, slog.LevelInfo, "TASK_DELAY_FULL", "delay_state", "rejected", "deadline", p.deadline)
 		return
 	}
-	if !retry {
+	if first {
+		entry := *p
+		if entry.log == nil {
+			entry.logFields.own()
+		}
+		queued = &entry
 		r.count++
 	}
-	heap.Push(&r.pending, p)
+	heap.Push(&r.pending, queued)
 	if !r.started {
 		r.started = true
-		r.worker.Go(r.run)
+		r.worker.Add(1)
+		go func() {
+			defer r.worker.Done()
+			r.run()
+		}()
 	}
 	r.mu.Unlock()
-	if !retry {
+	if first {
 		// 新任务可能更早到期，通知重试协程重新检查队列。
 		select {
 		case r.wake <- struct{}{}:
@@ -215,7 +277,7 @@ func (r *router) run() {
 				p := heap.Pop(&r.pending).(*pendingTask)
 				r.mu.Unlock()
 				if r.attempt(p) {
-					r.schedule(p, true)
+					r.schedule(p, p)
 				} else {
 					r.mu.Lock()
 					r.count--
@@ -248,7 +310,7 @@ func (r *router) close() {
 	r.pending = nil
 	r.mu.Unlock()
 	for _, p := range cancelled {
-		p.log.Info("TASK_CANCELLED", "delay_state", "closed", "deadline", p.deadline)
+		r.logTask(p, slog.LevelInfo, "TASK_CANCELLED", "delay_state", "closed", "deadline", p.deadline)
 	}
 	r.worker.Wait()
 }

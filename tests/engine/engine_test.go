@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,7 +13,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 	"unsafe"
 
@@ -33,6 +33,108 @@ func (f probeFunc) Read(ctx context.Context, d config.Domain, fn contract.Functi
 type poolFunc func(contract.TaskInvocation) contract.EnqueueResult
 
 func (f poolFunc) TryEnqueue(task contract.TaskInvocation) contract.EnqueueResult { return f(task) }
+
+type targetLogHandler struct {
+	slog.Handler
+	bound bool
+}
+
+func (h targetLogHandler) Enabled(context.Context, slog.Level) bool { return h.bound }
+
+func (h targetLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	for _, attr := range attrs {
+		if attr.Key == "func_name" {
+			h.bound = true
+		}
+	}
+	h.Handler = h.Handler.WithAttrs(attrs)
+	return h
+}
+
+func TestNotifySharesOwnedSessionAndLogsBoundTargets(t *testing.T) {
+	app, err := os.ReadFile(samplePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.ReplaceAll(string(app), "\r\n", "\n")
+	path := writeConfig(t, strings.Replace(body, `"direct_processor"`+"\n", `"direct_processor", "processor"`+"\n", 1))
+	var tasks []contract.TaskInvocation
+	var logs bytes.Buffer
+	r := engine.New(engine.Dependencies{
+		Logger: slog.New(targetLogHandler{Handler: slog.NewTextHandler(&logs, nil)}),
+		Pool: poolFunc(func(task contract.TaskInvocation) contract.EnqueueResult {
+			tasks = append(tasks, task)
+			return contract.EnqueueAccepted
+		}),
+		Probe: probeFunc(func(context.Context, config.Domain, contract.FunctionInfo) (resource.Snapshot, error) {
+			return resource.Snapshot{CPUAvailable: 10, MemoryAvailable: 1 << 30}, nil
+		}),
+	})
+	t.Cleanup(r.Close)
+	assertCode(t, r.Init(path), 0)
+	event := contract.DataReadyEvent{AppName: "smc_demo", Bucket: "b_shared", Key: "ready", SessionID: "test-session", DataAddr: unsafe.Pointer(new(byte))}
+	source := contract.FunctionIdentity{AppName: event.AppName, SOName: "direct_source.so", FuncName: "direct_source"}
+	assertCode(t, r.Notify(event, source), 0)
+	if len(tasks) != 2 || tasks[0].SessionID != event.SessionID || tasks[1].SessionID != event.SessionID {
+		t.Fatalf("unexpected fan-out: %+v", tasks)
+	}
+	if unsafe.StringData(tasks[0].SessionID) == unsafe.StringData(event.SessionID) || unsafe.StringData(tasks[0].SessionID) != unsafe.StringData(tasks[1].SessionID) {
+		t.Fatal("fan-out did not share one owned session string")
+	}
+	if strings.Count(logs.String(), "msg=TASK_ACCEPTED") != 2 || strings.Count(logs.String(), "source_func_name=direct_source") != 2 {
+		t.Fatalf("missing accepted logs with bound attributes: %s", &logs)
+	}
+}
+
+func TestRetryOwnsLogFieldsWhenInitialLogIsDisabled(t *testing.T) {
+	clock := testclock.New()
+	var level slog.LevelVar
+	level.Set(slog.LevelError)
+	var logs bytes.Buffer
+	var attempts int
+	accepted := make(chan contract.TaskInvocation, 1)
+	r := engine.New(engine.Dependencies{
+		Clock:  clock,
+		Logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: &level})),
+		Pool: poolFunc(func(task contract.TaskInvocation) contract.EnqueueResult {
+			attempts++
+			if attempts == 1 {
+				return contract.EnqueueNoCapacity
+			}
+			accepted <- task
+			return contract.EnqueueAccepted
+		}),
+		Probe: probeFunc(func(context.Context, config.Domain, contract.FunctionInfo) (resource.Snapshot, error) {
+			return resource.Snapshot{CPUAvailable: 10, MemoryAvailable: 1 << 30}, nil
+		}),
+	})
+	t.Cleanup(r.Close)
+	assertCode(t, r.Init(samplePath), 0)
+	bucket, key, session := []byte("b_input"), []byte("ready"), []byte("test-session")
+	// Model SDK strings whose backing memory is borrowed for the duration of Notify.
+	borrow := func(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
+	event := contract.DataReadyEvent{AppName: "smc_demo", Bucket: borrow(bucket), Key: borrow(key),
+		SessionID: borrow(session), DataAddr: unsafe.Pointer(new(byte))}
+	assertCode(t, r.Notify(event, contract.FunctionIdentity{}), 0)
+	clear(bucket)
+	clear(key)
+	clear(session)
+	level.Set(slog.LevelDebug)
+	waitRetryTimer(t, clock, clock.Now().Add(10*time.Millisecond))
+	clock.Advance(10 * time.Millisecond)
+	select {
+	case task := <-accepted:
+		if task.SessionID != "test-session" {
+			t.Fatalf("retry used the borrowed session: %+v", task)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("task did not retry")
+	}
+	r.Close()
+	if !strings.Contains(logs.String(), "msg=TASK_ACCEPTED") || !strings.Contains(logs.String(), "bucket=b_input") || !strings.Contains(logs.String(), "key=ready") {
+		t.Fatalf("retry lost its original log fields: %s", &logs)
+	}
+}
 
 func assertCode(t testing.TB, err error, want contract.StatusCode) {
 	t.Helper()
@@ -307,87 +409,116 @@ func FuzzDelaySequence(f *testing.F) {
 	f.Add([]byte{1, 1, 1, 8, 0})
 	f.Add([]byte{9, 5})
 	f.Fuzz(func(t *testing.T, seq []byte) {
-		synctest.Test(t, func(t *testing.T) {
-			clock := testclock.New()
-			var choice byte
-			calls, accepted, probes := 0, 0, 0
-			r := engine.New(engine.Dependencies{
-				Clock: clock, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-				ReadConfig: func(string) ([]byte, error) { return []byte(body), nil },
-				Pool: poolFunc(func(contract.TaskInvocation) contract.EnqueueResult {
-					calls++
-					switch choice % 6 {
-					case 4:
-						return contract.EnqueueNoCapacity
-					case 5:
-						return contract.EnqueueError
-					default:
-						accepted++
-						return contract.EnqueueAccepted
-					}
-				}),
-				Probe: probeFunc(func(context.Context, config.Domain, contract.FunctionInfo) (resource.Snapshot, error) {
-					probes++
-					switch choice % 6 {
-					case 1:
-						return resource.Snapshot{MemoryAvailable: 1 << 30}, nil
-					case 2:
-						return resource.Snapshot{}, resource.ParseFailure(errors.New("invalid sample"))
-					case 3:
-						return resource.Snapshot{CPUAvailable: math.NaN()}, nil
-					}
-					return resource.Snapshot{CPUAvailable: 8, MemoryAvailable: 1 << 30}, nil
-				}),
-			})
-			defer r.Close()
-			assertCode(t, r.Init(samplePath), 0)
-			evt := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_input", Key: "k", SessionID: "s"}
-			first := clock.Now()
-			pending := false
-			for i, value := range seq {
-				if i > 0 && !pending {
-					break
-				}
-				choice = value
-				beforeCalls, beforeProbes := calls, probes
-				if i == 0 {
-					assertCode(t, r.Notify(evt, contract.FunctionIdentity{}), 0)
-				} else {
-					clock.Advance(time.Duration(10+value/6) * time.Millisecond)
-				}
-				synctest.Wait()
-				expired := !clock.Now().Before(first.Add(40 * time.Millisecond))
-				wantProbes, wantCalls := 0, 0
-				if !expired {
-					wantProbes = 1
-					if choice%6 == 0 || choice%6 >= 4 {
-						wantCalls = 1
+		clock := testclock.New()
+		terminal := make(chan string, 1)
+		logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
+			Level: slog.LevelDebug,
+			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+				if attr.Key == slog.MessageKey {
+					switch message := attr.Value.String(); message {
+					case "TASK_ACCEPTED", "TASK_DELAY_EXPIRED", "POOL_ERROR":
+						select {
+						case terminal <- message:
+						default:
+						}
 					}
 				}
-				pending = !expired && choice%6 >= 1 && choice%6 <= 4
-				wantTimers := 0
-				if pending {
-					wantTimers = 1
+				return attr
+			},
+		}))
+		var choice byte
+		calls, accepted, probes := 0, 0, 0
+		r := engine.New(engine.Dependencies{
+			Clock: clock, Logger: logger,
+			ReadConfig: func(string) ([]byte, error) { return []byte(body), nil },
+			Pool: poolFunc(func(contract.TaskInvocation) contract.EnqueueResult {
+				calls++
+				switch choice % 6 {
+				case 4:
+					return contract.EnqueueNoCapacity
+				case 5:
+					return contract.EnqueueError
+				default:
+					accepted++
+					return contract.EnqueueAccepted
 				}
-				if probes-beforeProbes != wantProbes || calls-beforeCalls != wantCalls || accepted > 1 || clock.Pending() != wantTimers {
-					t.Fatalf("unexpected retry at step %d: sequence=%x probes=%d pool calls=%d accepted=%d timers=%d", i, seq, probes, calls, accepted, clock.Pending())
+			}),
+			Probe: probeFunc(func(context.Context, config.Domain, contract.FunctionInfo) (resource.Snapshot, error) {
+				probes++
+				switch choice % 6 {
+				case 1:
+					return resource.Snapshot{MemoryAvailable: 1 << 30}, nil
+				case 2:
+					return resource.Snapshot{}, resource.ParseFailure(errors.New("invalid sample"))
+				case 3:
+					return resource.Snapshot{CPUAvailable: math.NaN()}, nil
 				}
-				if pending {
-					next := clock.Now().Add(10 * time.Millisecond)
-					deadline := first.Add(40 * time.Millisecond)
-					if deadline.Before(next) {
-						next = deadline
-					}
-					ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
-					err := clock.WaitTimer(ctx, next)
-					cancel()
-					if err != nil {
-						t.Fatalf("retry timer not set for %s at step %d: sequence=%x", next, i, seq)
-					}
+				return resource.Snapshot{CPUAvailable: 8, MemoryAvailable: 1 << 30}, nil
+			}),
+		})
+		defer r.Close()
+		assertCode(t, r.Init(samplePath), 0)
+		evt := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_input", Key: "k", SessionID: "s"}
+		first := clock.Now()
+		pending := false
+		for i, value := range seq {
+			if i > 0 && !pending {
+				break
+			}
+			choice = value
+			beforeCalls, beforeProbes := calls, probes
+			if i == 0 {
+				assertCode(t, r.Notify(evt, contract.FunctionIdentity{}), 0)
+			} else {
+				clock.Advance(time.Duration(10+value/6) * time.Millisecond)
+			}
+			expired := !clock.Now().Before(first.Add(40 * time.Millisecond))
+			wantProbes, wantCalls := 0, 0
+			if !expired {
+				wantProbes = 1
+				if choice%6 == 0 || choice%6 >= 4 {
+					wantCalls = 1
 				}
 			}
-		})
+			pending = !expired && choice%6 >= 1 && choice%6 <= 4
+			// Wait for the retry to register its next timer or report its final outcome.
+			if pending {
+				next := clock.Now().Add(10 * time.Millisecond)
+				deadline := first.Add(40 * time.Millisecond)
+				if deadline.Before(next) {
+					next = deadline
+				}
+				waitRetryTimer(t, clock, next)
+			} else {
+				want := "TASK_ACCEPTED"
+				if expired {
+					want = "TASK_DELAY_EXPIRED"
+				} else if choice%6 == 5 {
+					want = "POOL_ERROR"
+				}
+				select {
+				case got := <-terminal:
+					if got != want || clock.Pending() != 0 {
+						t.Fatalf("step %d, sequence=%x: outcome=%q, want %q with no pending timer", i, seq, got, want)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("step %d, sequence=%x: missing outcome %q", i, seq, want)
+				}
+			}
+			if probes-beforeProbes != wantProbes || calls-beforeCalls != wantCalls || accepted > 1 {
+				t.Fatalf("unexpected retry at step %d: sequence=%x probes=%d pool calls=%d accepted=%d", i, seq, probes, calls, accepted)
+			}
+		}
 	})
+}
+
+func waitRetryTimer(t *testing.T, clock *testclock.Clock, at time.Time) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := clock.WaitTimer(ctx, at); err != nil {
+		t.Fatalf("retry timer not set for %s: %v", at, err)
+	}
 }
 
 func mustReadConfig(t testing.TB) []byte {
@@ -447,54 +578,61 @@ func TestSameFunctionNameInDifferentLibraries(t *testing.T) {
 }
 
 func TestDirectBatchRetryWithoutBucketTrigger(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		clock := testclock.New()
-		first := [3]int{11, 22, 33}
-		next := [3]int{44, 55, 66}
-		event := contract.DataReadyEvent{
-			AppName: "smc_demo", Bucket: "direct-only", Key: "batch", SessionID: "session",
-			DataAddr: unsafe.Pointer(&first),
-		}
-		source := contract.FunctionIdentity{AppName: event.AppName, SOName: "direct_source.so", FuncName: "direct_source"}
-		want := contract.TaskInvocation{
-			AppName: event.AppName, SOName: "direct_processor.so", FuncName: "direct_processor",
-			DataAddr: event.DataAddr, SessionID: event.SessionID,
-		}
-		var attempts []contract.TaskInvocation
-		var consumed [][3]int
-		r := engine.New(engine.Dependencies{
-			Clock: clock,
-			Probe: probeFunc(func(context.Context, config.Domain, contract.FunctionInfo) (resource.Snapshot, error) {
-				return resource.Snapshot{CPUAvailable: 8, MemoryAvailable: 1 << 30}, nil
-			}),
-			Pool: poolFunc(func(task contract.TaskInvocation) contract.EnqueueResult {
-				attempts = append(attempts, task)
-				if len(attempts) == 1 {
-					return contract.EnqueueNoCapacity
-				}
-				consumed = append(consumed, *(*[3]int)(task.DataAddr))
-				return contract.EnqueueAccepted
-			}),
-		})
-		defer r.Close()
-		assertCode(t, r.Init(samplePath), 0)
-		assertCode(t, r.Notify(event, contract.FunctionIdentity{}), 0)
-		if len(attempts) != 0 {
-			t.Fatal("unmatched bucket unexpectedly produced a task")
-		}
-		assertCode(t, r.Notify(event, source), 0)
-		event.DataAddr = unsafe.Pointer(&next)
-		assertCode(t, r.Notify(event, source), 0)
-		synctest.Wait()
-		clock.Advance(10 * time.Millisecond)
-		synctest.Wait()
-		wantNext := want
-		wantNext.DataAddr = event.DataAddr
-		if !reflect.DeepEqual(attempts, []contract.TaskInvocation{want, wantNext, want}) ||
-			!reflect.DeepEqual(consumed, [][3]int{next, first}) {
-			t.Fatalf("batch retry lost the original address or data: attempts=%+v consumed=%v", attempts, consumed)
-		}
+	clock := testclock.New()
+	first := [3]int{11, 22, 33}
+	next := [3]int{44, 55, 66}
+	event := contract.DataReadyEvent{
+		AppName: "smc_demo", Bucket: "direct-only", Key: "batch", SessionID: "session",
+		DataAddr: unsafe.Pointer(&first),
+	}
+	source := contract.FunctionIdentity{AppName: event.AppName, SOName: "direct_source.so", FuncName: "direct_source"}
+	want := contract.TaskInvocation{
+		AppName: event.AppName, SOName: "direct_processor.so", FuncName: "direct_processor",
+		DataAddr: event.DataAddr, SessionID: event.SessionID,
+	}
+	var attempts []contract.TaskInvocation
+	var consumed [][3]int
+	retried := make(chan struct{})
+	r := engine.New(engine.Dependencies{
+		Clock: clock,
+		Probe: probeFunc(func(context.Context, config.Domain, contract.FunctionInfo) (resource.Snapshot, error) {
+			return resource.Snapshot{CPUAvailable: 8, MemoryAvailable: 1 << 30}, nil
+		}),
+		Pool: poolFunc(func(task contract.TaskInvocation) contract.EnqueueResult {
+			attempts = append(attempts, task)
+			if len(attempts) == 1 {
+				return contract.EnqueueNoCapacity
+			}
+			consumed = append(consumed, *(*[3]int)(task.DataAddr))
+			if len(attempts) == 3 {
+				close(retried)
+			}
+			return contract.EnqueueAccepted
+		}),
 	})
+	defer r.Close()
+	assertCode(t, r.Init(samplePath), 0)
+	assertCode(t, r.Notify(event, contract.FunctionIdentity{}), 0)
+	if len(attempts) != 0 {
+		t.Fatal("unmatched bucket unexpectedly produced a task")
+	}
+	assertCode(t, r.Notify(event, source), 0)
+	event.DataAddr = unsafe.Pointer(&next)
+	assertCode(t, r.Notify(event, source), 0)
+	const delay = 10 * time.Millisecond
+	waitRetryTimer(t, clock, clock.Now().Add(delay))
+	clock.Advance(delay)
+	select {
+	case <-retried:
+	case <-time.After(5 * time.Second):
+		t.Fatal("original batch was not retried")
+	}
+	wantNext := want
+	wantNext.DataAddr = event.DataAddr
+	if !reflect.DeepEqual(attempts, []contract.TaskInvocation{want, wantNext, want}) ||
+		!reflect.DeepEqual(consumed, [][3]int{next, first}) {
+		t.Fatalf("batch retry lost the original address or data: attempts=%+v consumed=%v", attempts, consumed)
+	}
 }
 
 func TestDefaultPoolSharesQueueAcrossApps(t *testing.T) {

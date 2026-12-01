@@ -461,11 +461,13 @@ func submitFlowInputs(h *harness, inputs []flowInput, concurrent bool) {
 	start := make(chan struct{})
 	errs := make(chan error, len(inputs))
 	var wg sync.WaitGroup
+	wg.Add(len(inputs))
 	for _, in := range inputs {
-		wg.Go(func() {
+		go func() {
+			defer wg.Done()
 			<-start
 			errs <- commit(in)
-		})
+		}()
 	}
 	close(start)
 	wg.Wait()

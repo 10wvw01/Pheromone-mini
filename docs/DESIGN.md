@@ -1261,6 +1261,8 @@ type ResourceSnapshot struct {
 - CPU 单位为核，内存按 MiB（1 MiB = 1024×1024 字节）；配置 memory_mb 在比较前检查 uint64 乘法溢出。
 - 有效 CPU 上限取在线 CPU、进程亲和性 / cpuset、当前及祖先 cgroup 有限 quota/period 中的最小值；无限 quota 不作为限制。内存有效上限取主机总量与当前及祖先 cgroup 有限限额的最小值。
 - 每 100 ms 采样 CPU 累计使用时间；UsedCores = ΔCPUTime / ΔMonotonicTime。各约束域分别计算 max(0, LimitCores - UsedCores)，取最小可用值，避免把进程使用量当作整个容器使用量。首次提交尚无双样本时采样一次，100 ms 后取第二次；共享采样器，禁止每个任务独立睡眠。
+- 默认 Linux / Windows 探针在首次成功注册前尝试预热 CPU / 内存，此后按进程共享并后台刷新。Linux 仅对注册函数实际声明带宽需求的网卡预热，每张网卡共享一个采样器。后台刷新期间继续复用未过期快照。预热失败仍可完成配置注册；任务提交时缺少有效快照则等待共享刷新或按探测失败处理。
+- 后台 CPU 和网卡采样复用上个窗口的末端计数，正常情况下每约 100 ms 只新增一次计数读取。Linux 在后台窗口末端采集内存。实际窗口超过 150 ms、读数失败或计数不兼容时，不发布该轮快照，后台重新建立基线。
 - 内存可用量取主机 MemAvailable 与各有限 cgroup 的 max(0, limit-usage) 的最小值。完全无 cgroup 的宿主机环境使用主机统计；存在 cgroup 但应读文件失败时不得以主机资源绕过容器限制。
 - 快照最大年龄 200 ms；过期须刷新。CPU 集合发生变化、负增量、无效时间窗口、非有限数、读取 / 解析失败或单位换算溢出均视为探测失败；记录 RESOURCE_PROBE_FAILED 和具体 reason，按延时配置暂存重试或终止；不使用零值或无限值放行。
 - CPUAvailableCores >= CPUCores 且 MemoryAvailableBytes >= MemoryMB×1024×1024 才满足准入；边界相等允许。日志包含需求、可用量、采样时间、来源和失败原因；不输出业务数据。

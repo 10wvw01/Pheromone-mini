@@ -25,7 +25,7 @@
 
 ## 构建和接入
 
-在 Linux 使用 Go 1.26.2 执行：
+在 Linux 使用 Go 1.24.13 执行：
 
 ```sh
 go build ./...
@@ -34,7 +34,7 @@ go vet ./...
 go test -race -count=1 ./...
 ```
 
-Windows x64 上可在 PowerShell 使用 Go 1.26.2 执行：
+Windows x64 上可在 PowerShell 使用 Go 1.24.13 执行：
 
 ```powershell
 go build ./...

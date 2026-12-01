@@ -138,13 +138,15 @@ func TestFakePoolSelfCheck(t *testing.T) {
 	}
 	var workers sync.WaitGroup
 	start := make(chan struct{})
+	workers.Add(32)
 	for i := range 32 {
-		workers.Go(func() {
+		go func() {
+			defer workers.Done()
 			<-start
 			task := api.TaskInvocation{SOName: "lib.so", FuncName: "A", SessionID: fmt.Sprint(i)}
 			p.TryEnqueue(task)
 			task.SessionID = "overwritten"
-		})
+		}()
 	}
 	close(start)
 	workers.Wait()
@@ -482,8 +484,10 @@ func concurrent(t *testing.T, n, workers int) {
 	var wg sync.WaitGroup
 	var sendErr = make(chan error, n)
 	start := make(chan struct{})
+	wg.Add(workers)
 	for worker := range workers {
-		wg.Go(func() {
+		go func() {
+			defer wg.Done()
 			<-start
 			for i := worker; i < n; i += workers {
 				ev := api.DataReadyEvent{AppName: "e2e", Bucket: "fan", SessionID: fmt.Sprintf("s%d", i%7), Key: fmt.Sprint(i)}
@@ -492,7 +496,7 @@ func concurrent(t *testing.T, n, workers int) {
 					sendErr <- err
 				}
 			}
-		})
+		}()
 	}
 	close(start)
 	wg.Wait()
@@ -534,13 +538,15 @@ func concurrentBoundedPool(t *testing.T) {
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	errs := make(chan error, senders)
+	wg.Add(senders)
 	for i := range senders {
-		wg.Go(func() {
+		go func() {
+			defer wg.Done()
 			<-start
 			event := api.DataReadyEvent{AppName: "e2e", Bucket: "input", Key: fmt.Sprint(i), SessionID: "s1"}
 			_, err := h.sdk.commit(event, api.FunctionIdentity{}, "data-"+event.Key)
 			errs <- err
-		})
+		}()
 	}
 	close(start)
 	wg.Wait()

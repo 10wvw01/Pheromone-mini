@@ -12,6 +12,8 @@ import (
 const (
 	sampleInterval = 100 * time.Millisecond
 	sampleMaxAge   = 200 * time.Millisecond
+	// A late background read must not average over an arbitrarily old window.
+	maxRollingWindow = 150 * time.Millisecond
 )
 
 // fresh 按 V0.6 §14.2 检查采样时间，年龄超过 200 ms 或位于未来时需刷新。
@@ -26,13 +28,24 @@ type sampleCache[T any] struct {
 	value   T
 	time    time.Time
 	refresh chan struct{}
+	started chan struct{}
+}
+
+func (c *sampleCache[T]) validAt(at time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return fresh(at, c.time)
 }
 
 // get 按 V0.6 §14.2 返回有效样本。缓存过期时，同一资源的并发调用共享一次读取。
 func (c *sampleCache[T]) get(ctx context.Context, clock timing.Clock, read func() (T, time.Time, error)) (T, time.Time, error) {
+	return c.load(ctx, clock, false, read)
+}
+
+func (c *sampleCache[T]) load(ctx context.Context, clock timing.Clock, refresh bool, read func() (T, time.Time, error)) (T, time.Time, error) {
 	for {
 		c.mu.Lock()
-		if fresh(clock.Now(), c.time) {
+		if !refresh && fresh(clock.Now(), c.time) {
 			value, at := c.value, c.time
 			c.mu.Unlock()
 			return value, at, nil
@@ -63,6 +76,96 @@ func (c *sampleCache[T]) get(ctx context.Context, clock timing.Clock, read func(
 	}
 }
 
+// startRefresh starts one worker per cache and signals completion of its first attempt.
+func (c *sampleCache[T]) startRefresh(ctx context.Context, workers *sync.WaitGroup, clock timing.Clock, read func() (T, time.Time, error)) <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.started != nil {
+		return c.started
+	}
+	started := make(chan struct{})
+	c.started = started
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		_, _, err := c.load(ctx, clock, true, read)
+		close(started)
+		for ctx.Err() == nil {
+			if err != nil {
+				if waitUntil(ctx, clock, clock.Now().Add(sampleInterval)) != nil {
+					return
+				}
+			}
+			_, _, err = c.load(ctx, clock, true, read)
+		}
+	}()
+	return started
+}
+
+// rollingSample keeps its baseline private to a single background worker.
+func rollingSample[T, S any](ctx context.Context, clock timing.Clock, readBase, readEnd func() (T, error),
+	combine func(T, T, time.Duration, time.Time) (S, time.Time, error)) func() (S, time.Time, error) {
+	var base T
+	var start time.Time
+	return func() (S, time.Time, error) {
+		var zero S
+		if err := ctx.Err(); err != nil {
+			return zero, time.Time{}, err
+		}
+		if age := clock.Now().Sub(start); start.IsZero() || age < 0 || age > maxRollingWindow {
+			first, err := readBase()
+			if err != nil {
+				start = time.Time{}
+				return zero, time.Time{}, err
+			}
+			base, start = first, clock.Now()
+		}
+		if err := waitUntil(ctx, clock, start.Add(sampleInterval)); err != nil {
+			return zero, time.Time{}, err
+		}
+		if at := clock.Now(); at.Sub(start) > maxRollingWindow {
+			elapsed := at.Sub(start)
+			start = time.Time{}
+			return zero, at, ComputeFailure(fmt.Errorf("rolling sampling interval exceeded: %s", elapsed))
+		}
+		end, err := readEnd()
+		if err != nil {
+			start = time.Time{}
+			return zero, time.Time{}, err
+		}
+		at := clock.Now()
+		elapsed := at.Sub(start)
+		if elapsed < sampleInterval || elapsed > maxRollingWindow {
+			start = time.Time{}
+			return zero, at, ComputeFailure(fmt.Errorf("rolling sampling interval out of range: %s", elapsed))
+		}
+		sample, at, err := combine(base, end, elapsed, at)
+		base, start = end, at
+		if err != nil {
+			start = time.Time{}
+		}
+		return sample, at, err
+	}
+}
+
+func waitUntil(ctx context.Context, clock timing.Clock, due time.Time) error {
+	timer := clock.NewTimerAt(due)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C():
+		return ctx.Err()
+	}
+}
+
+func waitForSample(ctx context.Context, ready <-chan struct{}) {
+	select {
+	case <-ctx.Done():
+	case <-ready:
+	}
+}
+
 // pair 按 V0.6 §14.2 的 100 ms 周期采样两次，以实际经过时间作为计算分母。
 func pair[T any](ctx context.Context, clock timing.Clock, read func() (T, error)) (a, b T, elapsed time.Duration, at time.Time, err error) {
 	if err = ctx.Err(); err != nil {
@@ -73,13 +176,8 @@ func pair[T any](ctx context.Context, clock timing.Clock, read func() (T, error)
 	}
 	// 从第一次读取完成时计时，按实际经过的时长计算资源使用率。
 	start := clock.Now()
-	timer := clock.NewTimerAt(start.Add(sampleInterval))
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		err = ctx.Err()
+	if err = waitUntil(ctx, clock, start.Add(sampleInterval)); err != nil {
 		return
-	case <-timer.C():
 	}
 	if b, err = read(); err != nil {
 		return

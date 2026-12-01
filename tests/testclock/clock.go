@@ -53,16 +53,24 @@ func (c *Clock) Advance(d time.Duration) {
 }
 
 func (c *Clock) WaitTimer(ctx context.Context, at time.Time) error {
+	return c.WaitTimers(ctx, at, 1)
+}
+
+// WaitTimers waits until at least count timers are registered for at.
+func (c *Clock) WaitTimers(ctx context.Context, at time.Time, count int) error {
 	for {
 		c.mu.Lock()
+		matching := 0
 		for _, due := range c.timers {
 			if due.Equal(at) {
-				c.mu.Unlock()
-				return nil
+				matching++
 			}
 		}
 		wait := c.changed
 		c.mu.Unlock()
+		if matching >= count {
+			return nil
+		}
 		select {
 		case <-wait:
 		case <-ctx.Done():

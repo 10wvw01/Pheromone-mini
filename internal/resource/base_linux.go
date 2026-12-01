@@ -29,10 +29,14 @@ type baseSample struct {
 
 // sampleBase 按 V0.6 §14.2 分别计算每个约束域的可用核数，取其中最小值，并使用最新的内存样本。
 func (l *Linux) sampleBase(ctx context.Context) (Snapshot, time.Time, error) {
-	a, b, elapsed, at, err := pair(ctx, l.clock, l.readBase)
+	a, b, elapsed, at, err := pair(ctx, l.clock, func() (baseSample, error) { return l.readBase(true) })
 	if err != nil {
 		return Snapshot{}, at, err
 	}
+	return baseSnapshot(a, b, elapsed, at)
+}
+
+func baseSnapshot(a, b baseSample, elapsed time.Duration, at time.Time) (Snapshot, time.Time, error) {
 	s := Snapshot{CPULimit: math.Inf(1), CPUAvailable: math.Inf(1), SampleTime: at, Source: b.source,
 		MemoryLimit: b.memoryLimit, MemoryUsed: b.memoryUsed, MemoryAvailable: b.memoryAvail}
 	if len(a.cpus) != len(b.cpus) || len(b.cpus) == 0 {
@@ -58,10 +62,14 @@ func (l *Linux) sampleBase(ctx context.Context) (Snapshot, time.Time, error) {
 }
 
 // readBase 按 V0.6 §14.2 汇总系统统计和当前进程的控制组限制。已确认存在的控制组限制必须参与计算。
-func (l *Linux) readBase() (baseSample, error) {
-	total, avail, err := l.hostMemory()
-	if err != nil {
-		return baseSample{}, err
+func (l *Linux) readBase(includeMemory bool) (baseSample, error) {
+	var s baseSample
+	if includeMemory {
+		total, avail, err := l.hostMemory()
+		if err != nil {
+			return baseSample{}, err
+		}
+		s.memoryLimit, s.memoryUsed, s.memoryAvail = total, total-avail, avail
 	}
 	cpu, memory, cpuset, err := l.groups()
 	if err != nil {
@@ -76,8 +84,14 @@ func (l *Linux) readBase() (baseSample, error) {
 		return baseSample{}, err
 	}
 	// 以当前 Linux 实例的系统统计为起点，再逐层纳入控制组限制。
-	s := baseSample{cpus: map[string]cpuSample{"host/affinity": host},
-		memoryLimit: total, memoryUsed: total - avail, memoryAvail: avail, source: "procfs"}
+	s.cpus = map[string]cpuSample{"host/affinity": host}
+	if err := l.readCPUGroup(cpu, s.cpus); err != nil {
+		return baseSample{}, err
+	}
+	if !includeMemory {
+		return s, nil
+	}
+	s.source = "procfs"
 	switch {
 	case cpu.version != 0 && memory.version != 0:
 		s.source = fmt.Sprintf("procfs+cgroup(v%d CPU,v%d memory)", cpu.version, memory.version)
@@ -87,9 +101,6 @@ func (l *Linux) readBase() (baseSample, error) {
 		s.source = fmt.Sprintf("procfs+cgroup(v%d memory)", memory.version)
 	case cpuset.version != 0:
 		s.source = fmt.Sprintf("procfs+cgroup(v%d cpuset)", cpuset.version)
-	}
-	if err := l.readCPUGroup(cpu, s.cpus); err != nil {
-		return baseSample{}, err
 	}
 	if err := l.readMemoryGroup(memory, &s); err != nil {
 		return baseSample{}, err

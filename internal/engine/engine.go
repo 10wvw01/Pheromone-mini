@@ -2,6 +2,7 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -29,11 +30,12 @@ const (
 
 // Runtime 持有进程的应用索引与调度器。应用注册结束后索引只读，见 V0.6 §13.1–13.3。
 type Runtime struct {
-	mu     sync.Mutex
-	stage  stage
-	active sync.WaitGroup
-	apps   map[string]*config.App
-	delay  config.Delay
+	mu       sync.Mutex
+	stage    stage
+	active   sync.WaitGroup
+	samplers sync.WaitGroup
+	apps     map[string]*config.App
+	delay    config.Delay
 
 	readConfig func(string) ([]byte, error)
 	router     *router
@@ -131,29 +133,49 @@ func (r *Runtime) Init(path string) error {
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	// 重新获取锁后确认运行时仍可注册配置。
+	if r.stage == closed {
+		r.mu.Unlock()
+		return apiError(contract.ErrInvalidState, "runtime closed during initialization")
+	}
+	if err := r.validateApp(app); err != nil {
+		r.mu.Unlock()
+		return apiError(contract.ErrInvalidConfig, "%q: %v", abs, err)
+	}
+	r.mu.Unlock()
+
+	if probe, ok := r.router.probe.(interface {
+		Warm(context.Context, *sync.WaitGroup, string)
+	}); ok {
+		var networkInterface string
+		for _, fn := range app.Functions {
+			if fn.Resource.NetworkMbps != 0 {
+				networkInterface = app.Domain.NetworkInterface
+				break
+			}
+		}
+		probe.Warm(r.router.ctx, &r.samplers, networkInterface)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.stage == closed {
 		return apiError(contract.ErrInvalidState, "runtime closed during initialization")
 	}
-	if err := r.publish(app); err != nil {
-		return apiError(contract.ErrInvalidConfig, "%q: %v", abs, err)
-	}
+	r.apps[app.Name] = app
+	r.delay = app.Delay
 	r.stage = ready
 	return nil
 }
 
-// publish 按 V0.6 §13.1–13.2 先检查跨应用约束，再更新全部索引。调用方须持有运行时的互斥锁。
-func (r *Runtime) publish(app *config.App) error {
+// validateApp checks process-wide constraints with the runtime mutex held.
+func (r *Runtime) validateApp(app *config.App) error {
 	if r.apps[app.Name] != nil {
 		return fmt.Errorf("app_name: duplicate App")
 	}
 	if len(r.apps) != 0 && r.delay != app.Delay {
 		return fmt.Errorf("scheduler.delay_queue: differs from the process configuration")
 	}
-	// 按 §13.1 在所有冲突检查通过后一次更新索引，失败的应用不会留下部分记录。
-	r.apps[app.Name] = app
-	r.delay = app.Delay
 	return nil
 }
 
@@ -189,17 +211,20 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 	}
 	defer r.active.Done()
 
+	var sessionID string
 	dispatch := func(action config.Action, path, rule string) {
+		if sessionID == "" {
+			sessionID = strings.Clone(event.SessionID)
+		}
 		fn := action.Function
 		task := contract.TaskInvocation{
 			AppName: app.Name, FuncName: fn.FuncName, SOName: fn.SOName,
-			DataAddr: event.DataAddr, SessionID: strings.Clone(event.SessionID),
+			DataAddr: event.DataAddr, SessionID: sessionID,
 		}
-		log := r.router.log.With("app_name", task.AppName, "bucket", strings.Clone(event.Bucket),
-			"source_so_name", strings.Clone(source.SOName), "source_func_name", strings.Clone(source.FuncName),
-			"route_path", path, "trigger_name", rule, "so_name", task.SOName, "func_name", task.FuncName,
-			"session_id", task.SessionID, "key", strings.Clone(event.Key))
-		r.router.submit(task, fn, app.Domain, app.Delay, log)
+		r.router.submit(task, fn, app.Domain, app.Delay, taskLogFields{
+			bucket: event.Bucket, key: event.Key, sourceSO: source.SOName,
+			sourceFunc: source.FuncName, route: path, trigger: rule,
+		})
 	}
 	if actions := app.Direct[source]; len(actions) != 0 {
 		for _, action := range actions {
@@ -232,4 +257,5 @@ func (r *Runtime) Close() {
 	r.mu.Unlock()
 	r.router.close()
 	r.active.Wait()
+	r.samplers.Wait()
 }

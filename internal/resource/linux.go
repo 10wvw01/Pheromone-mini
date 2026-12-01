@@ -39,7 +39,7 @@ func NewLinux(clock timing.Clock, gpu GPU) *Linux {
 	return NewLinuxWithSystemReaders(clock, gpu, os.ReadFile, statDisk)
 }
 
-// NewLinuxWithSystemReaders 创建可指定底层文件与磁盘统计读取方式的采集器，支持 V0.6 附录 E §E.2 的文件替换。未提供的读取函数使用 Linux 系统接口。
+// NewLinuxWithSystemReaders 创建可指定底层文件与磁盘统计读取方式的采集器，支持 V0.6 附录 E §E.2 的文件替换。读取函数须支持并发调用，未提供时使用 Linux 系统接口。
 func NewLinuxWithSystemReaders(clock timing.Clock, gpu GPU, read func(string) ([]byte, error), disk func(string) (uint64, uint64, error)) *Linux {
 	if read == nil {
 		read = os.ReadFile
@@ -52,12 +52,30 @@ func NewLinuxWithSystemReaders(clock timing.Clock, gpu GPU, read func(string) ([
 
 // Read 按 V0.6 §14.1 采集必查的 CPU、内存和任务声明的可选资源，并复核样本时效。
 func (l *Linux) Read(ctx context.Context, domain config.Domain, fn contract.FunctionInfo) (Snapshot, error) {
+	r := fn.Resource
+	validNetwork := domain.NetworkInterface != "" && domain.NetworkLimitMbps != 0
+	type networkResult struct {
+		window networkWindow
+		at     time.Time
+		err    error
+	}
+	var networkRead <-chan networkResult
+	if r.NetworkMbps != 0 && validNetwork && !l.base.validAt(l.clock.Now()) {
+		// CPU 和网卡使用独立计数器。基础快照需刷新时，让两个采样窗口重叠。
+		networkCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		result := make(chan networkResult, 1)
+		networkRead = result
+		go func() {
+			window, at, err := l.sampleNetwork(networkCtx, domain.NetworkInterface)
+			result <- networkResult{window, at, err}
+		}()
+	}
 	readBase := func() (Snapshot, time.Time, error) { return l.sampleBase(ctx) }
 	s, baseTime, err := l.base.get(ctx, l.clock, readBase)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	r := fn.Resource
 	// §14.7 只要求采集任务声明的可选资源。各项采样时间独立记录。
 	var devices []Device
 	var gpuTime, diskTime, networkTime time.Time
@@ -91,10 +109,17 @@ func (l *Linux) Read(ctx context.Context, domain config.Domain, fn contract.Func
 		diskAvailable = free
 	}
 	if r.NetworkMbps != 0 {
-		if domain.NetworkInterface == "" || domain.NetworkLimitMbps == 0 {
+		if !validNetwork {
 			return s, ComputeFailure(fmt.Errorf("network resource domain incomplete"))
 		}
-		network, networkTime, err = l.sampleNetwork(ctx, domain.NetworkInterface)
+		if networkRead != nil {
+			result := <-networkRead
+			network, networkTime, err = result.window, result.at, result.err
+		}
+		// 并行读取可能命中旧缓存，等待其他资源期间仍可能过期。
+		if err == nil && (networkRead == nil || !fresh(l.clock.Now(), networkTime)) {
+			network, networkTime, err = l.sampleNetwork(ctx, domain.NetworkInterface)
+		}
 		if err != nil {
 			return s, err
 		}
@@ -140,8 +165,21 @@ func statDisk(path string) (uint64, uint64, error) {
 	return stat.Bavail, uint64(size), nil
 }
 
-// sampleNetwork 对指定网卡的收发字节计数采样，计算窗口内较大的增量。
-func (l *Linux) sampleNetwork(ctx context.Context, name string) (networkWindow, time.Time, error) {
+// Warm starts shared refresh workers and waits for their first sampling attempt.
+func (l *Linux) Warm(ctx context.Context, workers *sync.WaitGroup, networkInterface string) {
+	base := l.base.startRefresh(ctx, workers, l.clock, rollingSample(ctx, l.clock,
+		func() (baseSample, error) { return l.readBase(false) },
+		func() (baseSample, error) { return l.readBase(true) }, baseSnapshot))
+	if networkInterface != "" {
+		read := func() (netCounters, error) { return l.readNetwork(networkInterface) }
+		network := l.networkCache(networkInterface).startRefresh(ctx, workers, l.clock,
+			rollingSample(ctx, l.clock, read, read, makeNetworkWindow))
+		waitForSample(ctx, network)
+	}
+	waitForSample(ctx, base)
+}
+
+func (l *Linux) networkCache(name string) *sampleCache[networkWindow] {
 	// 每张网卡独立保存采样结果，避免不同设备之间混用计数。
 	l.mu.Lock()
 	c := l.network[name]
@@ -150,18 +188,29 @@ func (l *Linux) sampleNetwork(ctx context.Context, name string) (networkWindow, 
 		l.network[name] = c
 	}
 	l.mu.Unlock()
+	return c
+}
 
-	return c.get(ctx, l.clock, func() (networkWindow, time.Time, error) {
-		a, b, elapsed, at, err := pair(ctx, l.clock, func() (netCounters, error) { return l.readNetwork(name) })
-		if err != nil {
-			return networkWindow{}, at, err
-		}
-		// 计数器回退时无法据差值计算带宽。
-		if b.rx < a.rx || b.tx < a.tx {
-			return networkWindow{}, at, ComputeFailure(fmt.Errorf("network byte counters moved backward"))
-		}
-		return networkWindow{bytes: max(b.rx-a.rx, b.tx-a.tx), elapsed: elapsed}, at, nil
+func (l *Linux) sampleNetwork(ctx context.Context, name string) (networkWindow, time.Time, error) {
+	return l.networkCache(name).get(ctx, l.clock, func() (networkWindow, time.Time, error) {
+		return l.readNetworkWindow(ctx, name)
 	})
+}
+
+// readNetworkWindow calculates the larger receive or transmit delta for the window.
+func (l *Linux) readNetworkWindow(ctx context.Context, name string) (networkWindow, time.Time, error) {
+	a, b, elapsed, at, err := pair(ctx, l.clock, func() (netCounters, error) { return l.readNetwork(name) })
+	if err != nil {
+		return networkWindow{}, at, err
+	}
+	return makeNetworkWindow(a, b, elapsed, at)
+}
+
+func makeNetworkWindow(a, b netCounters, elapsed time.Duration, at time.Time) (networkWindow, time.Time, error) {
+	if b.rx < a.rx || b.tx < a.tx {
+		return networkWindow{}, at, ComputeFailure(fmt.Errorf("network byte counters moved backward"))
+	}
+	return networkWindow{bytes: max(b.rx-a.rx, b.tx-a.tx), elapsed: elapsed}, at, nil
 }
 
 // readNetwork 从 /proc/net/dev 读取指定网卡的累计收发字节数。

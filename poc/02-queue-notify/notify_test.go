@@ -263,6 +263,48 @@ func TestSocketPermissionIsOwnerOnly(t *testing.T) {
 	_ = conn.Close()
 }
 
+func TestExpiredConsumerLeaseWakesBlockedWatcher(t *testing.T) {
+	socket, q1, q2 := testPaths(t)
+	s, err := StartServer(socket, specs(q1, q2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	q := openClientQueue(t, q1)
+	if err := q.Write([]byte("lease-recovery-wakeup"), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	token, err := shmqueue.NewLeaseToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := q.Lease(token, 60*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := Subscribe(socket, q1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sub.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := sub.Wait(ctx); err != nil {
+		t.Fatalf("reaper did not wake watcher after lease expiry: %v", err)
+	}
+	token2, _ := shmqueue.NewLeaseToken()
+	lease2, err := q.Lease(token2, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lease2.Sequence != lease.Sequence || string(lease2.Payload) != "lease-recovery-wakeup" {
+		t.Fatalf("lease not redelivered: %+v", lease2)
+	}
+	if err := q.Ack(token2, lease2.Sequence); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStartServerRejectsDuplicateActiveSocket(t *testing.T) {
 	socket, q1, q2 := testPaths(t)
 	s, err := StartServer(socket, specs(q1, q2))

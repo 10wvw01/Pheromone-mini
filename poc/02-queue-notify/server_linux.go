@@ -103,8 +103,9 @@ func StartServer(socketPath string, specs []QueueSpec) (*Server, error) {
 		subs:       make(map[string]map[*subscriber]struct{}),
 		stop:       make(chan struct{}),
 	}
-	s.wg.Add(1)
+	s.wg.Add(2)
 	go s.acceptLoop()
+	go s.reaperLoop()
 	return s, nil
 }
 
@@ -117,6 +118,25 @@ func openOrCreateQueue(spec QueueSpec) (*shmqueue.Queue, error) {
 		return nil, err
 	}
 	return shmqueue.CreateQueue(spec.Name, spec.Capacity, spec.MaxBytes)
+}
+
+func (s *Server) reaperLoop() {
+	defer s.wg.Done()
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stop:
+			return
+		case <-ticker.C:
+			for queueID, q := range s.queues {
+				recovered, err := q.RecoverExpiredLeases()
+				if err == nil && recovered {
+					s.notify(queueID)
+				}
+			}
+		}
+	}
 }
 
 func (s *Server) acceptLoop() {

@@ -57,23 +57,23 @@ const (
 )
 
 type Task struct {
-	TaskID                  string \`json:"task_id"\`
-	SourceProcessInstanceID string \`json:"source_process_instance_id"\`
-	FuncName                string \`json:"func_name"\`
-	SOName                  string \`json:"so_name"\`
-	DataRef                 string \`json:"data_ref"\`
+	TaskID                  string `json:"task_id"`
+	SourceProcessInstanceID string `json:"source_process_instance_id"`
+	FuncName                string `json:"func_name"`
+	SOName                  string `json:"so_name"`
+	DataRef                 string `json:"data_ref"`
 }
 
 type Record struct {
-	Task                    Task      \`json:"task"\`
-	State                   State     \`json:"state"\`
-	Version                 uint64    \`json:"version"\`
-	TargetProcessInstanceID string    \`json:"target_process_instance_id,omitempty"\`
-	DeliveryAttempt         uint32    \`json:"delivery_attempt"\`
-	ExecutionAttempt        uint32    \`json:"execution_attempt"\`
-	CreatedAt               time.Time \`json:"created_at"\`
-	UpdatedAt               time.Time \`json:"updated_at"\`
-	LastError               string    \`json:"last_error,omitempty"\`
+	Task                    Task      `json:"task"`
+	State                   State     `json:"state"`
+	Version                 uint64    `json:"version"`
+	TargetProcessInstanceID string    `json:"target_process_instance_id,omitempty"`
+	DeliveryAttempt         uint32    `json:"delivery_attempt"`
+	ExecutionAttempt        uint32    `json:"execution_attempt"`
+	CreatedAt               time.Time `json:"created_at"`
+	UpdatedAt               time.Time `json:"updated_at"`
+	LastError               string    `json:"last_error,omitempty"`
 }
 
 type Journal struct {

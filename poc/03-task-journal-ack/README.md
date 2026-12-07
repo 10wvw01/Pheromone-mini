@@ -6,12 +6,12 @@ This PoC reuses the POSIX SHM queue and fixed-size SHM Region APIs from PoC 1. I
 
 - Every Task is written to the shared Task Journal before local Pool admission or Task Input publication.
 - Task Journal is a fixed-capacity POSIX SHM Region shared by processes.
-- Each Task has two journal record copies. Updates write the inactive copy as \`WRITING\` and publish it as \`COMMITTED\`; the prior committed copy remains readable if the writer is killed mid-update.
+- Each Task has two journal record copies. Updates write the inactive copy as `WRITING` and publish it as `COMMITTED`; the prior committed copy remains readable if the writer is killed mid-update.
 - Journal transitions are serialized by the shared fcntl lock and guarded by expected-state checks.
-- Task Input uses \`Lease → Journal handoff → ACK\`.
-- Task Output uses \`Lease → Pool.TryEnqueue → durable ACCEPTED (Admission ACK) → queue ACK\`.
-- Worker lifecycle reports \`RUNNING\`, \`COMPLETED\`, and \`FAILED\`.
-- Business-process death moves that process's in-flight local and remote Tasks to \`RETRY_PENDING\`.
+- Task Input uses `Lease → Journal handoff → ACK`.
+- Task Output uses `Lease → Pool.TryEnqueue → durable ACCEPTED (Admission ACK) → queue ACK`.
+- Worker lifecycle reports `RUNNING`, `COMPLETED`, and `FAILED`.
+- Business-process death moves that process's in-flight local and remote Tasks to `RETRY_PENDING`.
 - Node Scheduler restart reopens the Journal and enumerates recoverable states.
 - Duplicate TaskID delivery is deduplicated after durable admission; if the Pool accepted but the Journal did not record it before process death, duplicate execution is allowed by At-least-once.
 
@@ -19,13 +19,13 @@ This PoC reuses the POSIX SHM queue and fixed-size SHM Region APIs from PoC 1. I
 
 From this directory:
 
-\`\`\`bash
+```bash
 go test -count=1 -v ./...
 go test -race -count=1 ./...
 go vet ./...
-\`\`\`
+```
 
-The module uses a local \`replace\` to import \`../01-posix-shm-queue\`; clone the repository with all PoC directories intact.
+The module uses a local `replace` to import `../01-posix-shm-queue`; clone the repository with all PoC directories intact.
 
 ## Tests
 
@@ -51,8 +51,8 @@ The module uses a local \`replace\` to import \`../01-posix-shm-queue\`; clone t
 
 ## Limits and production follow-ups
 
-- This PoC uses a fixed-size Journal and returns \`ErrJournalFull\`; it does not implement terminal-record retention, compaction, or online resizing. A production retention policy must be designed before enabling an unbounded Task stream.
-- Journal record payload is a minimal JSON Task envelope; it is not the final TaskEnvelope schema and stores only an opaque \`DataRef\` string, not a process pointer.
+- This PoC uses a fixed-size Journal and returns `ErrJournalFull`; it does not implement terminal-record retention, compaction, or online resizing. A production retention policy must be designed before enabling an unbounded Task stream.
+- Journal record payload is a minimal JSON Task envelope; it is not the final TaskEnvelope schema and stores only an opaque `DataRef` string, not a process pointer.
 - The fake Pool validates call ordering and duplicate behavior; real four-pool API integration belongs to PoC 4.
 - The Queue Process reaper added in PoC 2 checks lease expiry every 25ms and wakes subscribers. A production reaper interval and backlog policy need load testing.
 - At-least-once permits duplicate business execution when a process dies after an external side effect but before the durable completion record. Exactly-once is not claimed; business operations need idempotency where required.

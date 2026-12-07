@@ -5,7 +5,7 @@
 **基础代码分支：** main  
 **开发分支：** feature/node-scheduler  
 **设计范围：** Go、Linux、POSIX Shared Memory、单节点多进程  
-**当前状态：** 阶段 1–5 设计文档完成；PoC 1–3 Linux/Go 1.24.13 通过；PoC 4–5 自定义 Mock 环境通过。正式 Scheduler 集成及真实第三方联调待完成。
+**当前状态：** 五项 PoC 通过（4–5 为 Mock）；正式工程已开始，公共基础组件及两个独立入口已提交，Task 跨进程派发和 Local Scheduler 接入未完成。
 
 ## 文档顺序
 
@@ -24,8 +24,10 @@
 | 10 | [PoC 5 验收报告](POC-05-Mock-Data-SDK跨进程验收报告.md) | 四个独立进程、UDS 负载/通知、真实 SHM 数据地址透传 | Mock 通过 |
 | 11 | [原 PoC 4 阻塞说明](POC-04-第三方四池联调阻塞说明.md) | 历史阻塞及真实第三方后续接入条件 | 已解除 Mock 预研阻塞 |
 
+| 12 | [正式工程布局与开发计划](06-正式工程布局与开发计划.md) | 单仓库多进程、代码目录、分阶段开发及验收 | 开发中 |
+
 ## 当前验证与下一步
 
-用户已确认采用自定义 Mock 环境推进，真实第三方未交付不再阻塞本模块预研。五项 PoC 按顺序通过 [CI](https://github.com/10wvw01/Pheromone-mini/actions/runs/47943243875)。正式 Scheduler 集成尚未开始；下一阶段可先基于 Mock 契约实现并集成 Node Scheduler、Local Scheduler 和 Queue Process，再做完整需求与故障注入测试。真实第三方交付后替换接口适配器并复测，不将 Mock 验收等同于真实 SDK 验收。
+用户已确认采用自定义 Mock 环境推进，真实第三方未交付不再阻塞本模块预研。五项 PoC 按顺序通过 [CI](https://github.com/10wvw01/Pheromone-mini/actions/runs/47943243875)。正式 Scheduler 集成已开始第一阶段；下一阶段接入 Node Task Watcher/Router/Pending 以及现有 Local Scheduler，最后完成完整需求与故障注入测试。真实第三方交付后替换接口适配器并复测，不将 Mock 验收等同于真实 SDK 验收。
 
 PoC 5 的测试口径、工程缺口和正式实现前需补足项见 [PoC 5 验收报告](POC-05-Mock-Data-SDK跨进程验收报告.md)。

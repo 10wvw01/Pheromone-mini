@@ -47,3 +47,19 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 上游从 `triggerEngine/api` 调用 `TriggerInit` 和 `EventTriggerNotify`。同一进程内的各 App 共用一个下游 Pool，由下游管理。当前绑定到根目录 `mockpool`；真实 Pool 接入时替换 `internal/engine/pool.go` 的入队适配。Router 默认通过运行平台的资源接口完成准入。
 
 测试代码、辅助包和测试数据统一放在 `tests/` 目录。全量测试包含 100 个复杂 `app.json` 配置路由场景（`TestComplexConfigRouting`）和 100 个复杂流程场景（`TestComplexDataDriven`）。
+
+
+## 跨进程 Node Scheduler 升级（设计阶段）
+
+本分支基于 main 开展单节点多进程 Node Scheduler 预研。当前代码仍保留 main 的单进程 Local Scheduler 实现；跨进程 Node Scheduler、Queue Process 和 POSIX 共享队列尚未完成编码。
+
+需求和阶段 1–5 设计文档统一放在 [docs/node-scheduler](docs/node-scheduler/README.md)：
+
+- [需求基线](docs/node-scheduler/00-需求基线.md)
+- [main 源码逆向分析](docs/node-scheduler/01-main源码逆向分析.md)
+- [接口边界](docs/node-scheduler/02-接口边界.md)
+- [模块改造与新增清单](docs/node-scheduler/03-模块改造与新增清单.md)
+- [Task 生命周期与异常恢复](docs/node-scheduler/04-Task生命周期与异常恢复.md)
+- [完整协作设计](docs/node-scheduler/05-完整协作设计.md)
+
+下一步先完成 POSIX SHM 队列、订阅通知、Task Journal/ACK、第三方四池接口和 Data SDK 地址透传 PoC，再进入正式编码。

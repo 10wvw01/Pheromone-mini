@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package shmqueue
 
 import (
 	"encoding/binary"
@@ -210,7 +210,17 @@ func (q *Queue) Close() error {
 	return releaseErr
 }
 
-func UnlinkQueue(name string) error { return posixSHMUnlink(name) }
+func UnlinkQueue(name string) error {
+	// Unlinking while this process still owns a descriptor permits the name to be
+	// recreated while the old descriptor remains registered, splitting lock and
+	// mapping identity. Require all local handles to close first.
+	processHandlesMu.Lock()
+	defer processHandlesMu.Unlock()
+	if processHandles[name] != nil {
+		return errors.New("close all local queue handles before shm_unlink")
+	}
+	return posixSHMUnlink(name)
+}
 
 func (q *Queue) lock() error {
 	if q == nil {

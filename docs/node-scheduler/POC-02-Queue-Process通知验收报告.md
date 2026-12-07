@@ -32,7 +32,8 @@
 | 通知服务不可用 | Queue Process 停止时 Notify 失败，但已写入 SHM 的数据仍保留 | PASS |
 | Queue Process 重启 | 重启后 Attach 原有 SHM，Watcher 重新订阅并在阻塞前扫描到原消息 | PASS |
 | UDS 权限 | socket 文件权限为 0600 | PASS |
-| 单实例约束 | 同一路径已有服务时，第二个 Queue Process 启动被拒绝 | PASS |\n| 租约过期唤醒 | 消费者 Lease 到期后，Queue Process reaper 恢复消息并唤醒阻塞 Watcher | PASS |
+| 单实例约束 | 同一路径已有服务时，第二个 Queue Process 启动被拒绝 | PASS |
+| 租约过期唤醒 | 消费者 Lease 到期后，Queue Process reaper 恢复消息并唤醒阻塞 Watcher | PASS |
 
 ## 3. 执行结果
 
@@ -95,7 +96,7 @@ PoC 1/3 的 Lease 语义要求消费者崩溃后，消息在租约到期时重�
 
 ## 6. 未覆盖范围
 
-1. **可靠消费 ACK/Lease**：当前仍使用 PoC 1 destructive Read，PoC 3 设计并验证 Lease/ACK。
+1. **消费 ACK/Lease**：旧版 WaitForData 示例仍使用 destructive Read；Task 可靠投递使用 PoC 1 Lease/Ack/Nack API，PoC 3 已完成其状态语义验证。
 2. **Task Journal**：尚未验证所有 Task 在本地 Pool 入队和跨进程投递前先登记 Journal。
 3. **生产级服务治理**：不包含外部 supervisor、协议版本协商、持久订阅注册和更完整的权限认证。
 4. **主机重启恢复**：不在需求范围。

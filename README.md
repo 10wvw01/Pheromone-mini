@@ -65,5 +65,7 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 - [PoC 1 独立代码与测试](poc/01-posix-shm-queue/README.md)
 - [PoC 2：Queue Process 通知验证报告](docs/node-scheduler/POC-02-Queue-Process通知验收报告.md)
 - [PoC 2 独立代码与测试](poc/02-queue-notify/README.md)
+- [PoC 3：Task Journal + ACK 验证报告](docs/node-scheduler/POC-03-Task-Journal与ACK验收报告.md)
+- [PoC 3 独立代码与测试](poc/03-task-journal-ack/README.md)
 
-PoC 1、PoC 2 已在当前 Debian Linux 环境通过（Go 1.23.2）；目标 Go 1.24.13 / 实际部署发行版复验待补。下一步按顺序推进 PoC 3：Task Journal + ACK，不提前开始 PoC 4、5。
+PoC 1、PoC 2、PoC 3 已在当前 Debian Linux 环境通过（Go 1.23.2）；目标 Go 1.24.13 / 实际部署发行版复验待补。下一步按顺序推进 PoC 4：真实第三方四个协程池接口联调，不提前开始 PoC 5。

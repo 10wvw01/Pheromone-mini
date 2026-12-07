@@ -14,7 +14,8 @@ jobs:
           cache: false
       - name: Format, build and verify
         run: |
-          test -z "$(gofmt -l api internal tests)"
+          gofmt -d api internal tests cmd
+          test -z "$(gofmt -l api internal tests cmd)"
           go build ./...
           go run ./examples
           go test -count=1 ./...

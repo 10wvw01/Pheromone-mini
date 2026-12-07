@@ -303,8 +303,7 @@ func TestSHMObjectSurvivesCreatorProcessExit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("attach after creator killed: %v", err)
 	}
-	defer q.Close()
-	defer UnlinkQueue(name)
+	t.Cleanup(func() { _ = q.Close(); _ = UnlinkQueue(name) })
 	got, err := q.Read()
 	if err != nil {
 		t.Fatal(err)

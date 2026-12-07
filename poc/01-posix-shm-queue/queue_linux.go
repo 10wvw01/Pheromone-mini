@@ -405,7 +405,7 @@ func (q *Queue) Read() ([]byte, error) {
 		}
 		q.setSlotState(off, slotLeased)
 		result = append([]byte(nil), q.mem[off+slotHeaderBytes:off+slotHeaderBytes+int(n)]...)
-		// Pop commit. PoC 3 will replace this destructive read with Lease/ACK.
+		// Legacy destructive pop for simple tests. Reliable task delivery uses Lease/ACK.
 		q.setHead(head + 1)
 		q.setSlotState(off, slotEmpty)
 		q.clearSlotLease(off)

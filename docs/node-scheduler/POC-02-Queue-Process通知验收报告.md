@@ -32,7 +32,7 @@
 | 通知服务不可用 | Queue Process 停止时 Notify 失败，但已写入 SHM 的数据仍保留 | PASS |
 | Queue Process 重启 | 重启后 Attach 原有 SHM，Watcher 重新订阅并在阻塞前扫描到原消息 | PASS |
 | UDS 权限 | socket 文件权限为 0600 | PASS |
-| 单实例约束 | 同一路径已有服务时，第二个 Queue Process 启动被拒绝 | PASS |
+| 单实例约束 | 同一路径已有服务时，第二个 Queue Process 启动被拒绝 | PASS |\n| 租约过期唤醒 | 消费者 Lease 到期后，Queue Process reaper 恢复消息并唤醒阻塞 Watcher | PASS |
 
 ## 3. 执行结果
 
@@ -75,7 +75,11 @@
 
 Watcher 的旧 UDS 连接失效，需要重新 Subscribe，并先扫描现有 SHM 数据。
 
-### 4.4 通知可以合并，不能把通知数量当成任务数量
+### 4.4 租约过期也必须触发唤醒
+
+PoC 1/3 的 Lease 语义要求消费者崩溃后，消息在租约到期时重新可见。PoC 2 增加 25ms 周期 reaper：检查各队列的过期租约，恢复后发送合并 WAKE，避免 Watcher 永久阻塞而无人触发下一次队列扫描。
+
+### 4.5 通知可以合并，不能把通知数量当成任务数量
 
 每个订阅者使用容量为 1 的 wake channel，重复通知可以合并。Watcher 被唤醒后必须 drain 队列，不能假设一次 WAKE 对应一个 Task。
 

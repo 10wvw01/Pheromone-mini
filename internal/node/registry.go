@@ -1,0 +1,146 @@
+// Package node manages node-wide process state and scheduling.
+package node
+
+import (
+	"errors"
+	"math"
+	"sort"
+	"sync"
+	"time"
+
+	"triggerEngine/internal/contract"
+)
+
+var ErrUnknownProcess = errors.New("unknown process")
+var ErrStaleInstance = errors.New("stale or conflicting process instance")
+var ErrInvalidLoad = errors.New("invalid load snapshot")
+
+type Load struct {
+	CPUAvailable    float64 `json:"cpu_available"`
+	MemoryAvailable uint64  `json:"memory_available_bytes"`
+	PoolIdle        [4]int  `json:"pool_idle"`
+}
+
+type Process struct {
+	ID          string
+	Instance    string
+	HeartbeatAt time.Time
+	LoadAt      time.Time
+	Load        Load
+}
+
+type Registry struct {
+	mu           sync.RWMutex
+	processes    map[string]Process
+	allowed      map[string]bool
+	heartbeatTTL time.Duration
+	loadTTL      time.Duration
+}
+
+func NewRegistry(ids []string, heartbeatTTL, loadTTL time.Duration) *Registry {
+	r := &Registry{processes: make(map[string]Process), allowed: make(map[string]bool), heartbeatTTL: heartbeatTTL, loadTTL: loadTTL}
+	for _, id := range ids {
+		r.allowed[id] = true
+	}
+	return r
+}
+
+// Register refuses to replace a live instance. A restarted process can claim
+// its stable ID after the old instance expires; old reports are then rejected.
+func (r *Registry) Register(id, instance string, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.allowed[id] {
+		return ErrUnknownProcess
+	}
+	if instance == "" {
+		return ErrStaleInstance
+	}
+	old, ok := r.processes[id]
+	if ok && old.Instance == instance {
+		return nil
+	}
+	if ok && fresh(now, old.HeartbeatAt, r.heartbeatTTL) {
+		return ErrStaleInstance
+	}
+	r.processes[id] = Process{ID: id, Instance: instance, HeartbeatAt: now}
+	return nil
+}
+
+func fresh(now, at time.Time, ttl time.Duration) bool {
+	return !at.IsZero() && !now.Before(at) && now.Sub(at) <= ttl
+}
+
+func (r *Registry) Heartbeat(id, instance string, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.processes[id]
+	if !ok || p.Instance != instance || !fresh(now, p.HeartbeatAt, r.heartbeatTTL) {
+		return ErrStaleInstance
+	}
+	p.HeartbeatAt = now
+	r.processes[id] = p
+	return nil
+}
+
+func (r *Registry) Report(id, instance string, load Load, now time.Time) error {
+	if math.IsNaN(load.CPUAvailable) || math.IsInf(load.CPUAvailable, 0) || load.CPUAvailable < 0 {
+		return ErrInvalidLoad
+	}
+	for _, n := range load.PoolIdle {
+		if n < 0 || n > 65536 {
+			return ErrInvalidLoad
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, ok := r.processes[id]
+	if !ok || p.Instance != instance || !fresh(now, p.HeartbeatAt, r.heartbeatTTL) {
+		return ErrStaleInstance
+	}
+	p.Load, p.LoadAt = load, now
+	r.processes[id] = p
+	return nil
+}
+
+func idle(load Load) int {
+	var n int
+	for _, x := range load.PoolIdle {
+		n += x
+	}
+	return n
+}
+
+// Candidates uses only background core resource data; Local Scheduler must
+// independently re-check all requested dimensions before actual admission.
+func (r *Registry) Candidates(req contract.ResourceSpec, now time.Time) []Process {
+	if math.IsNaN(req.CPUCores) || math.IsInf(req.CPUCores, 0) || req.CPUCores <= 0 || req.MemoryMB == 0 || req.MemoryMB > math.MaxUint64/(1<<20) {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []Process
+	for _, p := range r.processes {
+		if !fresh(now, p.HeartbeatAt, r.heartbeatTTL) || !fresh(now, p.LoadAt, r.loadTTL) {
+			continue
+		}
+		if idle(p.Load) == 0 || p.Load.CPUAvailable < req.CPUCores || p.Load.MemoryAvailable < req.MemoryMB*(1<<20) {
+			continue
+		}
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if idle(a.Load) != idle(b.Load) {
+			return idle(a.Load) > idle(b.Load)
+		}
+		if a.Load.CPUAvailable != b.Load.CPUAvailable {
+			return a.Load.CPUAvailable > b.Load.CPUAvailable
+		}
+		if a.Load.MemoryAvailable != b.Load.MemoryAvailable {
+			return a.Load.MemoryAvailable > b.Load.MemoryAvailable
+		}
+		return a.ID < b.ID
+	})
+	return out
+}

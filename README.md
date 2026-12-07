@@ -51,9 +51,9 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 
 ## 跨进程 Node Scheduler 升级（设计阶段）
 
-本分支基于 main 开展单节点多进程 Node Scheduler 预研。当前代码仍保留 main 的单进程 Local Scheduler 实现；跨进程 Node Scheduler、Queue Process 和 POSIX 共享队列尚未完成编码。
+本分支基于 main 开展单节点多进程 Node Scheduler 预研。生产调度代码仍保留 main 的单进程 Local Scheduler 实现；跨进程 Node Scheduler、Queue Process 尚未集成。独立 PoC 1 已完成 POSIX SHM 队列验证。
 
-需求和阶段 1–5 设计文档统一放在 [docs/node-scheduler](docs/node-scheduler/README.md)：
+需求、阶段 1–5 设计文档及 PoC 验证记录统一放在 [docs/node-scheduler](docs/node-scheduler/README.md)：
 
 - [需求基线](docs/node-scheduler/00-需求基线.md)
 - [main 源码逆向分析](docs/node-scheduler/01-main源码逆向分析.md)
@@ -61,5 +61,7 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 - [模块改造与新增清单](docs/node-scheduler/03-模块改造与新增清单.md)
 - [Task 生命周期与异常恢复](docs/node-scheduler/04-Task生命周期与异常恢复.md)
 - [完整协作设计](docs/node-scheduler/05-完整协作设计.md)
+- [PoC 1：POSIX SHM 队列验证报告](docs/node-scheduler/POC-01-POSIX-SHM队列验收报告.md)
+- [PoC 1 独立代码与测试](poc/01-posix-shm-queue/README.md)
 
-下一步先完成 POSIX SHM 队列、订阅通知、Task Journal/ACK、第三方四池接口和 Data SDK 地址透传 PoC，再进入正式编码。
+PoC 1 已在当前 Debian Linux 环境通过（Go 1.23.2）；目标 Go 1.24.13 / 实际部署发行版复验待补。下一步按顺序推进 PoC 2：Queue Process 订阅与通知，不提前开始后续 PoC。

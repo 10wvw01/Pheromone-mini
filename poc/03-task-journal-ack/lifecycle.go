@@ -73,7 +73,30 @@ func SubmitInput(j *Journal, input *shmqueue.Queue, task Task, timeout time.Dura
 	if err := input.Write(payload, timeout); err != nil {
 		return rec, err
 	}
-	return j.Transition(task.TaskID, rec.State, InputQueued, nil)
+	return finishPublication(j, task.TaskID, rec.State, InputQueued, 0, "")
+}
+
+// finishPublication reconciles the case where an independent watcher has already
+// advanced the journal after the SHM write became visible. A committed queue
+// write is not a failed submission merely because its consumer got there first.
+// This is scoped to the PoC's single publisher per task/delivery.
+func finishPublication(j *Journal, taskID string, from, to State, attempt uint32, target string) (Record, error) {
+ rec, err := j.Transition(taskID, from, to, nil)
+ if !errors.Is(err, ErrStateConflict) { return rec, err }
+ latest, getErr := j.Get(taskID)
+ if getErr != nil { return Record{}, getErr }
+ if to == InputQueued {
+  switch latest.State {
+  case InputQueued, NodePending, OutputPending, OutputQueued, Accepted, Running, Completed, Failed, Expired, RetryPending:
+   return latest, nil
+  }
+ } else if to == OutputQueued && latest.DeliveryAttempt == attempt && latest.TargetProcessInstanceID == target {
+  switch latest.State {
+  case OutputQueued, Accepted, Running, Completed, Failed, NodePending, RetryPending, Expired:
+   return latest, nil
+  }
+ }
+ return latest, err
 }
 
 // HandleInputLease performs Journal handoff before queue ACK. If the Node
@@ -130,7 +153,7 @@ func DispatchOutput(j *Journal, output *shmqueue.Queue, taskID, targetProcessID 
 		}
 		return updated, err
 	}
-	return j.Transition(taskID, OutputPending, OutputQueued, nil)
+	return finishPublication(j, taskID, OutputPending, OutputQueued, rec.DeliveryAttempt, rec.TargetProcessInstanceID)
 }
 
 // ResumeOutput retries an OUTPUT_PENDING task after Node Scheduler restart. If
@@ -151,7 +174,7 @@ func ResumeOutput(j *Journal, output *shmqueue.Queue, taskID string, timeout tim
 	if err := output.Write(payload, timeout); err != nil {
 		return rec, err
 	}
-	return j.Transition(taskID, OutputPending, OutputQueued, nil)
+	return finishPublication(j, taskID, OutputPending, OutputQueued, rec.DeliveryAttempt, rec.TargetProcessInstanceID)
 }
 
 // HandleOutputLease persists ACCEPTED (the Admission ACK) before ACKing the

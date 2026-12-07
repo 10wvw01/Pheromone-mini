@@ -321,7 +321,7 @@ func allowed(from, to State) bool {
 	case NodePending:
 		return to == OutputPending || to == LocalAccepted || to == RetryPending || to == Failed || to == Expired
 	case OutputPending:
-		return to == OutputQueued || to == NodePending || to == RetryPending || to == Failed || to == Expired
+		return to == OutputQueued || to == Accepted || to == NodePending || to == RetryPending || to == Failed || to == Expired
 	case OutputQueued:
 		return to == Accepted || to == NodePending || to == RetryPending || to == Failed || to == Expired
 	case Accepted:

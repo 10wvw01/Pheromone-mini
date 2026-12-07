@@ -1,6 +1,6 @@
 # PoC 1 — POSIX SHM MPSC/SPSC Queue
 
-This is an isolated Linux proof of concept. It does not modify the production scheduler packages.
+This is an isolated Linux library proof of concept. It does not modify the production scheduler packages. The exported queue API is reused by PoC 2 so the notification tests exercise the same SHM implementation.
 
 ## What it validates
 
@@ -38,6 +38,7 @@ go test -race -count=1 ./...
 - \`TestSHMObjectSurvivesCreatorProcessExit\`
 - \`TestSameProcessGoroutinesSerializedByLocalMutex\`
 - \`TestClosingOneHandleDoesNotReleaseAnotherHandleLock\`
+- \`TestUnlinkRequiresAllLocalHandlesClosed\`
 
 ## Validation record (2026-12-08)
 
@@ -45,12 +46,12 @@ Validated in the available container:
 
 - Debian GNU/Linux 13 (trixie), x86_64, Linux kernel 6.18.64
 - Go 1.23.2, GCC 14.2.0, \`/dev/shm\` mounted with 3 GiB available
-- \`go build -o /tmp/poc1-posix-shm-queue-bin .\` — PASS
+- \`go build ./...\` — PASS
 - \`go vet ./...\` — PASS
 - \`go test -race -count=1 ./...\` — PASS
 - \`go test -count=25 ./...\` — PASS (all multi-process and crash-injection cases repeated 25 times)
 - No test SHM objects left behind in \`/dev/shm\`
 
-The repository production module requires Go 1.24.13; this container only has Go 1.23.2. The PoC module is intentionally isolated and uses a Go 1.23 language baseline. Re-run under Go 1.24.13 and on the actual target Linux distribution before production adoption.
+The repository production module requires Go 1.24.13; this container only has Go 1.23.2. The PoC module is intentionally isolated and uses a Go 1.23 language baseline. Re-run under Go 1.24.13 and on the actual target Linux distribution before production adoption. PoC 2 imports this module using a local Go module replacement.
 
 The queue format is a PoC-only binary layout. Do not treat it as the final TaskEnvelope/Task Journal wire format.

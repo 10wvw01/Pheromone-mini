@@ -16,7 +16,7 @@
 | 02 | [接口边界](02-接口边界.md) | 上游 API、Data SDK、四个第三方 Pool、IPC、Queue 接口 | 已完成；少量第三方接口待确认 |
 | 03 | [模块改造与新增清单](03-模块改造与新增清单.md) | 继承、增强、新增、替换及目录建议 | 已完成 |
 | 04 | [Task 生命周期与异常恢复](04-Task生命周期与异常恢复.md) | Task 状态、ACK、Task Journal、At-least-once 恢复 | 已完成 |
-| 05 | [完整协作设计](05-完整协作设计.md) | 进程架构、采样、准入、进程选择、共享队列、IPC 和恢复流程 | 已完成 |\n| 06 | [PoC 1 验收报告](POC-01-POSIX-SHM队列验收报告.md) | POSIX SHM MPSC/SPSC、多进程读写、满载和进程崩溃恢复 | 当前 Debian 环境通过；目标环境复验待补 |\n| 07 | [PoC 2 验收报告](POC-02-Queue-Process通知验收报告.md) | Queue Process UDS Subscribe/Notify、阻塞唤醒、异常重启和重连 | 当前 Debian 环境通过；目标环境复验待补 |
+| 05 | [完整协作设计](05-完整协作设计.md) | 进程架构、采样、准入、进程选择、共享队列、IPC 和恢复流程 | 已完成 |\n| 06 | [PoC 1 验收报告](POC-01-POSIX-SHM队列验收报告.md) | POSIX SHM MPSC/SPSC、多进程读写、满载和进程崩溃恢复 | 当前 Debian 环境通过；目标环境复验待补 |\n| 07 | [PoC 2 验收报告](POC-02-Queue-Process通知验收报告.md) | Queue Process UDS Subscribe/Notify、阻塞唤醒、异常重启和重连 | 当前 Debian 环境通过；目标环境复验待补 |\n| 08 | [PoC 3 验收报告](POC-03-Task-Journal与ACK验收报告.md) | Task Journal、双副本提交、Lease/ACK、Admission ACK、Worker 生命周期和异常恢复 | 当前 Debian 环境通过；目标环境复验待补 |
 
 ## 下一步
 

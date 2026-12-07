@@ -58,6 +58,9 @@ func (r *Registry) Register(id, instance string, now time.Time) error {
 	}
 	old, ok := r.processes[id]
 	if ok && old.Instance == instance {
+		if !fresh(now, old.HeartbeatAt, r.heartbeatTTL) {
+			return ErrStaleInstance
+		}
 		return nil
 	}
 	if ok && fresh(now, old.HeartbeatAt, r.heartbeatTTL) {

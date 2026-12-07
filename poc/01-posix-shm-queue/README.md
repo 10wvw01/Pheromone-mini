@@ -1,6 +1,6 @@
 # PoC 1 — POSIX SHM MPSC/SPSC Queue
 
-This is an isolated Linux library proof of concept. It does not modify the production scheduler packages. The exported queue API is reused by PoC 2 so the notification tests exercise the same SHM implementation.
+This is an isolated Linux library proof of concept. It does not modify the production scheduler packages. The exported queue API and fixed-size Region API are reused by PoC 2 and PoC 3 so the later tests exercise the same SHM implementation.
 
 ## What it validates
 
@@ -14,11 +14,11 @@ This is an isolated Linux library proof of concept. It does not modify the produ
 
 ## Explicit limits of this PoC
 
-- The \`Read\` method is a destructive pop. It is **not** the reliable Lease/ACK protocol; that belongs to PoC 3.
+- \`Read\` remains a destructive pop for PoC 1/2 tests. The queue library now also exposes \`Lease\`, \`Ack\`, \`Nack\`, and \`RecoverExpiredLeases\`; PoC 3 validates their reliable-delivery semantics.
 - The shared object is volatile and does not survive host reboot.
 - The test validates Debian Linux semantics, not every Linux distribution/kernel.
 - \`fcntl\` record locks are process-associated. The implementation therefore maintains a process-local handle registry: all Queue handles for one SHM name share one file descriptor, one mutex, and a reference count. The test verifies that closing one logical handle does not close the shared descriptor or release a lock held by another handle. Do not bypass this registry and independently open/close raw descriptors for the same SHM object; POSIX close semantics can release all process-associated locks on that file.
-- Queue Process is not implemented here. The creator-process-kill test validates SHM object lifetime and re-attach only.
+- \`Region\` provides a fixed-size SHM region with the same cross-process lock/handle lifecycle; PoC 3 uses it for the Task Journal.
 - This module uses Go 1.23 syntax for the available validation container. The repository production module remains on Go 1.24.13.
 
 ## Run
@@ -40,6 +40,8 @@ go test -race -count=1 ./...
 - \`TestClosingOneHandleDoesNotReleaseAnotherHandleLock\`
 - \`TestUnlinkRequiresAllLocalHandlesClosed\`
 
+The queue layout is version 2 and includes a lease deadline and 128-bit lease token per slot. The Task Journal uses the separate \`Region\` API rather than storing journal records in the task queue.
+
 ## Validation record (2026-12-08)
 
 Validated in the available container:
@@ -52,6 +54,6 @@ Validated in the available container:
 - \`go test -count=25 ./...\` — PASS (all multi-process and crash-injection cases repeated 25 times)
 - No test SHM objects left behind in \`/dev/shm\`
 
-The repository production module requires Go 1.24.13; this container only has Go 1.23.2. The PoC module is intentionally isolated and uses a Go 1.23 language baseline. Re-run under Go 1.24.13 and on the actual target Linux distribution before production adoption. PoC 2 imports this module using a local Go module replacement.
+The repository production module requires Go 1.24.13; this container only has Go 1.23.2. The PoC module is intentionally isolated and uses a Go 1.23 language baseline. Re-run under Go 1.24.13 and on the actual target Linux distribution before production adoption. PoC 2 and PoC 3 import this module using local Go module replacements.
 
 The queue format is a PoC-only binary layout. Do not treat it as the final TaskEnvelope/Task Journal wire format.

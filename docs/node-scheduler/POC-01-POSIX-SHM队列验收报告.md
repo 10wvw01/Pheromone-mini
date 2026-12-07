@@ -90,7 +90,11 @@ PoC 使用 `WRITING → READY → tail commit` 的发布顺序，并在恢复时
 4. **主机重启恢复**：不在需求范围。
 5. **目标部署发行版与 Go 1.24.13**：本次环境只有 Go 1.23.2，需在可用目标环境补测后才能作为生产环境验收。
 
-## 6. 验收结论
+## 6. 后续复用扩展
+
+PoC 3 开始前，在同一 queue library 中增加了版本 2 槽位布局和 Lease/Ack/Nack/RecoverExpiredLeases API，并新增固定大小 Region API 供 Task Journal 使用。PoC 3 的 ACK/租约和 Journal 测试覆盖了这些新增接口；PoC 1 原有 MPSC/SPSC 和故障恢复测试在扩展后重新执行并通过。
+
+## 7. 验收结论
 
 **PoC 1 在当前可用 Linux 环境通过，可以继续 PoC 2。**
 

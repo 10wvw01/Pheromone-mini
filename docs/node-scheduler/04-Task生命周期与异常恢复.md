@@ -153,7 +153,7 @@ COMPLETED、FAILED、EXPIRED 为终态。
 
 ### 4.1 必要性
 
-Node Scheduler 有内存中的待调度任务。如果只把 Task Input 读出后放在 Node Scheduler 进程内存中，Node Scheduler 崩溃时这些任务会丢失，无法满足本次增强版恢复要求。
+Node Scheduler 有内存中的待调度任务；Local Scheduler 也有已经入本地 Pool 但尚未完成的任务。如果 Task 状态只保存在 Node Scheduler 或业务进程的 Go map/heap 中，相关进程崩溃时任务会丢失，无法满足本次增强版恢复要求。
 
 因此需要一个**不依赖 Node Scheduler 进程内存的 Task Journal**，保存至少：
 
@@ -169,6 +169,8 @@ Node Scheduler 有内存中的待调度任务。如果只把 Task Input 读出�
 - 当前队列投递/确认状态。
 
 ### 4.2 推荐状态存放边界
+
+**所有由 Event Trigger 生成的 Task，无论最终走本地 Pool 还是跨进程 Task Input，都必须先登记 Task Journal。** 只有 Journal 成功登记后，Local Scheduler 才能将 Task 入本地 Pool 或提交 Task Input。这样业务进程异常时，Node Scheduler 才能同时恢复本地执行和跨进程执行中的未完成 Task。
 
 本次运行时恢复不要求主机重启后恢复，但要求 Node Scheduler 和 Queue Process 单进程异常后可恢复。
 
@@ -197,7 +199,7 @@ Node Scheduler 有内存中的待调度任务。如果只把 Task Input 读出�
 
 ### 5.1 保证目标
 
-对于已经被 Local Scheduler 成功提交到 Task Input，且未被明确标记为 FAILED/EXPIRED 的 Task：
+对于已经成功登记到 Task Journal，且未被明确标记为 FAILED/EXPIRED 的 Task（包括本地 Pool 执行路径和跨进程 Task Input 路径）：
 
 - Node Scheduler 崩溃后可以恢复；
 - Queue Process 崩溃后可以重新连接并恢复；

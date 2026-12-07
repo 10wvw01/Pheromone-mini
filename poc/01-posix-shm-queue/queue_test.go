@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package shmqueue
 
 import (
 	"bufio"
@@ -389,5 +389,18 @@ func TestSameProcessGoroutinesSerializedByLocalMutex(t *testing.T) {
 	}
 	if count != workers*each {
 		t.Fatalf("got %d want %d", count, workers*each)
+	}
+}
+
+func TestUnlinkRequiresAllLocalHandlesClosed(t *testing.T) {
+	q, name := newTestQueue(t, 8, 64)
+	if err := UnlinkQueue(name); err == nil {
+		t.Fatal("expected unlink to fail while a local handle is open")
+	}
+	if err := q.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := UnlinkQueue(name); err != nil {
+		t.Fatalf("unlink after close: %v", err)
 	}
 }

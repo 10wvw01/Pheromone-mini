@@ -118,6 +118,6 @@ COMPLETED、FAILED、EXPIRED 等终态不会因进程心跳变化被重新激活
 
 ## 7. 验收结论
 
-**PoC 3 在当前可用 Linux 环境通过，可以继续 PoC 4。**
+**PoC 3 在当前可用 Linux 环境通过。PoC 4 的验证范围已明确，但真实第三方四池源码/SDK/API 尚未提供，因此当前暂停，不用 Mock 替代真实联调。**
 
-PoC 4 只聚焦真实第三方四个独立协程池的接口联调：空闲 Worker 查询、TryEnqueue 竞争、入队确认、Worker Started/Completed/Failed 回调，以及四池本地选择。PoC 5 的 Data SDK 地址跨进程透传暂不提前开展。
+阻塞条件和需要补充的接口材料见 [PoC 4 阻塞说明](POC-04-第三方四池联调阻塞说明.md)。PoC 4 完成前不启动 PoC 5 的 Data SDK 地址跨进程透传。

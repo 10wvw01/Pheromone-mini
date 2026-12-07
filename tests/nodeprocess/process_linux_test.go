@@ -95,7 +95,7 @@ func TestIndependentProcessEntrypoints(t *testing.T) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	c := nodeconfig.Config{
 		Namespace: fmt.Sprintf("ph_test_%d_%d", os.Getpid(), time.Now().UnixNano()),
-		RunDir: dir, Processes: []string{"p1", "p2"},
+		RunDir:    dir, Processes: []string{"p1", "p2"},
 		QueueCapacity: 8, QueueMaxBytes: 2048, JournalCapacity: 8,
 		HeartbeatMS: 100, HeartbeatTTLMS: 2000, LoadTTLMS: 1000,
 	}

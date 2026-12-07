@@ -29,7 +29,7 @@
 | 生产者崩溃：WRITING | 写入者持锁并停留在半写入状态，SIGKILL 后恢复程序清理未提交槽位 | PASS |
 | 生产者崩溃：READY 未推进 tail | 写入者发布 READY 后、tail 提交前被 kill，恢复程序完成提交并保留消息 | PASS |
 | 消费者崩溃：LEASED 未推进 head | 消费者将消息标为 LEASED 后被 kill，恢复程序重新标记 READY，消息可再次读取 | PASS |
-| 创建者进程退出 | 创建者进程创建并写入 POSIX SHM 后被 kill，另一进程重新 Attach 并读取原消息 | PASS |
+| 创建者进程退出 | 创建者进程创建并写入 POSIX SHM 后被 kill，另一进程重新 Attach 并读取原消息 | PASS |\n| 同进程多句柄 unlink 约束 | 存在打开句柄时拒绝 unlink，全部关闭后允许 unlink | PASS |
 | 同进程并发 | 8 个 goroutine 并发写入共 400 条，进程内 Go mutex 序列化成功 | PASS |
 | 多句柄关闭 | 同一进程打开两个逻辑 Queue 句柄，关闭其中一个时，另一句柄持有的 fcntl 锁仍有效 | PASS |
 
@@ -95,7 +95,7 @@ PoC 使用 `WRITING → READY → tail commit` 的发布顺序，并在恢复时
 **PoC 1 在当前可用 Linux 环境通过，可以继续 PoC 2。**
 
 实现资产：
-- `poc/01-posix-shm-queue/`：独立 Go PoC 模块、POSIX SHM 队列实现和多进程测试；
+- `poc/01-posix-shm-queue/`：可复用 Go queue library、POSIX SHM 队列实现和多进程测试；
 - 本报告：验证环境、测试结果、关键发现和未覆盖范围。
 
 PoC 2 的验证范围限定为 Queue Process 的 Unix Domain Socket Subscribe/Notify：阻塞等待而非忙轮询、通知丢失后重新检查队列、Queue Process 被 kill 并重启后客户端重连，以及重连时先检查已有 READY 消息。PoC 2 不得提前引入 Task Journal/ACK 语义；这些留给 PoC 3。

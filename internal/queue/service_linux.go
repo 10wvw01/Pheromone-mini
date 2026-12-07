@@ -4,8 +4,11 @@ package queue
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"syscall"
 
 	"triggerEngine/internal/journal"
 	"triggerEngine/internal/nodeconfig"
@@ -16,6 +19,17 @@ import (
 func Run(ctx context.Context, c nodeconfig.Config) error {
 	if err := c.Validate(); err != nil {
 		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(c.QueueSocket()), 0700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(c.QueueSocket()+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return fmt.Errorf("queue process already running: %w", err)
 	}
 	j, err := journal.OpenOrCreate(c.JournalName(), c.JournalCapacity)
 	if err != nil {
@@ -32,5 +46,5 @@ func Run(ctx context.Context, c nodeconfig.Config) error {
 	}
 	slog.Info("QUEUE_READY", "socket", c.QueueSocket(), "queues", len(specs))
 	<-ctx.Done()
-	return errors.Join(s.Close(), nil)
+	return s.Close()
 }

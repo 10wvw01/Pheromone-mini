@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"sync/atomic"
 	"unsafe"
 )
 

@@ -285,5 +285,8 @@ func (s *Server) Close() error {
 	for _, q := range s.queues {
 		_ = q.Close()
 	}
-	return os.Remove(s.socketPath)
+	if err := os.Remove(s.socketPath); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
 }

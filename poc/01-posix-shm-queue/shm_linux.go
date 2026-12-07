@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package shmqueue
 
 /*
 #cgo CFLAGS: -D_POSIX_C_SOURCE=200809L

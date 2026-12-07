@@ -17,9 +17,9 @@ import (
 
 const (
 	queueMagic      uint64 = 0x504f433153484d51 // POC1SHMQ
-	queueVersion    uint32 = 1
+	queueVersion    uint32 = 2
 	headerBytes            = 64
-	slotHeaderBytes        = 16
+	slotHeaderBytes        = 40
 
 	slotEmpty   uint32 = 0
 	slotWriting uint32 = 1
@@ -111,7 +111,7 @@ func CreateQueue(name string, capacity, maxBytes uint32) (*Queue, error) {
 	if capacity == 0 || maxBytes == 0 {
 		return nil, errors.New("capacity and maxBytes must be > 0")
 	}
-	slotSize := uint32(slotHeaderBytes) + maxBytes
+	slotSize := align8(uint32(slotHeaderBytes) + maxBytes)
 	total := int64(headerBytes) + int64(capacity)*int64(slotSize)
 	fd, err := posixSHMOpen(name, syscall.O_CREAT|syscall.O_EXCL|syscall.O_RDWR, 0600)
 	if err != nil {
@@ -168,7 +168,7 @@ func OpenQueue(name string) (*Queue, error) {
 	slotSize := binary.LittleEndian.Uint32(mem[16:20])
 	maxBytes := binary.LittleEndian.Uint32(mem[20:24])
 	expected := int64(headerBytes) + int64(capacity)*int64(slotSize)
-	if capacity == 0 || slotSize < slotHeaderBytes || maxBytes != slotSize-slotHeaderBytes || expected != st.Size {
+	if capacity == 0 || slotSize != align8(uint32(slotHeaderBytes)+maxBytes) || expected != st.Size {
 		_ = syscall.Munmap(mem)
 		_ = releaseProcessHandle(name, h)
 		return nil, errors.New("invalid queue layout")
@@ -303,9 +303,13 @@ func (q *Queue) recoverLocked() error {
 		switch state {
 		case slotReady:
 		case slotLeased:
-			// A consumer died after leasing but before advancing head: make it visible again.
-			q.setSlotState(off, slotReady)
-			q.incRecoveries()
+			// A lease without a deadline is an interrupted in-critical-section read.
+			// A normal delivery lease is restored only after its deadline expires.
+			if until := q.slotLeaseUntil(off); until == 0 || until <= time.Now().UnixNano() {
+				q.setSlotState(off, slotReady)
+				q.clearSlotLease(off)
+				q.incRecoveries()
+			}
 		default:
 			return fmt.Errorf("invalid committed slot state=%d seq=%d", state, seq)
 		}
@@ -317,6 +321,7 @@ func (q *Queue) recoverLocked() error {
 		case slotWriting:
 			// Producer died before publishing READY; discard this uncommitted partial write.
 			q.setSlotState(off, slotEmpty)
+			q.clearSlotLease(off)
 			binary.LittleEndian.PutUint32(q.mem[off+4:off+8], 0)
 			q.incRecoveries()
 		case slotReady:
@@ -387,8 +392,12 @@ func (q *Queue) Read() ([]byte, error) {
 			return ErrEmpty
 		}
 		off := q.slotOffset(head)
-		if q.slotState(off) != slotReady {
-			return fmt.Errorf("head slot is not READY: state=%d", q.slotState(off))
+		state := q.slotState(off)
+		if state == slotLeased {
+			return ErrLeased
+		}
+		if state != slotReady {
+			return fmt.Errorf("head slot is not READY: state=%d", state)
 		}
 		n := binary.LittleEndian.Uint32(q.mem[off+4 : off+8])
 		if n > q.maxBytes {
@@ -399,6 +408,7 @@ func (q *Queue) Read() ([]byte, error) {
 		// Pop commit. PoC 3 will replace this destructive read with Lease/ACK.
 		q.setHead(head + 1)
 		q.setSlotState(off, slotEmpty)
+		q.clearSlotLease(off)
 		return nil
 	})
 	return result, err
@@ -439,6 +449,7 @@ func (q *Queue) CrashReadHold() error {
 	if q.slotState(off) != slotReady {
 		return errors.New("expected READY")
 	}
+	q.clearSlotLease(off)
 	q.setSlotState(off, slotLeased)
 	fmt.Fprintln(os.Stdout, "READY_FOR_KILL")
 	select {}

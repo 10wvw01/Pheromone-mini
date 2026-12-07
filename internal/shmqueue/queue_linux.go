@@ -446,4 +446,3 @@ func (q *Queue) Read() ([]byte, error) {
 	})
 	return result, err
 }
-

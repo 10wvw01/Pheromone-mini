@@ -72,7 +72,7 @@ func (c Config) Validate() error {
 
 func (c Config) QueueSocket() string { return filepath.Join(c.RunDir, c.Namespace+"-queue.sock") }
 func (c Config) NodeSocket() string  { return filepath.Join(c.RunDir, c.Namespace+"-node.sock") }
-func (c Config) InputName() string  { return "/" + c.Namespace + "_input" }
+func (c Config) InputName() string   { return "/" + c.Namespace + "_input" }
 func (c Config) JournalName() string {
 	return "/" + c.Namespace + "_journal"
 }

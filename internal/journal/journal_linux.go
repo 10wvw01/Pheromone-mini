@@ -14,8 +14,8 @@ import (
 	"time"
 	"unsafe"
 
-	shmqueue "triggerEngine/internal/shmqueue"
 	"triggerEngine/internal/contract"
+	shmqueue "triggerEngine/internal/shmqueue"
 )
 
 const (

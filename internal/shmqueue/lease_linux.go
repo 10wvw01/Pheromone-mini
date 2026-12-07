@@ -8,8 +8,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"time"
 	"sync/atomic"
+	"time"
 	"unsafe"
 )
 

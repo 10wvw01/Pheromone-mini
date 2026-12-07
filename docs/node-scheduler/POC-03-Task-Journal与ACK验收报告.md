@@ -121,3 +121,7 @@ COMPLETED、FAILED、EXPIRED 等终态不会因进程心跳变化被重新激活
 **PoC 3 在当前可用 Linux 环境通过。PoC 4 的验证范围已明确，但真实第三方四池源码/SDK/API 尚未提供，因此当前暂停，不用 Mock 替代真实联调。**
 
 阻塞条件和需要补充的接口材料见 [PoC 4 阻塞说明](POC-04-第三方四池联调阻塞说明.md)。PoC 4 完成前不启动 PoC 5 的 Data SDK 地址跨进程透传。
+
+## 后续回归补验（2026-12-08）
+
+Linux/Go 1.24.13 CI 已通过；补充发布方写 SHM 后、更新 Journal 排队状态前被独立 Watcher 提前接管的状态协调，TestWatcherMayAdvanceBeforePublisherUpdatesJournal 通过。详见 [PoC 5 验收报告](POC-05-Mock-Data-SDK跨进程验收报告.md) 和 [CI](https://github.com/10wvw01/Pheromone-mini/actions/runs/47942960133)。原先 PoC 4 的真实第三方依赖阻塞按用户确认已解除，改用 Mock 验证。

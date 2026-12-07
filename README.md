@@ -49,23 +49,20 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 测试代码、辅助包和测试数据统一放在 `tests/` 目录。全量测试包含 100 个复杂 `app.json` 配置路由场景（`TestComplexConfigRouting`）和 100 个复杂流程场景（`TestComplexDataDriven`）。
 
 
-## 跨进程 Node Scheduler 升级（设计阶段）
+## 跨进程 Node Scheduler 升级（Mock PoC 阶段完成）
 
-本分支基于 main 开展单节点多进程 Node Scheduler 预研。生产调度代码仍保留 main 的单进程 Local Scheduler 实现；跨进程 Node Scheduler、Queue Process 尚未集成。独立 PoC 1 已完成 POSIX SHM 队列验证。
+本分支基于 main 开展单节点多进程预研，生产调度代码仍保留 main 的单进程实现。第三方尚未完成开发，已按用户确认改为自定义 Mock Pool 和 Mock Data SDK，先验证本模块。
 
-需求、阶段 1–5 设计文档及 PoC 验证记录统一放在 [docs/node-scheduler](docs/node-scheduler/README.md)：
+需求、设计和报告统一见 [docs/node-scheduler](docs/node-scheduler/README.md)。
 
-- [需求基线](docs/node-scheduler/00-需求基线.md)
-- [main 源码逆向分析](docs/node-scheduler/01-main源码逆向分析.md)
-- [接口边界](docs/node-scheduler/02-接口边界.md)
-- [模块改造与新增清单](docs/node-scheduler/03-模块改造与新增清单.md)
-- [Task 生命周期与异常恢复](docs/node-scheduler/04-Task生命周期与异常恢复.md)
-- [完整协作设计](docs/node-scheduler/05-完整协作设计.md)
-- [PoC 1：POSIX SHM 队列验证报告](docs/node-scheduler/POC-01-POSIX-SHM队列验收报告.md)
-- [PoC 1 独立代码与测试](poc/01-posix-shm-queue/README.md)
-- [PoC 2：Queue Process 通知验证报告](docs/node-scheduler/POC-02-Queue-Process通知验收报告.md)
-- [PoC 2 独立代码与测试](poc/02-queue-notify/README.md)
-- [PoC 3：Task Journal + ACK 验证报告](docs/node-scheduler/POC-03-Task-Journal与ACK验收报告.md)
-- [PoC 3 独立代码与测试](poc/03-task-journal-ack/README.md)
+| PoC | 代码 | 状态 |
+|---|---|---|
+| 1 POSIX SHM 队列 | [目录](poc/01-posix-shm-queue/README.md) | 通过 |
+| 2 Queue Process 通知 | [目录](poc/02-queue-notify/README.md) | 通过 |
+| 3 Task Journal + ACK | [目录](poc/03-task-journal-ack/README.md) | 通过 |
+| 4 四个独立 Mock Pool | [目录](poc/04-mock-pools/README.md) | Mock 通过 |
+| 5 Mock Data SDK 四进程端到端 | [目录](poc/05-mock-datasdk/README.md) | Mock 通过 |
 
-PoC 1、PoC 2、PoC 3 已在当前 Debian Linux 环境通过（Go 1.23.2）；目标 Go 1.24.13 / 实际部署发行版复验待补。PoC 4 当前 BLOCKED：仓库只有 Mock Pool，尚无真实第三方四个协程池源码、SDK 或完整 API 签名。已记录 [PoC 4 阻塞说明](docs/node-scheduler/POC-04-第三方四池联调阻塞说明.md)。等待真实依赖材料；在 PoC 4 通过前不启动 PoC 5。
+五项 PoC 在 Linux/Go 1.24.13 的 [专用 CI](https://github.com/10wvw01/Pheromone-mini/actions/runs/47943243875) 顺序执行并通过；真实部署发行版和真实第三方联调仍待复验。PoC 5 使用真实 POSIX SHM/IPC、四个独立 OS 进程，Mock Actor/Trigger/Pool/Data SDK 和模拟 CPU/Memory。生产 Scheduler 集成与完整需求测试尚未开展。
+
+运行方式：Linux + Go 1.24.13 + GCC/CGO，依次进入上述五个目录执行 go build ./...、go vet ./...、go test -count=1 -v ./...、go test -race -count=1 ./...。各目录是独立 Go 模块，不能只在仓库根目录执行 go test ./... 来代替。

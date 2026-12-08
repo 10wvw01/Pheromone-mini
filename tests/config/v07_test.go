@@ -204,3 +204,19 @@ func TestDeploymentAppRejectsLegacyDelayQueue(t *testing.T) {
 		t.Fatal("deployment parser accepted obsolete delay_queue")
 	}
 }
+
+func TestLoadNodeManifestResolvesRelativeAppPaths(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "node_scheduler.yaml")
+	body := strings.Replace(nodeSchedulerYAML, "/etc/pheromone/apps/app-a.json", "apps/app-a.json", 1)
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadNodeSchedulerConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AppConfigPaths[0] != filepath.Join(dir, "apps", "app-a.json") {
+		t.Fatalf("relative app path not resolved: %q", cfg.AppConfigPaths[0])
+	}
+}

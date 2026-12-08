@@ -68,7 +68,7 @@ const f3App = `{
   "version": "0.6.0",
   "scheduler": {
     "delay_queue": {"enabled": false, "retry_interval_ms": 10, "max_wait_ms": 1000},
-    "resource_domain": {"disk_path": "/tmp"}
+    "resource_probe": {"disk_path": "/tmp"}
   },
   "functions": [
     {"so_name":"b.so","func_name":"b","resource":{"cpu_cores":0.1,"memory_mb":8,"disk_mb":1}},

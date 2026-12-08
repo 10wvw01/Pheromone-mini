@@ -51,7 +51,7 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 
 ## 跨进程 Node Scheduler 升级（正式开发）
 
-本分支基于 main 开展单节点多进程开发。现已开始正式工程基础组件和独立进程入口开发；现有 Event Trigger/Local Scheduler 尚未接入跨进程路径。第三方尚未完成开发，已按用户确认改为自定义 Mock Pool 和 Mock Data SDK，先验证本模块。
+本分支基于 main 开展单节点多进程开发。F1 基础组件和 F2 Node Scheduler 全局调度已完成专项验收；现有 Event Trigger/Local Scheduler 尚未接入跨进程路径（F3）。第三方尚未完成开发，已按用户确认改为自定义 Mock Pool 和 Mock Data SDK，先验证本模块。
 
 需求、设计和报告统一见 [docs/node-scheduler](docs/node-scheduler/README.md)。
 
@@ -74,8 +74,8 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 ```sh
 make build-node
 ./bin/queue-process -config configs/node.example.json
-# 另一终端：当前 Node 仅启动注册、心跳、负载和候选查询控制服务
+# 另一终端：启动 Node 控制面与 Task Input Watcher、Router、Pending
 ./bin/node-scheduler -config configs/node.example.json
 ```
 
-当前尚不能接收业务 Task 并自动跨进程派发。Local Scheduler 是集成到业务进程的模块，不单独启动。正式工程分阶段推进见 [06-正式工程布局与开发计划](docs/node-scheduler/06-正式工程布局与开发计划.md)。
+Node Scheduler 已具备正式 SHM Input/Output 派发与准入结果处理；现阶段业务 Task 由集成测试客户端提交，真实 EventTriggerNotify 和四个 Mock Pool 的接入属于 F3。Local Scheduler 是集成到业务进程的模块，不单独启动。F2 专项 CI 与协议边界见 [验收报告](docs/node-scheduler/07-F2-Node-Scheduler正式功能验收报告.md)。Journal 格式已由 F1 v1 升级至 v2，旧共享内存不自动迁移；升级时应在全部进程停止后使用新的 namespace，或在确认不需要旧任务后由运维显式清理，不得删除正在使用的对象。正式工程分阶段推进见 [06-正式工程布局与开发计划](docs/node-scheduler/06-正式工程布局与开发计划.md)。

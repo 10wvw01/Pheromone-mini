@@ -32,6 +32,7 @@ type Config struct {
 	SampleIntervalMS     int      `json:"sample_interval_ms,omitempty"`
 	InputWriteTimeoutMS  int      `json:"input_write_timeout_ms,omitempty"`
 	InputWriteRetries    int      `json:"input_write_retries,omitempty"`
+	JournalRetentionMS   int      `json:"journal_retention_ms,omitempty"`
 }
 
 func Load(path string) (Config, error) {
@@ -82,6 +83,9 @@ func (c Config) Validate() error {
 		c.InputWriteTimeoutMS > 1000 || c.InputWriteRetries < 0 || c.InputWriteRetries > 10 {
 		return errors.New("invalid local sampling or input write settings")
 	}
+	if c.JournalRetentionMS < 0 || c.JournalRetentionMS > 86400000 {
+		return errors.New("invalid journal retention")
+	}
 	if len(c.QueueSocket()) >= 108 || len(c.NodeSocket()) >= 108 {
 		return errors.New("Unix socket path too long")
 	}
@@ -126,3 +130,5 @@ func (c Config) InputWriteLimit() int {
 	}
 	return c.InputWriteRetries
 }
+
+func (c Config) JournalRetention() time.Duration { return durationOr(c.JournalRetentionMS, 60000) }

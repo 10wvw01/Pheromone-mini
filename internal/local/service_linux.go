@@ -23,6 +23,7 @@ import (
 	"triggerEngine/internal/journal"
 	"triggerEngine/internal/node"
 	"triggerEngine/internal/nodeconfig"
+	"triggerEngine/internal/processlease"
 	"triggerEngine/internal/queue"
 	"triggerEngine/internal/resource"
 	"triggerEngine/internal/shmqueue"
@@ -43,6 +44,7 @@ type Service struct {
 	input    *shmqueue.Queue
 	output   *shmqueue.Queue
 	lock     *os.File
+	owner    *os.File
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -101,6 +103,10 @@ func (s *Service) attach() error {
 	}
 	if err := syscall.Flock(int(s.lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("local consumer already running: %w", err)
+	}
+	s.owner, err = processlease.Hold(s.cfg, s.instance)
+	if err != nil {
+		return err
 	}
 	s.journal, err = journal.Open(s.cfg.JournalName())
 	if err != nil {
@@ -253,6 +259,9 @@ func (s *Service) Submit(task contract.TaskInvocation, dataRef string, fn contra
 	if dataRef == "" {
 		return s.failCreated(id, "DATA_REF", errors.New("SDK reference required"))
 	}
+	if payload, e := json.Marshal(x); e != nil || len(payload) > 2048 {
+		return s.failCreated(id, "TASK_ENVELOPE", errors.New("task envelope exceeds recoverable input limit"))
+	}
 	ok, probeErr := s.check(x, fn, domain, 0)
 	if ok {
 		gate, err := s.enqueue(x, 0)
@@ -357,7 +366,46 @@ func (s *Service) Close() {
 	if s.journal != nil {
 		_ = s.journal.Close()
 	}
+	if s.owner != nil {
+		_ = s.owner.Close()
+	}
 	if s.lock != nil {
 		_ = s.lock.Close()
 	}
+}
+
+// TaskStatus and TasksBySession read the shared authority. Terminal results
+// remain available only for the configured retention window.
+func (s *Service) TaskStatus(id string) (journal.Record, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return journal.Record{}, errors.New("local scheduler closed")
+	}
+	s.active.Add(1)
+	s.mu.Unlock()
+	defer s.active.Done()
+	return s.journal.Get(id)
+}
+
+func (s *Service) TasksBySession(session string) ([]journal.Record, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, errors.New("local scheduler closed")
+	}
+	s.active.Add(1)
+	s.mu.Unlock()
+	defer s.active.Done()
+	rows, err := s.journal.List()
+	if err != nil {
+		return nil, err
+	}
+	out := rows[:0]
+	for _, r := range rows {
+		if r.Task.SessionID == session {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }

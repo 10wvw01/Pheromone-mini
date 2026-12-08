@@ -18,6 +18,7 @@ import (
 	"triggerEngine/internal/contract"
 	"triggerEngine/internal/journal"
 	"triggerEngine/internal/nodeconfig"
+	"triggerEngine/internal/processlease"
 )
 
 type Request struct {
@@ -34,11 +35,12 @@ type Request struct {
 }
 
 type Response struct {
-	Error      string    `json:"error,omitempty"`
-	Code       string    `json:"code,omitempty"`
-	Candidates []Process `json:"candidates,omitempty"`
-	Process    *Process  `json:"process,omitempty"`
-	Duplicate  bool      `json:"duplicate,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	Code       string          `json:"code,omitempty"`
+	Candidates []Process       `json:"candidates,omitempty"`
+	Process    *Process        `json:"process,omitempty"`
+	Duplicate  bool            `json:"duplicate,omitempty"`
+	Task       *journal.Record `json:"task,omitempty"`
 }
 
 // Call sends one bounded control-plane message. Task payloads use SHM.
@@ -174,7 +176,19 @@ func run(ctx context.Context, c nodeconfig.Config, dispatch bool) error {
 		err = json.NewDecoder(io.LimitReader(conn, 1<<16)).Decode(&req)
 		if err == nil {
 			var response Response
-			if scheduler != nil && req.Op == "task_resource" {
+			if req.Op == "register" && processlease.Managed(req.Instance) && req.Version == 1 {
+				response = registerManaged(c, r, req, time.Now())
+				if scheduler != nil && response.Error == "" {
+					scheduler.Wake()
+				}
+			} else if scheduler != nil && req.Op == "task_status" && req.Version == 1 {
+				rec, e := scheduler.journal.Get(req.TaskID)
+				if e != nil {
+					response = Response{Error: e.Error()}
+				} else {
+					response = Response{Task: &rec}
+				}
+			} else if scheduler != nil && req.Op == "task_resource" {
 				response = scheduler.RecordCheck(req, time.Now())
 			} else if scheduler != nil && (req.Op == "admission_check" || req.Op == "admission_accept" || req.Op == "admission_reject") {
 				response = scheduler.Admission(req, time.Now())
@@ -190,4 +204,25 @@ func run(ctx context.Context, c nodeconfig.Config, dispatch bool) error {
 		}
 		_ = conn.Close()
 	}
+}
+
+// A managed client can rejoin after transient IPC loss only while its own
+// crash-released instance lock is still held. Replacements must not overlap.
+func registerManaged(c nodeconfig.Config, r *Registry, req Request, now time.Time) Response {
+	known, held, err := processlease.State(c, req.Instance)
+	if err != nil || !known || !held {
+		return Response{Error: "instance ownership not held", Code: "STALE_INSTANCE"}
+	}
+	previousDead := false
+	if old, ok := r.Snapshot(req.ID); ok && old.Instance != req.Instance && processlease.Managed(old.Instance) {
+		known, held, err = processlease.State(c, old.Instance)
+		if err != nil || !known || held {
+			return Response{Error: "previous instance ownership not released", Code: "STALE_INSTANCE"}
+		}
+		previousDead = true
+	}
+	if err := r.register(req.ID, req.Instance, now, true, previousDead); err != nil {
+		return Response{Error: err.Error(), Code: "STALE_INSTANCE"}
+	}
+	return Response{}
 }

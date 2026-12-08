@@ -16,6 +16,7 @@ import (
 	"triggerEngine/internal/contract"
 	"triggerEngine/internal/journal"
 	"triggerEngine/internal/nodeconfig"
+	"triggerEngine/internal/processlease"
 	"triggerEngine/internal/queue"
 	"triggerEngine/internal/shmqueue"
 )
@@ -187,17 +188,21 @@ func (s *Scheduler) consume(lease shmqueue.MessageLease, token shmqueue.LeaseTok
 		}
 		return s.input.Ack(token, lease.Sequence)
 	}
-	rec, created, err := s.journal.Create(task)
-	if errors.Is(err, journal.ErrTaskIDConflict) {
-		slog.Error("INPUT_TASK_ID_CONFLICT", "task_id", task.TaskID, "sequence", lease.Sequence)
+	rec, err := s.journal.Get(task.TaskID)
+	if errors.Is(err, journal.ErrTaskNotFound) {
+		// F3 requires registration before any Input publication. A missing
+		// record is either stale after GC or an invalid producer; never
+		// recreate it from a queued duplicate.
+		slog.Warn("INPUT_WITHOUT_JOURNAL", "task_id", task.TaskID, "sequence", lease.Sequence)
 		return s.input.Ack(token, lease.Sequence)
 	}
 	if err != nil {
 		_ = s.input.Nack(token, lease.Sequence)
 		return err
 	}
-	if created {
-		slog.Warn("INPUT_JOURNAL_RECONSTRUCTED", "task_id", task.TaskID)
+	if !journal.EqualTask(rec.Task, task) {
+		slog.Error("INPUT_TASK_ID_CONFLICT", "task_id", task.TaskID, "sequence", lease.Sequence)
+		return s.input.Ack(token, lease.Sequence)
 	}
 	if rec.State == journal.Created || rec.State == journal.InputQueued {
 		_, err = s.journal.CompareAndSwap(rec, journal.NodePending, func(r *journal.Record) {
@@ -251,6 +256,8 @@ func (s *Scheduler) expire(r journal.Record) {
 }
 
 func (s *Scheduler) schedule(ctx context.Context) {
+	now := time.Now()
+	s.monitor(now)
 	records, err := s.journal.List()
 	if err != nil {
 		slog.Error("PENDING_SCAN_FAILED", "error", err)
@@ -261,7 +268,31 @@ func (s *Scheduler) schedule(ctx context.Context) {
 			return
 		}
 		switch r.State {
-		case journal.NodePending, journal.OutputPending, journal.OutputQueued, journal.RetryPending:
+		case journal.Created:
+			if s.ownerLost(r.Task.SourceProcessInstanceID) {
+				s.recoverTask(r, "source process exited before submission")
+			}
+			continue
+		case journal.InputQueued:
+			// A durable InputQueued record is sufficient for takeover even
+			// if its notification or queue ACK was lost.
+			_, _ = s.journal.CompareAndSwap(r, journal.NodePending, func(r *journal.Record) {
+				r.NodeClaimedAt = now
+			})
+			continue
+		case journal.LocalAccepted, journal.Accepted, journal.Running:
+			// Scheduling deadline is not an execution timeout. Only
+			// confirmed owner loss can revoke an admitted/running task.
+			if s.ownerLost(r.TargetProcessInstanceID) {
+				s.recoverTask(r, "execution owner exited")
+			}
+			continue
+		case journal.OutputPending, journal.OutputQueued:
+			if s.ownerLost(r.TargetProcessInstanceID) {
+				s.recoverTask(r, "delivery owner exited")
+				continue
+			}
+		case journal.NodePending, journal.RetryPending:
 		default:
 			continue
 		}
@@ -273,15 +304,73 @@ func (s *Scheduler) schedule(ctx context.Context) {
 		case journal.NodePending, journal.RetryPending:
 			s.route(ctx, r)
 		case journal.OutputPending:
-			// Restart after the publication intent: resume the same attempt,
-			// never select a new target without changing the delivery fence.
 			if _, live := s.registry.Live(r.TargetProcessID, r.TargetProcessInstanceID, time.Now()); live {
 				s.publish(ctx, r)
 			}
-		case journal.OutputQueued:
-			// An explicit admission result or F4 process recovery owns this
-			// state. Do not redispatch simply because the load changed.
 		}
+	}
+	if n, err := s.journal.Reclaim(now.Add(-s.cfg.JournalRetention())); err != nil {
+		slog.Error("JOURNAL_RECLAIM_FAILED", "error", err)
+	} else if n > 0 {
+		slog.Info("JOURNAL_RECLAIMED", "count", n)
+	}
+}
+
+// A managed instance is DEAD only when the kernel has released its own
+// lifetime lock. An unavailable proof is not evidence of death.
+func (s *Scheduler) ownerLost(instance string) bool {
+	if instance == "" {
+		return false
+	}
+	if processlease.Managed(instance) {
+		known, held, err := processlease.State(s.cfg, instance)
+		return err == nil && known && !held
+	}
+	// Legacy test clients have no ownership proof. Only a known, expired
+	// registration or replacement permits recovery; do not guess after restart.
+	for _, p := range s.registry.Processes() {
+		if p.Instance == instance {
+			return p.State == ProcessDead
+		}
+	}
+	return false
+}
+
+func (s *Scheduler) monitor(now time.Time) {
+	for _, p := range s.registry.Processes() {
+		if p.State == ProcessDead {
+			continue
+		}
+		state := ProcessReady
+		if processlease.Managed(p.Instance) {
+			known, held, err := processlease.State(s.cfg, p.Instance)
+			if err == nil && known && !held {
+				state = ProcessDead
+			} else if err != nil || !known || !fresh(now, p.HeartbeatAt, s.registry.heartbeatTTL) {
+				state = ProcessSuspect
+			}
+		} else if !fresh(now, p.HeartbeatAt, s.registry.heartbeatTTL) {
+			state = ProcessDead
+		}
+		if state != p.State {
+			s.registry.UpdateHealth(p.ID, p.Instance, p.HeartbeatAt, state)
+			slog.Info("PROCESS_HEALTH", "process", p.ID, "instance", p.Instance, "state", state)
+		}
+	}
+}
+
+func (s *Scheduler) recoverTask(r journal.Record, reason string) {
+	_, err := s.journal.CompareAndSwap(r, journal.RetryPending, func(r *journal.Record) {
+		r.LastError = reason
+		if r.NodeClaimedAt.IsZero() {
+			r.NodeClaimedAt = time.Now()
+		}
+	})
+	if err == nil {
+		slog.Warn("TASK_RECOVERED", "task_id", r.Task.TaskID, "state", r.State, "delivery", r.DeliveryAttempt, "execution", r.ExecutionAttempt)
+		s.Wake()
+	} else if !errors.Is(err, journal.ErrStateConflict) {
+		slog.Error("TASK_RECOVERY_FAILED", "task_id", r.Task.TaskID, "error", err)
 	}
 }
 
@@ -346,6 +435,7 @@ func (s *Scheduler) route(ctx context.Context, rec journal.Record) {
 			r.TargetProcessInstanceID = p.Instance
 			r.DeliveryAttempt++
 			r.AttemptWrites = 0
+			r.TargetCheck = nil
 		})
 		if err != nil {
 			return

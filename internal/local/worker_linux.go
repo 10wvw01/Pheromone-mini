@@ -3,9 +3,12 @@
 package local
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
+	"time"
 
 	"triggerEngine/internal/contract"
 	"triggerEngine/internal/journal"
@@ -30,44 +33,86 @@ func (s *Service) enqueue(task contract.TaskEnvelope, delivery uint32) (chan boo
 	return gate, nil
 }
 
+func (s *Service) owns(r journal.Record, delivery uint32) bool {
+	return r.TargetProcessID == s.id && r.TargetProcessInstanceID == s.instance && r.DeliveryAttempt == delivery
+}
+
 func (s *Service) runWorker(task contract.TaskEnvelope, delivery uint32) {
-	r, err := s.journal.Get(task.TaskID)
-	if err != nil || r.TargetProcessID != s.id || r.TargetProcessInstanceID != s.instance ||
-		r.DeliveryAttempt != delivery || (r.State != journal.LocalAccepted && r.State != journal.Accepted) {
-		slog.Error("WORKER_START_FENCE", "task_id", task.TaskID, "error", err)
-		return
+	var started journal.Record
+	for s.ctx.Err() == nil {
+		r, err := s.journal.Get(task.TaskID)
+		if errors.Is(err, journal.ErrTaskNotFound) {
+			return
+		}
+		if err == nil {
+			if !s.owns(r, delivery) || (r.State != journal.LocalAccepted && r.State != journal.Accepted) {
+				return
+			}
+			if r.ExecutionAttempt == math.MaxUint32 {
+				_, err = s.journal.CompareAndSwap(r, journal.Failed, func(r *journal.Record) { r.LastError = "execution attempt counter exhausted" })
+				if err == nil {
+					return
+				}
+			} else {
+				started, err = s.journal.CompareAndSwap(r, journal.Running, func(r *journal.Record) { r.ExecutionAttempt++ })
+				if err == nil {
+					break
+				}
+			}
+		}
+		slog.Warn("WORKER_START_RETRY", "task_id", task.TaskID, "error", err)
+		if !s.pause() {
+			return
+		}
 	}
-	r, err = s.journal.CompareAndSwap(r, journal.Running, func(r *journal.Record) { r.ExecutionAttempt++ })
-	if err != nil {
-		slog.Error("WORKER_START_FAILED", "task_id", task.TaskID, "error", err)
+	if started.State != journal.Running {
 		return
 	}
 	executionErr := s.invoke(task)
 	next := journal.Completed
 	if executionErr != nil {
 		next = journal.Failed
+		if s.ctx.Err() != nil && errors.Is(executionErr, context.Canceled) {
+			// Shutdown cancellation is infrastructure loss, not a business
+			// failure. Recovery may execute again under a new attempt.
+			next = journal.RetryPending
+		}
 	}
-	for i := 0; i < 4; i++ {
-		latest, e := s.journal.Get(task.TaskID)
-		if e != nil || latest.State != journal.Running || latest.TargetProcessInstanceID != s.instance ||
-			latest.DeliveryAttempt != delivery || latest.ExecutionAttempt != r.ExecutionAttempt {
-			slog.Error("WORKER_COMPLETION_FENCE", "task_id", task.TaskID, "error", e)
+	// Retry confirmation while the owner is alive; never rerun the function
+	// just to retry a completion write. On shutdown bound the drain so the
+	// ownership lock can be released and Node can recover the record.
+	var shutdownDeadline time.Time
+	for {
+		if s.ctx.Err() != nil && shutdownDeadline.IsZero() {
+			shutdownDeadline = time.Now().Add(3 * time.Second)
+		}
+		latest, err := s.journal.Get(task.TaskID)
+		if errors.Is(err, journal.ErrTaskNotFound) {
 			return
 		}
-		_, e = s.journal.CompareAndSwap(latest, next, func(r *journal.Record) {
-			if executionErr != nil {
-				r.LastError = short(executionErr.Error())
+		if err == nil {
+			if latest.State != journal.Running || !s.owns(latest, delivery) || latest.ExecutionAttempt != started.ExecutionAttempt {
+				slog.Warn("WORKER_COMPLETION_FENCE", "task_id", task.TaskID, "execution", started.ExecutionAttempt)
+				return
 			}
-		})
-		if e == nil {
+			_, err = s.journal.CompareAndSwap(latest, next, func(r *journal.Record) {
+				if executionErr != nil {
+					r.LastError = short(executionErr.Error())
+				} else {
+					r.LastError = ""
+				}
+			})
+			if err == nil {
+				return
+			}
+		}
+		slog.Warn("WORKER_COMPLETION_RETRY", "task_id", task.TaskID, "error", err)
+		if !shutdownDeadline.IsZero() && !time.Now().Before(shutdownDeadline) {
+			slog.Error("WORKER_COMPLETION_DEFERRED_TO_RECOVERY", "task_id", task.TaskID)
 			return
 		}
-		if !errors.Is(e, journal.ErrStateConflict) {
-			slog.Error("WORKER_COMPLETION_FAILED", "task_id", task.TaskID, "error", e)
-			return
-		}
+		time.Sleep(s.cfg.PendingRetry())
 	}
-	slog.Error("WORKER_COMPLETION_RETRY_EXHAUSTED", "task_id", task.TaskID)
 }
 
 func (s *Service) invoke(task contract.TaskEnvelope) (err error) {

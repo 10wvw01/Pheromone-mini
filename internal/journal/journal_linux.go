@@ -324,11 +324,11 @@ func (j *Journal) List() ([]Record, error) {
 func allowed(from, to State) bool {
 	switch from {
 	case Created:
-		return to == LocalAccepted || to == InputQueued || to == NodePending || to == Failed || to == Expired
+		return to == LocalAccepted || to == InputQueued || to == NodePending || to == RetryPending || to == Failed || to == Expired
 	case LocalAccepted:
 		return to == Running || to == RetryPending || to == Failed
 	case InputQueued:
-		return to == NodePending || to == Failed || to == Expired
+		return to == NodePending || to == RetryPending || to == Failed || to == Expired
 	case NodePending:
 		return to == OutputPending || to == LocalAccepted || to == RetryPending || to == Failed || to == Expired
 	case OutputPending:
@@ -418,7 +418,7 @@ func RecoverProcess(j *Journal, processInstanceID, reason string) ([]Record, err
 		if rec.State != LocalAccepted && rec.State != Accepted && rec.State != Running && rec.State != OutputPending && rec.State != OutputQueued {
 			continue
 		}
-		updated, err := j.Transition(rec.Task.TaskID, rec.State, RetryPending, func(r *Record) { r.LastError = reason })
+		updated, err := j.CompareAndSwap(rec, RetryPending, func(r *Record) { r.LastError = reason })
 		if err != nil {
 			return recovered, err
 		}
@@ -466,4 +466,30 @@ func (j *Journal) RecordCheck(taskID, id, instance string, delivery uint32, chec
 		}
 	}
 	return ErrStateConflict
+}
+
+// Terminal records are retained for diagnostic queries. Clear the obsolete
+// copy first so process death during reclamation cannot resurrect an older
+// nonterminal state. Missing records may never be reconstructed from queues.
+func Terminal(s State) bool { return s == Completed || s == Failed || s == Expired }
+
+func (j *Journal) Reclaim(cutoff time.Time) (int, error) {
+	n := 0
+	err := j.region.WithLock(func(mem []byte) error {
+		for i := uint32(0); i < j.capacity; i++ {
+			r, active, ok, err := readPair(mem, i)
+			if err != nil {
+				return err
+			}
+			if !ok || !Terminal(r.State) || r.UpdatedAt.After(cutoff) {
+				continue
+			}
+			old, latest := j.pairOffset(i, 1-active), j.pairOffset(i, active)
+			atomic.StoreUint32((*uint32)(unsafe.Pointer(&mem[old])), slotEmpty)
+			atomic.StoreUint32((*uint32)(unsafe.Pointer(&mem[latest])), slotEmpty)
+			n++
+		}
+		return nil
+	})
+	return n, err
 }

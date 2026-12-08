@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"triggerEngine/internal/engine"
+	"triggerEngine/internal/journal"
 	"triggerEngine/internal/local"
 	"triggerEngine/internal/nodeconfig"
 	"triggerEngine/internal/resource"
@@ -66,4 +67,17 @@ func (l *NodeLocal) InstanceID() string { return l.service.InstanceID() }
 func (l *NodeLocal) Close() {
 	l.service.Close()
 	l.runtime.Close()
+}
+
+// TaskStatus exposes the retained authoritative task state.
+type TaskStatus = journal.Record
+
+func (l *NodeLocal) TaskStatus(taskID string) (TaskStatus, error) {
+	return l.service.TaskStatus(taskID)
+}
+
+// TasksBySession retrieves task IDs and asynchronous outcomes for a session.
+// Records are available until the configured terminal retention expires.
+func (l *NodeLocal) TasksBySession(sessionID string) ([]TaskStatus, error) {
+	return l.service.TasksBySession(sessionID)
 }

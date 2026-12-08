@@ -28,7 +28,10 @@ func TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nodeReq.RequestSequence != 1 || queueReq.RequestSequence != 2 {
+	if nodeReq.ClientInstanceID == queueReq.ClientInstanceID {
+		t.Fatal("Node IPC and Queue IPC must use independent client identities")
+	}
+	if nodeReq.RequestSequence != 1 || queueReq.RequestSequence != 1 {
 		t.Fatalf("unexpected request sequences: %d, %d", nodeReq.RequestSequence, queueReq.RequestSequence)
 	}
 	nodeBody, err := json.Marshal(nodeReq)

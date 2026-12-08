@@ -190,3 +190,17 @@ func TestAppConfigDigestChangesWhenTriggerSemanticsChange(t *testing.T) {
 		t.Fatal("digest did not change when BY_NAME key changed")
 	}
 }
+
+func TestDeploymentAppRejectsLegacyDelayQueue(t *testing.T) {
+	body := appJSON("app-a", "ready", false)
+	if _, err := config.ParseV07([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Replace(body, `"scheduler":{`, `"scheduler":{"delay_queue":{"enabled":false,"retry_interval_ms":10,"max_wait_ms":100},`, 1)
+	if legacy == body {
+		t.Fatal("test failed to inject legacy configuration")
+	}
+	if _, err := config.ParseV07([]byte(legacy)); err == nil {
+		t.Fatal("deployment parser accepted obsolete delay_queue")
+	}
+}

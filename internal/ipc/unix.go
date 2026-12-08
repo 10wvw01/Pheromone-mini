@@ -1,0 +1,100 @@
+package ipc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+const maxUnixSocketPathBytes = 107
+
+// ListenUnix creates a UDS listener after removing only a stale socket file.
+// The caller must hold the owning process's flock before calling this method.
+func ListenUnix(path string, directoryMode, socketMode os.FileMode) (net.Listener, error) {
+	if path == "" || !filepath.IsAbs(path) || len(path) > maxUnixSocketPathBytes {
+		return nil, fmt.Errorf("ipc: invalid Unix socket path %q", path)
+	}
+	if directoryMode.Perm() == 0 || socketMode.Perm() == 0 {
+		return nil, errors.New("ipc: Unix socket directory and socket modes must be nonzero")
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, directoryMode.Perm()); err != nil {
+		return nil, fmt.Errorf("ipc: create socket directory: %w", err)
+	}
+	if err := os.Chmod(dir, directoryMode.Perm()); err != nil {
+		return nil, fmt.Errorf("ipc: set socket directory mode: %w", err)
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode()&os.ModeSocket == 0 {
+			return nil, fmt.Errorf("ipc: refusing to replace non-socket path %q", path)
+		}
+		conn, dialErr := net.DialTimeout("unix", path, 200*time.Millisecond)
+		if dialErr == nil {
+			_ = conn.Close()
+			return nil, fmt.Errorf("ipc: Unix socket is already active at %q", path)
+		}
+		if err := os.Remove(path); err != nil {
+			return nil, fmt.Errorf("ipc: remove stale socket: %w", err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("ipc: inspect socket path: %w", err)
+	}
+
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, fmt.Errorf("ipc: listen on Unix socket: %w", err)
+	}
+	if err := os.Chmod(path, socketMode.Perm()); err != nil {
+		_ = listener.Close()
+		return nil, fmt.Errorf("ipc: set socket mode: %w", err)
+	}
+	return listener, nil
+}
+
+func DialUnix(ctx context.Context, path string, protocol ProtocolKind, maxFrameBytes uint32) (*Conn, error) {
+	if ctx == nil || path == "" || (protocol != NodeProtocol && protocol != QueueProtocol) {
+		return nil, errors.New("ipc: invalid Unix dial arguments")
+	}
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
+	if err != nil {
+		return nil, fmt.Errorf("ipc: dial %s socket %q: %w", protocol, path, err)
+	}
+	client, err := NewConn(conn, protocol, maxFrameBytes)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return client, nil
+}
+
+func ServeListener(ctx context.Context, listener net.Listener, protocol ProtocolKind, maxFrameBytes uint32, handler Handler) error {
+	if ctx == nil || listener == nil || handler == nil {
+		return errors.New("ipc: invalid ServeListener arguments")
+	}
+	stopClose := context.AfterFunc(ctx, func() { _ = listener.Close() })
+	defer stopClose()
+	defer listener.Close()
+
+	var workers sync.WaitGroup
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				workers.Wait()
+				return nil
+			}
+			workers.Wait()
+			return fmt.Errorf("ipc: accept %s connection: %w", protocol, err)
+		}
+		workers.Add(1)
+		go func(conn net.Conn) {
+			defer workers.Done()
+			_ = ServeConn(ctx, conn, protocol, maxFrameBytes, handler)
+		}(conn)
+	}
+}

@@ -183,6 +183,7 @@ func TestF3ExistingTriggerLocalAndRemote(t *testing.T) {
 	p1, p2, p3 := &localProbe{}, &localProbe{}, &localProbe{}
 	p1.disk.Store(32 << 20)
 	p3.disk.Store(32 << 20)
+	p3.invalid.Store(true)
 	var localRuns, badRuns, remoteRuns atomic.Int32
 	execution := func(_ context.Context, task contract.TaskEnvelope) error {
 		r, err := j.Get(task.TaskID)
@@ -245,8 +246,6 @@ func TestF3ExistingTriggerLocalAndRemote(t *testing.T) {
 	}
 	// Force p2 to be selected first: keep p3's core snapshot invalid
 	// until p2 has rejected on its own disk availability.
-	p3.invalid.Store(true)
-	time.Sleep(150 * time.Millisecond)
 	if err := rt.Notify(event("remote-opaque"), contract.FunctionIdentity{}); err != nil {
 		t.Fatal(err)
 	}
@@ -317,8 +316,12 @@ func TestF3PublicAPIInputFull(t *testing.T) {
 	}
 	begin := time.Now()
 	err = api.EventTriggerNotify(event("input-full"), api.FunctionIdentity{})
-	if err == nil || !strings.Contains(err.Error(), "INPUT_WRITE_FAILED queue=input") || !strings.Contains(err.Error(), "task=") {
+	if err == nil || !strings.Contains(err.Error(), "stage=INPUT_WRITE_FAILED queue=input") || !strings.Contains(err.Error(), "task=") {
 		t.Fatalf("missing synchronous error: %v", err)
+	}
+	var detail *api.APIError
+	if !errors.As(err, &detail) || detail.TaskID == "" || detail.QueueID != "input" || detail.Stage != "INPUT_WRITE_FAILED" {
+		t.Fatalf("missing structured dispatch error: %+v", detail)
 	}
 	if time.Since(begin) > 3*time.Second {
 		t.Fatal("unbounded input submission")
@@ -329,7 +332,7 @@ func TestF3PublicAPIInputFull(t *testing.T) {
 	}
 	defer j.Close()
 	r := findRecord(t, j, "input-full", journal.Failed)
-	if r.InputWriteAttempts != 2 || r.ExecutionAttempt != 0 || !strings.Contains(r.LastError, "INPUT_WRITE_FAILED") {
+	if r.Task.TaskID != detail.TaskID || r.InputWriteAttempts != 2 || r.ExecutionAttempt != 0 || !strings.Contains(r.LastError, "INPUT_WRITE_FAILED") {
 		t.Fatal(r)
 	}
 }

@@ -293,10 +293,14 @@ func (s *Scheduler) candidates(r journal.Record, now time.Time) []Process {
 	all := s.registry.Candidates(r.Task.Resource, now)
 	out := all[:0]
 	for _, p := range all {
-		if p.Instance == r.Task.SourceProcessInstanceID && !p.LoadAt.After(r.NodeClaimedAt) {
+		sampleAt := p.LoadAt
+		if !p.Load.SampleTime.IsZero() {
+			sampleAt = p.Load.SampleTime
+		}
+		if p.Instance == r.Task.SourceProcessInstanceID && !sampleAt.After(r.NodeClaimedAt) {
 			continue
 		}
-		if p.LoadAt.UnixNano() <= r.RejectedLoads[p.ID] {
+		if sampleAt.UnixNano() <= r.RejectedLoads[p.ID] {
 			continue
 		}
 		out = append(out, p)
@@ -395,7 +399,7 @@ func (s *Scheduler) publish(ctx context.Context, rec journal.Record) {
 		rec = next
 		err = q.Write(payload, min(remaining, s.cfg.OutputWriteTimeout()))
 		if err == nil {
-			_, updateErr := s.journal.CompareAndSwap(rec, journal.OutputQueued, nil)
+			updateErr := s.finishOutput(rec)
 			// Target may already have admitted or rejected the same attempt.
 			if updateErr != nil && !errors.Is(updateErr, journal.ErrStateConflict) {
 				slog.Error("OUTPUT_COMMIT_RECORD_FAILED", "task_id", rec.Task.TaskID, "error", updateErr)
@@ -504,4 +508,25 @@ func (s *Scheduler) RecordCheck(req Request, now time.Time) Response {
 		return Response{Error: err.Error(), Code: "RETRY"}
 	}
 	return Response{}
+}
+
+// finishOutput reconciles concurrent target resource telemetry. A version
+// change in the same attempt must not force a needless second publication.
+func (s *Scheduler) finishOutput(rec journal.Record) error {
+	for range 4 {
+		_, err := s.journal.CompareAndSwap(rec, journal.OutputQueued, nil)
+		if !errors.Is(err, journal.ErrStateConflict) {
+			return err
+		}
+		latest, err := s.journal.Get(rec.Task.TaskID)
+		if err != nil {
+			return err
+		}
+		if latest.State != journal.OutputPending || latest.DeliveryAttempt != rec.DeliveryAttempt ||
+			latest.TargetProcessID != rec.TargetProcessID || latest.TargetProcessInstanceID != rec.TargetProcessInstanceID {
+			return nil
+		}
+		rec = latest
+	}
+	return journal.ErrStateConflict
 }

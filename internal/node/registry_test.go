@@ -67,3 +67,30 @@ func TestRegistryCoreResourceFilterAndOrdering(t *testing.T) {
 		t.Fatalf("unexpected candidates: %+v", got)
 	}
 }
+
+func TestInvalidAndOutOfOrderLoadIsNotSchedulable(t *testing.T) {
+	r := NewRegistry([]string{"p1"}, time.Second, time.Second)
+	now := time.Now()
+	if err := r.Register("p1", "i1", now); err != nil {
+		t.Fatal(err)
+	}
+	load := Load{Sequence: 1, SampleTime: now, CPUAvailable: 1, MemoryAvailable: 64 << 20, PoolIdle: [4]int{1}}
+	req := contract.ResourceSpec{CPUCores: 0.1, MemoryMB: 16}
+	if err := r.Report("p1", "i1", load, now); err != nil || len(r.Candidates(req, now)) != 1 {
+		t.Fatalf("valid sample rejected: %v", err)
+	}
+	invalid := Load{Sequence: 2, SampleTime: now.Add(time.Millisecond), InvalidReason: "probe failed"}
+	if err := r.Report("p1", "i1", invalid, now.Add(time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Report("p1", "i1", load, now.Add(2*time.Millisecond)); !errors.Is(err, ErrInvalidLoad) {
+		t.Fatal(err)
+	}
+	if len(r.Candidates(req, now.Add(2*time.Millisecond))) != 0 {
+		t.Fatal("invalid resource state treated as available")
+	}
+	load.Sequence, load.SampleTime = 3, now.Add(3*time.Millisecond)
+	if err := r.Report("p1", "i1", load, load.SampleTime); err != nil || len(r.Candidates(req, load.SampleTime)) != 1 {
+		t.Fatalf("fresh recovery rejected: %v", err)
+	}
+}

@@ -230,7 +230,12 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 		}
 		if r.dispatch != nil {
 			if err := r.dispatch(task, event.DataRef, fn, app.Domain); err != nil {
-				dispatchErrors = append(dispatchErrors, apiError(contract.ErrInternal, "%s/%s: %v", fn.SOName, fn.FuncName, err))
+				detail := &contract.APIError{StatusCode: contract.ErrInternal, Msg: fmt.Sprintf("%s/%s: %v", fn.SOName, fn.FuncName, err)}
+				var failure *contract.DispatchError
+				if errors.As(err, &failure) {
+					detail.TaskID, detail.Stage, detail.QueueID = failure.TaskID, failure.Stage, failure.QueueID
+				}
+				dispatchErrors = append(dispatchErrors, detail)
 			}
 			return
 		}

@@ -435,6 +435,7 @@ type ResourceCheck struct {
 	DiskAvailable    uint64    `json:"disk_available"`
 	NetworkAvailable float64   `json:"network_available"`
 	VisibleGPU       int       `json:"visible_gpu"`
+	MaxGPUFreeBytes  uint64    `json:"max_gpu_free_bytes"`
 	Dimension        string    `json:"dimension,omitempty"`
 	Error            string    `json:"error,omitempty"`
 }

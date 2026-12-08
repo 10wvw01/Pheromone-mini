@@ -100,7 +100,7 @@ func (r *Registry) Heartbeat(id, instance string, now time.Time) error {
 }
 
 func (r *Registry) Report(id, instance string, load Load, now time.Time) error {
-	if len(load.InvalidReason) > 256 || (!load.SampleTime.IsZero() && (load.SampleTime.After(now) || now.Sub(load.SampleTime) > r.loadTTL)) {
+	if (load.Sequence != 0 && load.SampleTime.IsZero()) || len(load.InvalidReason) > 256 || (!load.SampleTime.IsZero() && (load.SampleTime.After(now) || now.Sub(load.SampleTime) > r.loadTTL)) {
 		return ErrInvalidLoad
 	}
 	if math.IsNaN(load.CPUAvailable) || math.IsInf(load.CPUAvailable, 0) || load.CPUAvailable < 0 {
@@ -117,7 +117,7 @@ func (r *Registry) Report(id, instance string, load Load, now time.Time) error {
 	if !ok || p.Instance != instance || !fresh(now, p.HeartbeatAt, r.heartbeatTTL) {
 		return ErrStaleInstance
 	}
-	if load.Sequence != 0 && load.Sequence <= p.Load.Sequence {
+	if (load.Sequence == 0 && p.Load.Sequence != 0) || (load.Sequence != 0 && load.Sequence <= p.Load.Sequence) {
 		return ErrInvalidLoad
 	}
 	p.Load, p.LoadAt = load, now

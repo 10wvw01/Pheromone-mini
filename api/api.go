@@ -21,6 +21,8 @@ type (
 	TaskInvocation = contract.TaskInvocation
 	// TaskEnvelope is the node-mode task metadata, including the opaque SDK reference.
 	TaskEnvelope = contract.TaskEnvelope
+	// DispatchError identifies a failed node-mode submission.
+	DispatchError = contract.DispatchError
 	// StatusCode 是 V0.6 附录 D §D.8 定义的接口状态码。
 	StatusCode = contract.StatusCode
 	// APIError 是 V0.6 §10.5.6 定义的结构化接口错误。
@@ -51,7 +53,7 @@ func TriggerInit(appJSONPath string) error {
 
 // EventTriggerNotify 处理 SDK 成功提交后的数据就绪通知。
 // 函数产出时，SDK 从协程池提供的本次调用上下文透传 sourceFunction。外部 Actor 产出时传 FunctionIdentity{}。
-// event.DataAddr 必须指向非空批数据入口，SDK 须按 V0.6 §11.5 保持该地址有效，直至相关排队和执行结束。
+// 单进程模式使用 event.DataAddr；Linux node 模式使用 SDK 提供的 event.DataRef。SDK 必须保证引用在排队和执行期间有效。
 func EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) error {
 	return wiring.Instance().Notify(event, sourceFunction)
 }

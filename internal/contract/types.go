@@ -72,6 +72,9 @@ const (
 type APIError struct {
 	StatusCode StatusCode `json:"status_code"`
 	Msg        string     `json:"msg"`
+	TaskID     string     `json:"task_id,omitempty"`
+	Stage      string     `json:"stage,omitempty"`
+	QueueID    string     `json:"queue_id,omitempty"`
 }
 
 // Error 将 V0.6 §10.5.6 的结构化错误转换为含状态码的可读文本。
@@ -93,3 +96,17 @@ const (
 type TaskPool interface {
 	TryEnqueue(task TaskInvocation) EnqueueResult
 }
+
+// DispatchError describes a failed synchronous task submission. A task that
+// has been committed to SHM Input is not reported as a failed submission.
+type DispatchError struct {
+	TaskID  string
+	Stage   string
+	QueueID string
+	Cause   error
+}
+
+func (e *DispatchError) Error() string {
+	return fmt.Sprintf("task=%s stage=%s queue=%s: %v", e.TaskID, e.Stage, e.QueueID, e.Cause)
+}
+func (e *DispatchError) Unwrap() error { return e.Cause }

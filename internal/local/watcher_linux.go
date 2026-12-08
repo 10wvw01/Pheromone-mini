@@ -110,7 +110,7 @@ func (s *Service) handle(payload []byte) bool {
 	if err != nil {
 		return false
 	}
-	if !matches(r, d) || terminalOrAdmitted(r.State) || (r.State == journal.NodePending && r.RejectedAttempt == d.DeliveryAttempt) || r.State == journal.RetryPending {
+	if !matches(r, d) || terminalOrAdmitted(r.State) || r.State == journal.NodePending || r.State == journal.RetryPending {
 		return true
 	}
 	res, err := s.call(admissionReq(d, "admission_check", ""))
@@ -119,7 +119,7 @@ func (s *Service) handle(payload []byte) bool {
 		// journal-confirmed stale or expired delivery may be discarded.
 		latest, e := s.journal.Get(d.Task.TaskID)
 		return e == nil && (!matches(latest, d) || terminalOrAdmitted(latest.State) ||
-			(latest.State == journal.NodePending && latest.RejectedAttempt == d.DeliveryAttempt))
+			latest.State == journal.NodePending)
 	}
 	if res.Duplicate {
 		return true
@@ -149,7 +149,7 @@ func (s *Service) handle(payload []byte) bool {
 func (s *Service) deliveryResolved(d contract.TaskDelivery) bool {
 	r, err := s.journal.Get(d.Task.TaskID)
 	return err == nil && (!matches(r, d) || terminalOrAdmitted(r.State) || r.State == journal.RetryPending ||
-		(r.State == journal.NodePending && r.RejectedAttempt == d.DeliveryAttempt))
+		r.State == journal.NodePending)
 }
 
 func (s *Service) reject(d contract.TaskDelivery, reason string) bool {

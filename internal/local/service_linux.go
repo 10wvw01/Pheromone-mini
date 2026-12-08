@@ -190,16 +190,13 @@ func (s *Service) sampleLoop() {
 	}
 }
 
-type TaskError struct {
-	TaskID string
-	Stage  string
-	Cause  error
+func taskError(id, stage string, cause error) error {
+	queueID := ""
+	if stage == "INPUT_WRITE_FAILED" || stage == "INPUT_STATE" {
+		queueID = "input"
+	}
+	return &contract.DispatchError{TaskID: id, Stage: stage, QueueID: queueID, Cause: cause}
 }
-
-func (e *TaskError) Error() string {
-	return fmt.Sprintf("task=%s stage=%s: %v", e.TaskID, e.Stage, e.Cause)
-}
-func (e *TaskError) Unwrap() error { return e.Cause }
 
 func (s *Service) check(task contract.TaskEnvelope, fn contract.FunctionInfo, domain config.Domain, delivery uint32) (bool, error) {
 	snap, err := s.probe.Read(s.ctx, domain, fn)
@@ -212,10 +209,13 @@ func (s *Service) check(task contract.TaskEnvelope, fn contract.FunctionInfo, do
 	for _, gpu := range snap.Devices {
 		if gpu.Visible {
 			check.VisibleGPU++
+			check.MaxGPUFreeBytes = max(check.MaxGPUFreeBytes, gpu.FreeBytes)
 		}
 	}
 	if err != nil {
 		check.Error = short(err.Error())
+		// Invalid samples must remain serializable and explicitly invalid.
+		check.CPUAvailable, check.NetworkAvailable = 0, 0
 	}
 	if _, reportErr := s.call(node.Request{Op: "task_resource", TaskID: task.TaskID, DeliveryAttempt: delivery, Check: &check}); reportErr != nil {
 		// Telemetry is diagnostic, not a substitute for the local decision.
@@ -246,7 +246,7 @@ func (s *Service) Submit(task contract.TaskInvocation, dataRef string, fn contra
 	x := contract.TaskEnvelope{Version: contract.TaskEnvelopeVersion, TaskID: id, SourceProcessInstanceID: s.instance,
 		AppName: task.AppName, FuncName: task.FuncName, SOName: task.SOName, SessionID: task.SessionID,
 		DataRef: dataRef, Resource: fn.Resource, Deadline: time.Now().Add(s.cfg.MaxWait())}
-	fail := func(stage string, err error) error { return &TaskError{TaskID: id, Stage: stage, Cause: err} }
+	fail := func(stage string, err error) error { return taskError(id, stage, err) }
 	if _, _, err := s.journal.Create(x); err != nil {
 		return fail("JOURNAL_CREATE", err)
 	}
@@ -285,7 +285,7 @@ func (s *Service) failCreated(id, stage string, cause error) error {
 			r.LastError = stage + ": " + short(cause.Error())
 		})
 	}
-	return &TaskError{TaskID: id, Stage: stage, Cause: errors.Join(cause, err)}
+	return taskError(id, stage, errors.Join(cause, err))
 }
 
 func (s *Service) submitInput(x contract.TaskEnvelope) error {
@@ -303,7 +303,7 @@ func (s *Service) submitInput(x contract.TaskEnvelope) error {
 			return s.failCreated(x.TaskID, "INPUT_WRITE_FAILED", getErr)
 		}
 		if r.State != journal.Created {
-			return &TaskError{TaskID: x.TaskID, Stage: "INPUT_STATE", Cause: journal.ErrStateConflict}
+			return taskError(x.TaskID, "INPUT_STATE", journal.ErrStateConflict)
 		}
 		r, err = s.journal.CompareAndSwap(r, journal.Created, func(r *journal.Record) { r.InputWriteAttempts++ })
 		if err != nil {
@@ -331,7 +331,7 @@ func (s *Service) submitInput(x contract.TaskEnvelope) error {
 	if err == nil {
 		err = errors.New("input write attempts exhausted")
 	}
-	return s.failCreated(x.TaskID, "INPUT_WRITE_FAILED queue=input", err)
+	return s.failCreated(x.TaskID, "INPUT_WRITE_FAILED", err)
 }
 
 // Close stops new admissions, cancels callbacks, joins loops and accepted

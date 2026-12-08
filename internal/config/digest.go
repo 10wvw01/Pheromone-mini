@@ -13,53 +13,53 @@ import (
 const ConfigCanonicalizerVersion = 1
 
 type canonicalAppSet struct {
-	CanonicalizerVersion int            \`json:"canonicalizer_version"\`
-	Apps                 []canonicalApp \`json:"apps"\`
+	CanonicalizerVersion int            `json:"canonicalizer_version"`
+	Apps                 []canonicalApp `json:"apps"`
 }
 
 type canonicalApp struct {
-	AppName      string                \`json:"app_name"\`
-	Description  string                \`json:"description"\`
-	Version      string                \`json:"version"\`
-	ResourceProbe Domain                \`json:"resource_probe"\`
-	Functions    []canonicalFunction   \`json:"functions"\`
-	Dependencies []canonicalDependency \`json:"dependencies"\`
+	AppName      string                `json:"app_name"`
+	Description  string                `json:"description"`
+	Version      string                `json:"version"`
+	ResourceProbe Domain                `json:"resource_probe"`
+	Functions    []canonicalFunction   `json:"functions"`
+	Dependencies []canonicalDependency `json:"dependencies"`
 }
 
 type canonicalFunction struct {
-	FuncName    string            \`json:"func_name"\`
-	SOName      string            \`json:"so_name"\`
-	Description string            \`json:"description"\`
-	Version     string            \`json:"version"\`
-	Resource    canonicalResource \`json:"resource"\`
+	FuncName    string            `json:"func_name"`
+	SOName      string            `json:"so_name"`
+	Description string            `json:"description"`
+	Version     string            `json:"version"`
+	Resource    canonicalResource `json:"resource"`
 }
 
 type canonicalResource struct {
-	CPUCores    float64              \`json:"cpu_cores"\`
-	MemoryMB    uint64               \`json:"memory_mb"\`
-	GPU         canonicalGPUResource \`json:"gpu"\`
-	DiskMB      uint64               \`json:"disk_mb"\`
-	NetworkMbps uint64               \`json:"network_mbps"\`
+	CPUCores    float64              `json:"cpu_cores"`
+	MemoryMB    uint64               `json:"memory_mb"`
+	GPU         canonicalGPUResource `json:"gpu"`
+	DiskMB      uint64               `json:"disk_mb"`
+	NetworkMbps uint64               `json:"network_mbps"`
 }
 
 type canonicalGPUResource struct {
-	Required    bool   \`json:"required"\`
-	DeviceCount uint32 \`json:"device_count"\`
-	MemoryMB    uint64 \`json:"memory_mb"\`
+	Required    bool   `json:"required"`
+	DeviceCount uint32 `json:"device_count"`
+	MemoryMB    uint64 `json:"memory_mb"`
 }
 
 type canonicalFunctionRef struct {
-	SOName   string \`json:"so_name"\`
-	FuncName string \`json:"func_name"\`
+	SOName   string `json:"so_name"`
+	FuncName string `json:"func_name"`
 }
 
 type canonicalDependency struct {
-	Source      canonicalFunctionRef \`json:"source"\`
-	Target      canonicalFunctionRef \`json:"target"\`
-	Bucket      string               \`json:"bucket"\`
-	Key         string               \`json:"key"\`
-	InputMode   string               \`json:"input_mode"\`
-	TriggerName string               \`json:"trigger_name"\`
+	Source      canonicalFunctionRef `json:"source"`
+	Target      canonicalFunctionRef `json:"target"`
+	Bucket      string               `json:"bucket"`
+	Key         string               `json:"key"`
+	InputMode   string               `json:"input_mode"`
+	TriggerName string               `json:"trigger_name"`
 }
 
 // AppConfigDigest loads, validates and hashes a set of app.json files. File

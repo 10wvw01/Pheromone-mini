@@ -69,14 +69,14 @@ type ForwardTask struct {
 type StatusCode uint16
 
 const (
-	ErrNotInitialized  StatusCode = 1001
-	ErrInvalidArgument StatusCode = 1002
-	ErrConfigRead      StatusCode = 1003
-	ErrInvalidConfig   StatusCode = 1004
-	ErrInvalidState    StatusCode = 1005
-	ErrNodeNotReady    StatusCode = 1006
+	ErrNotInitialized   StatusCode = 1001
+	ErrInvalidArgument  StatusCode = 1002
+	ErrConfigRead       StatusCode = 1003
+	ErrInvalidConfig    StatusCode = 1004
+	ErrInvalidState     StatusCode = 1005
+	ErrNodeNotReady     StatusCode = 1006
 	ErrPendingQueueFull StatusCode = 1007
-	ErrInternal        StatusCode = 1500
+	ErrInternal         StatusCode = 1500
 )
 
 // APIError 按 V0.6 §10.5.6 携带供程序判定的状态码及诊断文字。

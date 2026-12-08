@@ -63,9 +63,9 @@ type EventEnvelope struct {
 	Payload         json.RawMessage `json:"payload,omitempty"`
 }
 
-// RequestIdentity is retained by one IPC client across reconnects. Reusing an
-// envelope returned by NewNodeRequest or NewQueueRequest preserves its
-// RequestID and payload when the caller must replay an unknown result.
+// RequestIdentity belongs to exactly one Node or Queue IPC client and is
+// retained across reconnects. Reusing an envelope preserves its RequestID
+// and payload when the caller must replay an unknown result.
 type RequestIdentity struct {
 	clientInstanceID string
 	sequence         atomic.Uint64

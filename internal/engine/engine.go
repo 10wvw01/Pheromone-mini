@@ -45,7 +45,7 @@ type Runtime struct {
 	taskIDErr    error
 
 	readConfig func(string) ([]byte, error)
-	router *router
+	router     *router
 }
 
 // Dependencies 支持内部配置与测试替换。Pool 省略时使用进程级下游。

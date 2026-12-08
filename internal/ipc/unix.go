@@ -76,7 +76,9 @@ func ServeListener(ctx context.Context, listener net.Listener, protocol Protocol
 	if ctx == nil || listener == nil || handler == nil {
 		return errors.New("ipc: invalid ServeListener arguments")
 	}
-	stopClose := context.AfterFunc(ctx, func() { _ = listener.Close() })
+	serveCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopClose := context.AfterFunc(serveCtx, func() { _ = listener.Close() })
 	defer stopClose()
 	defer listener.Close()
 
@@ -84,6 +86,7 @@ func ServeListener(ctx context.Context, listener net.Listener, protocol Protocol
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
+			cancel()
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				workers.Wait()
 				return nil
@@ -94,7 +97,7 @@ func ServeListener(ctx context.Context, listener net.Listener, protocol Protocol
 		workers.Add(1)
 		go func(conn net.Conn) {
 			defer workers.Done()
-			_ = ServeConn(ctx, conn, protocol, maxFrameBytes, handler)
+			_ = ServeConn(serveCtx, conn, protocol, maxFrameBytes, handler)
 		}(conn)
 	}
 }

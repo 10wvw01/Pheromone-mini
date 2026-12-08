@@ -1,0 +1,193 @@
+package config_test
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"triggerEngine/internal/config"
+)
+
+const nodeSchedulerYAML = \`node_scheduler:
+  app_config_paths:
+    - /etc/pheromone/apps/app-a.json
+    - /etc/pheromone/apps/app-b.json
+  node_lock_path: /run/pheromone/node.lock
+  node_socket_path: /run/pheromone/node.sock
+  node_socket_dir_mode: "0770"
+  node_socket_mode: "0660"
+  socket_group: pheromone
+  queue_socket_path: /run/pheromone/queue.sock
+  source_pending:
+    max_tasks: 128
+    max_bytes: 8192
+  shutdown_timeout_ms: 5000
+  source_settle_timeout_ms: 1000
+  process_monitor_interval_ms: 100
+  cgroup:
+    mode: EXTERNAL_MANAGED
+\`
+
+const queueYAML = \`queue:
+  instance:
+    lock_path: /run/pheromone/queue.lock
+    control_shm_name: /pheromone_q_v1_control
+    abi_version: 1
+  task_input:
+    capacity_slots: 128
+    max_inflight: 16
+    lease_duration_ms: 3000
+    renew_interval_ms: 500
+  task_output:
+    capacity_slots_per_process: 64
+    max_inflight_per_process: 8
+    lease_duration_ms: 3000
+    renew_interval_ms: 500
+  message:
+    max_payload_bytes: 4096
+    max_frame_bytes: 8192
+  transfer_journal:
+    capacity_records: 32
+  idempotency:
+    request_result_cache_entries_per_client: 128
+    request_result_retention_ms: 30000
+    max_outstanding_requests_per_client: 16
+    max_request_sequence_window: 64
+    max_client_instances: 128
+  ipc:
+    socket_path: /run/pheromone/queue.sock
+    socket_dir_mode: "0770"
+    socket_mode: "0660"
+    socket_group: pheromone
+\`
+
+func TestParseV07NodeAndQueueConfigs(t *testing.T) {
+	node, err := config.ParseNodeSchedulerConfig([]byte(nodeSchedulerYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, err := config.ParseQueueProcessConfig([]byte(queueYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.ValidateNodeQueueConfig(node, queue); err != nil {
+		t.Fatal(err)
+	}
+	dirMode, socketMode, err := node.SocketModes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirMode.Perm() != 0770 || socketMode.Perm() != 0660 {
+		t.Fatalf("unexpected Node socket modes: %o / %o", dirMode.Perm(), socketMode.Perm())
+	}
+}
+
+func TestParseV07RejectsUnknownFieldsAndInvalidLease(t *testing.T) {
+	unknown := strings.Replace(nodeSchedulerYAML, "mode: EXTERNAL_MANAGED", "mode: EXTERNAL_MANAGED\n    typo: true", 1)
+	if _, err := config.ParseNodeSchedulerConfig([]byte(unknown)); err == nil {
+		t.Fatal("unknown YAML field was accepted")
+	}
+	invalid := strings.Replace(queueYAML, "renew_interval_ms: 500", "renew_interval_ms: 1200", 1)
+	if _, err := config.ParseQueueProcessConfig([]byte(invalid)); err == nil {
+		t.Fatal("renew interval greater than lease/3 was accepted")
+	}
+}
+
+func TestNodeQueueConfigRequiresPendingCapacityForOneMaxPayload(t *testing.T) {
+	nodeYAML := strings.Replace(nodeSchedulerYAML, "max_bytes: 8192", "max_bytes: 1024", 1)
+	node, err := config.ParseNodeSchedulerConfig([]byte(nodeYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, err := config.ParseQueueProcessConfig([]byte(queueYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.ValidateNodeQueueConfig(node, queue); err == nil {
+		t.Fatal("Source Pending Queue smaller than max ForwardTask payload was accepted")
+	}
+}
+
+func appJSON(appName, key, retry string, reverse bool) string {
+	functions := \`[
+    {"so_name":"z.so","func_name":"z","resource":{"cpu_cores":1,"memory_mb":16}},
+    {"so_name":"a.so","func_name":"a","resource":{"cpu_cores":1,"memory_mb":16}}
+  ]\`
+	triggers := \`[
+    {"bucket":"b2","trigger_name":"trigger-z","primitive_type":"BY_NAME","primitive":{"function":{"so_name":"z.so","func_name":"z"},"key_name":"KEY"}},
+    {"bucket":"b1","trigger_name":"trigger-a","primitive_type":"IMMEDIATE","primitive":{"function":{"so_name":"a.so","func_name":"a"}}}
+  ]\`
+	if reverse {
+		functions = \`[
+      {"resource":{"memory_mb":16,"cpu_cores":1},"func_name":"a","so_name":"a.so"},
+      {"resource":{"memory_mb":16,"cpu_cores":1},"func_name":"z","so_name":"z.so"}
+    ]\`
+		triggers = \`[
+      {"primitive":{"function":{"func_name":"a","so_name":"a.so"}},"primitive_type":"IMMEDIATE","trigger_name":"trigger-a","bucket":"b1"},
+      {"primitive":{"key_name":"KEY","function":{"func_name":"z","so_name":"z.so"}},"primitive_type":"BY_NAME","trigger_name":"trigger-z","bucket":"b2"}
+    ]\`
+	}
+	triggers = strings.ReplaceAll(triggers, \`"KEY"\`, fmt.Sprintf("%q", key))
+	return fmt.Sprintf(\`{
+  "app_name":%q,
+  "version":"1",
+  "scheduler":{
+    "delay_queue":{"enabled":false,"retry_interval_ms":%s,"max_wait_ms":100},
+    "resource_probe":{}
+  },
+  "functions":%s,
+  "dependencies":[],
+  "triggers":%s
+}\`, appName, retry, functions, triggers)
+}
+
+func TestAppConfigDigestCanonicalizesPathsWhitespaceAndArrayOrder(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.json")
+	second := filepath.Join(dir, "second.json")
+	if err := os.WriteFile(first, []byte(appJSON("app-a", "ready", "10", false)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte("  \n"+appJSON("app-a", "ready", "20", true)+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := config.AppConfigDigest([]string{first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := config.AppConfigDigest([]string{second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a != b {
+		t.Fatalf("canonical digest differs for equivalent app.json: %s != %s", a, b)
+	}
+	if len(a) != 64 {
+		t.Fatalf("SHA-256 digest length = %d", len(a))
+	}
+}
+
+func TestAppConfigDigestChangesWhenTriggerSemanticsChange(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.json")
+	second := filepath.Join(dir, "second.json")
+	if err := os.WriteFile(first, []byte(appJSON("app-a", "ready", "10", false)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte(appJSON("app-a", "completed", "10", false)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := config.AppConfigDigest([]string{first})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := config.AppConfigDigest([]string{second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == b {
+		t.Fatal("digest did not change when BY_NAME key changed")
+	}
+}

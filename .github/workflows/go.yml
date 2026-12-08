@@ -14,7 +14,12 @@ jobs:
           cache: false
       - name: Format, build and verify
         run: |
-          test -z "$(gofmt -l api internal tests)"
+          unformatted=$(gofmt -l api internal tests examples mockpool)
+          if [ -n "$unformatted" ]; then
+            printf "Unformatted files:\n%s\n" "$unformatted"
+            gofmt -d api internal tests examples mockpool
+            exit 1
+          fi
           go build ./...
           go run ./examples
           go test -count=1 ./...

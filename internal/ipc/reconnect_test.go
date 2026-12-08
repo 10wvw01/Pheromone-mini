@@ -103,7 +103,7 @@ func TestEventBufferOverflowDisconnects(t *testing.T) {
 	defer client.Close()
 	go func() {
 		for i := 0; i <= cap(client.events); i++ {
-			body, err := json.Marshal(EventEnvelope{ProtocolVersion: ProtocolVersion, MessageType: "PROCESS_STATE_CHANGED", EventSequence: uint64(i + 1)})
+			body, err := json.Marshal(EventEnvelope{ProtocolVersion: ProtocolVersion, MessageType: "PROCESS_STATE_CHANGED", EventID: "overflow-test", EventSequence: uint64(i + 1), Payload: json.RawMessage("{}")})
 			if err != nil || WriteFrame(serverSide, body, 1024) != nil {
 				return
 			}

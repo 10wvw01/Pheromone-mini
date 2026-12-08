@@ -151,7 +151,11 @@ func (r *Runtime) Init(path string) error {
 	if err != nil {
 		return apiError(contract.ErrConfigRead, "read %q: %v", abs, err)
 	}
-	app, err := config.Parse(body)
+	parse := config.Parse
+	if r.configGate.expected != nil {
+		parse = config.ParseV07
+	}
+	app, err := parse(body)
 	if err != nil {
 		return apiError(contract.ErrInvalidConfig, "%q: %v", abs, err)
 	}

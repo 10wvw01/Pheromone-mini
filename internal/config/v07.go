@@ -7,7 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
-	"path/filepath"
+	linuxpath "path"
 	"strconv"
 	"strings"
 
@@ -134,7 +134,7 @@ func (c NodeSchedulerConfig) Validate() error {
 		if strings.TrimSpace(path) == "" {
 			return fmt.Errorf("node_scheduler.app_config_paths[%d] must not be empty", i)
 		}
-		clean := filepath.Clean(path)
+		clean := linuxpath.Clean(path)
 		if _, exists := seen[clean]; exists {
 			return fmt.Errorf("node_scheduler.app_config_paths contains duplicate path %q", clean)
 		}
@@ -143,7 +143,7 @@ func (c NodeSchedulerConfig) Validate() error {
 	for name, path := range map[string]string{
 		"node_lock_path": c.NodeLockPath, "node_socket_path": c.NodeSocketPath, "queue_socket_path": c.QueueSocketPath,
 	} {
-		if path == "" || !filepath.IsAbs(path) {
+		if path == "" || !linuxpath.IsAbs(path) {
 			return fmt.Errorf("node_scheduler.%s must be an absolute path", name)
 		}
 	}
@@ -206,7 +206,7 @@ func ParseQueueProcessConfig(data []byte) (QueueProcessConfig, error) {
 }
 
 func (c QueueProcessConfig) Validate() error {
-	if c.Instance.LockPath == "" || !filepath.IsAbs(c.Instance.LockPath) {
+	if c.Instance.LockPath == "" || !linuxpath.IsAbs(c.Instance.LockPath) {
 		return errors.New("queue.instance.lock_path must be an absolute path")
 	}
 	if !strings.HasPrefix(c.Instance.ControlSHMName, "/") ||
@@ -249,7 +249,7 @@ func (c QueueProcessConfig) Validate() error {
 	if i.MaxRequestSequenceWindow <= i.MaxOutstandingRequestsPerClient {
 		return errors.New("queue.idempotency max_request_sequence_window must exceed max_outstanding_requests_per_client")
 	}
-	if c.IPC.SocketPath == "" || !filepath.IsAbs(c.IPC.SocketPath) ||
+	if c.IPC.SocketPath == "" || !linuxpath.IsAbs(c.IPC.SocketPath) ||
 		c.IPC.SocketPath == c.Instance.LockPath || strings.TrimSpace(c.IPC.SocketGroup) == "" {
 		return errors.New("queue.ipc socket_path must be absolute and socket_group must not be empty")
 	}

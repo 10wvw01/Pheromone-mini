@@ -18,7 +18,7 @@ type canonicalAppSet struct {
 }
 
 type canonicalApp struct {
-	AppName      string                    `json:"app_name"`
+	AppName        string                    `json:"app_name"`
 	Description    string                    `json:"description"`
 	Version        string                    `json:"version"`
 	ResourceProbe  Domain                   `json:"resource_probe"`

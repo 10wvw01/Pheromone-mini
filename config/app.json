@@ -1,0 +1,105 @@
+{
+  "app_name": "ingest",
+  "version": "0.7.0",
+  "scheduler": {},
+  "functions": [
+    {
+      "so_name": "normalize.so",
+      "func_name": "normalize",
+      "resource": {
+        "cpu_cores": 1,
+        "memory_mb": 8
+      }
+    },
+    {
+      "so_name": "validate.so",
+      "func_name": "validate",
+      "resource": {
+        "cpu_cores": 1,
+        "memory_mb": 8
+      }
+    },
+    {
+      "so_name": "enrich.so",
+      "func_name": "enrich",
+      "resource": {
+        "cpu_cores": 1,
+        "memory_mb": 8
+      }
+    },
+    {
+      "so_name": "publish.so",
+      "func_name": "publish",
+      "resource": {
+        "cpu_cores": 1,
+        "memory_mb": 8
+      }
+    },
+    {
+      "so_name": "fallback.so",
+      "func_name": "fallback",
+      "resource": {
+        "cpu_cores": 1,
+        "memory_mb": 8
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "type": "DIRECT",
+      "src_functions": [
+        {
+          "so_name": "validate.so",
+          "func_name": "validate"
+        }
+      ],
+      "tgt_functions": [
+        "enrich"
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "bucket": "input",
+      "trigger_name": "to_normalize",
+      "primitive_type": "IMMEDIATE",
+      "primitive": {
+        "function": "normalize"
+      }
+    },
+    {
+      "bucket": "normalized",
+      "trigger_name": "to_validate",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "function": "validate",
+        "key_name": "ready"
+      }
+    },
+    {
+      "bucket": "normalized",
+      "trigger_name": "to_normalized_fallback",
+      "primitive_type": "IMMEDIATE",
+      "primitive": {
+        "function": "fallback"
+      }
+    },
+    {
+      "bucket": "enriched",
+      "trigger_name": "to_publish",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "function": "publish",
+        "key_name": "ready"
+      }
+    },
+    {
+      "bucket": "validated",
+      "trigger_name": "to_fallback",
+      "primitive_type": "IMMEDIATE",
+      "primitive": {
+        "function": "fallback"
+      }
+    }
+  ]
+}

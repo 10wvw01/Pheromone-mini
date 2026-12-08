@@ -67,11 +67,15 @@ type EventEnvelope struct {
 // retained across reconnects. Reusing an envelope preserves its RequestID
 // and payload when the caller must replay an unknown result.
 type RequestIdentity struct {
+	protocol         ProtocolKind
 	clientInstanceID string
 	sequence         atomic.Uint64
 }
 
-func NewRequestIdentity() (*RequestIdentity, error) {
+func NewRequestIdentity(protocol ProtocolKind) (*RequestIdentity, error) {
+	if protocol != NodeProtocol && protocol != QueueProtocol {
+		return nil, ErrProtocolMismatch
+	}
 	var raw [16]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return nil, fmt.Errorf("ipc: create client instance ID: %w", err)
@@ -79,7 +83,7 @@ func NewRequestIdentity() (*RequestIdentity, error) {
 	raw[6] = (raw[6] & 0x0f) | 0x40
 	raw[8] = (raw[8] & 0x3f) | 0x80
 	id := hex.EncodeToString(raw[:])
-	return &RequestIdentity{clientInstanceID: id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]}, nil
+	return &RequestIdentity{protocol: protocol, clientInstanceID: id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]}, nil
 }
 
 func (i *RequestIdentity) ClientInstanceID() string {
@@ -92,6 +96,9 @@ func (i *RequestIdentity) ClientInstanceID() string {
 func (i *RequestIdentity) NewNodeRequest(messageType string, payload any) (NodeRequestEnvelope, error) {
 	if i == nil || i.clientInstanceID == "" {
 		return NodeRequestEnvelope{}, fmt.Errorf("%w: missing request identity", ErrInvalidEnvelope)
+	}
+	if i.protocol != NodeProtocol {
+		return NodeRequestEnvelope{}, ErrProtocolMismatch
 	}
 	body, err := marshalPayload(payload)
 	if err != nil {
@@ -111,6 +118,9 @@ func (i *RequestIdentity) NewNodeRequest(messageType string, payload any) (NodeR
 func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (QueueRequestEnvelope, error) {
 	if i == nil || i.clientInstanceID == "" {
 		return QueueRequestEnvelope{}, fmt.Errorf("%w: missing request identity", ErrInvalidEnvelope)
+	}
+	if i.protocol != QueueProtocol {
+		return QueueRequestEnvelope{}, ErrProtocolMismatch
 	}
 	body, err := marshalPayload(payload)
 	if err != nil {

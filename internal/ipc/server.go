@@ -98,9 +98,9 @@ func ServeConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFra
 			payload, callErr := handler(serveCtx, peer, req)
 			response := ResponseEnvelope{
 				ProtocolVersion: ProtocolVersion,
-				RequestID: req.RequestID,
-				MessageType: "RESPONSE",
-				Success: callErr == nil,
+				RequestID:       req.RequestID,
+				MessageType:     "RESPONSE",
+				Success:         callErr == nil,
 			}
 			if callErr != nil {
 				var rpcErr *RPCError

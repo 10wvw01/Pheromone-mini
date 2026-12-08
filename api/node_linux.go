@@ -16,6 +16,7 @@ import (
 // NodePool is the temporary adapter contract for each independent Pool.
 type NodePool = local.Pool
 type NodeExecute = local.Execute
+
 // DataRefEncoder is implemented by Data SDK, not the scheduler.
 type DataRefEncoder = engine.DataRefEncoder
 

@@ -21,7 +21,7 @@ type canonicalApp struct {
 	AppName      string                `json:"app_name"`
 	Description  string                `json:"description"`
 	Version      string                `json:"version"`
-	ResourceProbe Domain                `json:"resource_probe"`
+	ResourceProbe Domain               `json:"resource_probe"`
 	Functions    []canonicalFunction   `json:"functions"`
 	Dependencies []canonicalDependency `json:"dependencies"`
 }

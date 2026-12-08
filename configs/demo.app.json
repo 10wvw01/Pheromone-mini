@@ -1,0 +1,36 @@
+{
+  "app_name": "node-demo",
+  "version": "0.6.0",
+  "scheduler": {
+    "delay_queue": {
+      "enabled": false,
+      "retry_interval_ms": 10,
+      "max_wait_ms": 1000
+    },
+    "resource_probe": {
+      "disk_path": "/tmp"
+    }
+  },
+  "functions": [
+    {
+      "so_name": "demo.so",
+      "func_name": "consume",
+      "resource": {
+        "cpu_cores": 0.001,
+        "memory_mb": 1,
+        "disk_mb": 1
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "bucket": "input",
+      "trigger_name": "consume-ready",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "function": "consume",
+        "key_name": "ready"
+      }
+    }
+  ]
+}

@@ -36,7 +36,7 @@ type options struct {
 
 func main() {
 	var o options
-	flag.StringVar(&o.mode, "mode", "serve", "serve, ready, queue-ready, wait, inspect, cleanup")
+	flag.StringVar(&o.mode, "mode", "serve", "serve, ready, queue-ready, wait, inspect, drained, cleanup")
 	flag.StringVar(&o.config, "config", "configs/node.example.json", "node config")
 	flag.StringVar(&o.app, "app", "configs/demo.app.json", "app config")
 	flag.StringVar(&o.id, "id", "p1", "business process ID")
@@ -128,6 +128,30 @@ func run(ctx context.Context, c nodeconfig.Config, o options) error {
 			return errors.New("output is not committed")
 		}
 		return json.NewEncoder(os.Stdout).Encode(r)
+	case "drained":
+		return wait(ctx, o.timeout, func() error {
+			names := []string{c.InputName()}
+			for _, id := range c.Processes {
+				names = append(names, c.OutputName(id))
+			}
+			depth := make(map[string]uint64)
+			for _, name := range names {
+				q, err := shmqueue.OpenQueue(name)
+				if err != nil {
+					return err
+				}
+				n, err := q.Depth()
+				_ = q.Close()
+				if err != nil {
+					return err
+				}
+				depth[name] = n
+				if n != 0 {
+					return fmt.Errorf("queue %s depth=%d", name, n)
+				}
+			}
+			return json.NewEncoder(os.Stdout).Encode(depth)
+		})
 	case "cleanup":
 		if !o.discard {
 			return errors.New("offline cleanup requires -discard")

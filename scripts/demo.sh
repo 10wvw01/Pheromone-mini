@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scenario="${1:-remote}"
-case "$scenario" in local|remote|recover) ;; *) echo "usage: bash scripts/demo.sh local|remote|recover" >&2; exit 2;; esac
+case "$scenario" in local|remote|recover|pending) ;; *) echo "usage: bash scripts/demo.sh local|remote|recover|pending" >&2; exit 2;; esac
 for bin in queue-process node-scheduler business-demo; do
   test -x "bin/$bin" || { echo "run make build-node first" >&2; exit 2; }
 done
@@ -56,17 +56,25 @@ ctl -mode queue-ready
 spawn node bin/node-scheduler -config "$cfg"; n=$last_pid
 target_args=()
 if [[ "$scenario" == recover ]]; then target_args=(-hold 60s); fi
+if [[ "$scenario" == pending ]]; then target_args=(-busy); fi
 spawn p2 bin/business-demo -config "$cfg" -id p2 "${target_args[@]}"; p2=$last_pid
-ctl -mode ready -id p2
+ctl -mode ready -id p2 "${target_args[@]}"
 source_args=()
 if [[ "$scenario" != local ]]; then source_args=(-busy); fi
 spawn p1 bin/business-demo -config "$cfg" -id p1 -submit "${source_args[@]}"; p1=$last_pid
 case "$scenario" in
   local)
-    ctl -mode wait -target p1 -delivery 0 -execution 1
+    ctl -mode wait -target p1 -delivery 0 -execution 1 >"$run/final.json"
     ;;
   remote)
-    ctl -mode wait -target p2 -delivery 1 -execution 1
+    ctl -mode wait -target p2 -delivery 1 -execution 1 >"$run/final.json"
+    ;;
+  pending)
+    ctl -mode wait -state NODE_PENDING >"$run/before.json"
+    cat "$run/before.json"
+    stop_one "$p2"
+    spawn p2-available bin/business-demo -config "$cfg" -id p2; p2=$last_pid
+    ctl -mode wait -target p2 -delivery 1 -execution 1 >"$run/final.json"
     ;;
   recover)
     ctl -mode wait -state RUNNING -target p2 -delivery 1 -execution 1 >"$run/before.json"
@@ -82,6 +90,7 @@ case "$scenario" in
     spawn p2-restart bin/business-demo -config "$cfg" -id p2; p2=$last_pid
     ctl -mode wait -target p2 -delivery 2 -execution 2 >"$run/after.json"
     cat "$run/after.json"
+    cp "$run/after.json" "$run/final.json"
     # Assert exact TaskID and reference stability rather than just state.
     python3 - "$run/before.json" "$run/after.json" <<'PY'
 import json, sys
@@ -91,7 +100,28 @@ assert a["target_process_instance_id"] != b["target_process_instance_id"]
 PY
     ;;
 esac
+cat "$run/final.json"
+python3 - "$scenario" "$run/final.json" <<'PY'
+import json, sys
+scenario, path = sys.argv[1:]
+r = json.load(open(path))
+assert r["state"] == "COMPLETED"
+assert r["source_check"] is not None
+if scenario == "local":
+    assert r.get("input_write_attempts", 0) == 0 and r["queue_write_attempts"] == 0
+else:
+    assert r["input_write_attempts"] >= 1 and r["queue_write_attempts"] >= 1
+    assert r["target_check"] is not None
+PY
+ctl -mode drained
 ctl -mode inspect
+# Log evidence for normal complete Input/Output flow.
+if [[ "$scenario" == remote ]]; then
+  grep 'TASK_INPUT_WRITTEN' "$run/p1.log"
+  grep 'TASK_INPUT_ACK' "$run/node.log"
+  grep 'TASK_OUTPUT_WRITTEN' "$run/node.log"
+  grep 'DEMO_WORKER_START' "$run/p2.log"
+fi
 # Running namespace must refuse explicit deletion.
 if ctl -mode cleanup -discard; then
   echo "unsafe cleanup accepted" >&2; exit 1

@@ -273,14 +273,18 @@ func (s *Service) Submit(task contract.TaskInvocation, dataRef string, fn contra
 				})
 			}
 			gate <- err == nil
+			if err == nil {
+				slog.Info("LOCAL_TASK_ACCEPTED", "task_id", id, "process", s.id)
+			}
 			if err != nil {
 				return s.failCreated(id, "LOCAL_ADMISSION", err)
 			}
 			return nil
 		}
-		if !errors.Is(err, ErrNoCapacity) {
+		if !errors.Is(err, ErrNoCapacity) && !errors.Is(err, ErrPoolQuery) {
 			return s.failCreated(id, "POOL_ERROR", err)
 		}
+		slog.Info("LOCAL_FALLBACK", "task_id", id, "reason", err)
 	} else if probeErr != nil {
 		slog.Warn("LOCAL_RESOURCE_UNKNOWN", "task_id", id, "error", probeErr)
 	}
@@ -332,6 +336,7 @@ func (s *Service) submitInput(x contract.TaskEnvelope) error {
 		if _, e := s.journal.CompareAndSwap(r, journal.InputQueued, nil); e != nil && !errors.Is(e, journal.ErrStateConflict) {
 			slog.Warn("INPUT_STATE_UPDATE_FAILED", "task_id", x.TaskID, "error", e)
 		}
+		slog.Info("TASK_INPUT_WRITTEN", "task_id", x.TaskID, "process", s.id, "envelope_bytes", len(payload))
 		if _, e := queue.Notify(s.cfg.QueueSocket(), "input"); e != nil {
 			slog.Warn("INPUT_NOTIFY_FAILED", "task_id", x.TaskID, "error", e)
 		}

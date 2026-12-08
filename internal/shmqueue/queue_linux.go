@@ -446,3 +446,16 @@ func (q *Queue) Read() ([]byte, error) {
 	})
 	return result, err
 }
+
+// Depth is a non-consuming diagnostic count, including leased messages.
+func (q *Queue) Depth() (uint64, error) {
+	var n uint64
+	err := q.withLock(func() error {
+		if err := q.recoverLocked(); err != nil {
+			return err
+		}
+		n = q.tail() - q.head()
+		return nil
+	})
+	return n, err
+}

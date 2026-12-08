@@ -217,6 +217,7 @@ func (s *Scheduler) consume(lease shmqueue.MessageLease, token shmqueue.LeaseTok
 	if err := s.input.Ack(token, lease.Sequence); err != nil {
 		return err
 	}
+	slog.Info("TASK_INPUT_ACK", "task_id", task.TaskID, "sequence", lease.Sequence)
 	s.Wake()
 	return nil
 }
@@ -471,7 +472,7 @@ func (s *Scheduler) publish(ctx context.Context, rec journal.Record) {
 	_, maxBytes := q.Layout()
 	if err != nil || len(payload) > int(maxBytes) {
 		_, e := s.journal.CompareAndSwap(rec, journal.Failed, func(r *journal.Record) {
-			r.LastError = "output envelope exceeds configured capacity or encoding failed"
+			r.LastError = "queue=out:" + rec.TargetProcessID + ": output envelope exceeds configured capacity or encoding failed"
 		})
 		if e != nil {
 			slog.Error("OUTPUT_FAILURE_RECORD_FAILED", "task_id", rec.Task.TaskID, "error", e)
@@ -498,6 +499,7 @@ func (s *Scheduler) publish(ctx context.Context, rec journal.Record) {
 		rec = next
 		err = q.Write(payload, min(remaining, s.cfg.OutputWriteTimeout()))
 		if err == nil {
+			slog.Info("TASK_OUTPUT_WRITTEN", "task_id", rec.Task.TaskID, "target", rec.TargetProcessID, "attempt", rec.DeliveryAttempt, "envelope_bytes", len(payload))
 			updateErr := s.finishOutput(rec)
 			// Target may already have admitted or rejected the same attempt.
 			if updateErr != nil && !errors.Is(updateErr, journal.ErrStateConflict) {
@@ -511,7 +513,7 @@ func (s *Scheduler) publish(ctx context.Context, rec journal.Record) {
 		}
 		slog.Warn("OUTPUT_WRITE_FAILED", "task_id", rec.Task.TaskID, "attempt", rec.DeliveryAttempt, "write", rec.AttemptWrites, "error", err)
 	}
-	s.returnPending(rec, "output write retry limit reached")
+	s.returnPending(rec, "queue=out:"+rec.TargetProcessID+": output write retry limit reached")
 }
 
 func (s *Scheduler) returnPending(rec journal.Record, reason string) {

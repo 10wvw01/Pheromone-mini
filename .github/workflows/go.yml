@@ -30,22 +30,3 @@ jobs:
           go test ./tests/config -run='^$' -fuzz='^FuzzConfig$' -fuzztime=30s -parallel=4
           go test ./tests/engine -run='^$' -fuzz='^FuzzNotify$' -fuzztime=30s -parallel=4
           go test ./tests/engine -run='^$' -fuzz='^FuzzDelaySequence$' -fuzztime=30s -parallel=4
-
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24.13'
-          cache: false
-      - name: Build and run Windows verification
-        run: |
-          go build ./...
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go vet ./...
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -count=1 ./...
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go run ./examples

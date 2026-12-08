@@ -5,15 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
 
 func TestUnixNodeIPCUsesRealSocket(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("V0.7.0 UDS integration is Linux-only")
-	}
 	socketPath := filepath.Join(t.TempDir(), "node.sock")
 	listener, err := ListenUnix(socketPath, 0700, 0600)
 	if err != nil {

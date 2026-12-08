@@ -46,6 +46,7 @@ type Runtime struct {
 
 	readConfig func(string) ([]byte, error)
 	router     *router
+	configGate *appConfigGate
 }
 
 // Dependencies 支持内部配置与测试替换。Pool 省略时使用进程级下游。
@@ -57,6 +58,9 @@ type Dependencies struct {
 	DelayLimit int
 	// ReadConfig 可由集成方提供，用于读取指定路径的配置。
 	ReadConfig func(string) ([]byte, error)
+	// AppConfigPaths lists the deployment manifest's required app.json files.
+	// Nil is reserved for the existing standalone V0.6 test path.
+	AppConfigPaths []string
 }
 
 // New 按 V0.6 §4.3 组装运行时，建立应用索引和进程级调度器。
@@ -92,6 +96,7 @@ func New(d Dependencies) *Runtime {
 	return &Runtime{
 		apps: make(map[string]*config.App), readConfig: d.ReadConfig,
 		router: newRouter(d), localEpochID: epochID, taskIDErr: epochErr,
+		configGate: newAppConfigGate(d.AppConfigPaths),
 	}
 }
 
@@ -139,6 +144,9 @@ func (r *Runtime) Init(path string) error {
 	if err != nil {
 		return apiError(contract.ErrInvalidArgument, "cannot normalize app.json path: %v", err)
 	}
+	if err := r.configGate.checkPath(abs); err != nil {
+		return apiError(contract.ErrInvalidConfig, "%v", err)
+	}
 	body, err := r.readConfig(abs)
 	if err != nil {
 		return apiError(contract.ErrConfigRead, "read %q: %v", abs, err)
@@ -178,6 +186,9 @@ func (r *Runtime) Init(path string) error {
 	if r.stage == closed {
 		return apiError(contract.ErrInvalidState, "runtime closed during initialization")
 	}
+	if err := r.configGate.commit(abs, app, r.apps); err != nil {
+		return apiError(contract.ErrInvalidConfig, "%v", err)
+	}
 	r.apps[app.Name] = app
 	r.delay = app.Delay
 	r.stage = ready
@@ -199,7 +210,7 @@ func (r *Runtime) validateApp(app *config.App) error {
 func (r *Runtime) beginNotify(event contract.DataReadyEvent, source contract.FunctionIdentity) (*config.App, []config.Rule, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.stage != ready && r.stage != running {
+	if (r.stage != ready && r.stage != running) || !r.configGate.isReady() {
 		return nil, nil, apiError(contract.ErrNotInitialized, "runtime is not ready to receive events")
 	}
 	if event.AppName == "" || strings.TrimSpace(event.Bucket) == "" || event.Key == "" || event.SessionID == "" || event.DataAddr == "" {

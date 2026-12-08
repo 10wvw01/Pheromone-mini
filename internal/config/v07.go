@@ -17,18 +17,18 @@ import (
 const maxIPCEnvelopeOverheadBytes uint64 = 512
 
 type NodeSchedulerConfig struct {
-	AppConfigPaths             []string            `yaml:"app_config_paths"`
-	NodeLockPath               string              `yaml:"node_lock_path"`
-	NodeSocketPath             string              `yaml:"node_socket_path"`
-	NodeSocketDirMode          string              `yaml:"node_socket_dir_mode"`
-	NodeSocketMode             string              `yaml:"node_socket_mode"`
-	SocketGroup                string              `yaml:"socket_group"`
-	QueueSocketPath            string              `yaml:"queue_socket_path"`
-	SourcePending              SourcePendingConfig `yaml:"source_pending"`
-	ShutdownTimeoutMS          uint64              `yaml:"shutdown_timeout_ms"`
-	SourceSettleTimeoutMS      uint64              `yaml:"source_settle_timeout_ms"`
-	ProcessMonitorIntervalMS   uint64              `yaml:"process_monitor_interval_ms"`
-	Cgroup                     CgroupConfig        `yaml:"cgroup"`
+	AppConfigPaths           []string            `yaml:"app_config_paths"`
+	NodeLockPath             string              `yaml:"node_lock_path"`
+	NodeSocketPath           string              `yaml:"node_socket_path"`
+	NodeSocketDirMode        string              `yaml:"node_socket_dir_mode"`
+	NodeSocketMode            string              `yaml:"node_socket_mode"`
+	SocketGroup               string              `yaml:"socket_group"`
+	QueueSocketPath           string              `yaml:"queue_socket_path"`
+	SourcePending             SourcePendingConfig `yaml:"source_pending"`
+	ShutdownTimeoutMS         uint64              `yaml:"shutdown_timeout_ms"`
+	SourceSettleTimeoutMS     uint64              `yaml:"source_settle_timeout_ms"`
+	ProcessMonitorIntervalMS  uint64              `yaml:"process_monitor_interval_ms"`
+	Cgroup                    CgroupConfig        `yaml:"cgroup"`
 }
 
 type SourcePendingConfig struct {
@@ -41,13 +41,13 @@ type CgroupConfig struct {
 }
 
 type QueueProcessConfig struct {
-	Instance        QueueInstanceConfig  `yaml:"instance"`
-	TaskInput       QueueLaneConfig      `yaml:"task_input"`
-	TaskOutput      QueueOutputConfig    `yaml:"task_output"`
-	Message         QueueMessageConfig   `yaml:"message"`
+	Instance        QueueInstanceConfig   `yaml:"instance"`
+	TaskInput       QueueLaneConfig       `yaml:"task_input"`
+	TaskOutput      QueueOutputConfig     `yaml:"task_output"`
+	Message         QueueMessageConfig    `yaml:"message"`
 	TransferJournal TransferJournalConfig `yaml:"transfer_journal"`
-	Idempotency     IdempotencyConfig    `yaml:"idempotency"`
-	IPC             QueueIPCConfig       `yaml:"ipc"`
+	Idempotency     IdempotencyConfig     `yaml:"idempotency"`
+	IPC             QueueIPCConfig        `yaml:"ipc"`
 }
 
 type QueueInstanceConfig struct {
@@ -147,8 +147,8 @@ func (c NodeSchedulerConfig) Validate() error {
 			return fmt.Errorf("node_scheduler.%s must be an absolute path", name)
 		}
 	}
-	if c.NodeSocketPath == c.QueueSocketPath {
-		return errors.New("node_scheduler.node_socket_path and queue_socket_path must differ")
+	if c.NodeSocketPath == c.QueueSocketPath || c.NodeLockPath == c.NodeSocketPath || c.NodeLockPath == c.QueueSocketPath {
+		return errors.New("node_scheduler lock and socket paths must be distinct")
 	}
 	if strings.TrimSpace(c.SocketGroup) == "" {
 		return errors.New("node_scheduler.socket_group must not be empty")
@@ -228,8 +228,11 @@ func (c QueueProcessConfig) Validate() error {
 		return err
 	}
 	if c.Message.MaxPayloadBytes == 0 || c.Message.MaxFrameBytes == 0 ||
-		c.Message.MaxFrameBytes > math.MaxUint32 ||
-		c.Message.MaxFrameBytes < c.Message.MaxPayloadBytes+maxIPCEnvelopeOverheadBytes+4 {
+		c.Message.MaxPayloadBytes > math.MaxUint64-maxIPCEnvelopeOverheadBytes-4 {
+		return errors.New("queue.message payload size is invalid or overflows frame sizing")
+	}
+	minFrameBytes := c.Message.MaxPayloadBytes + maxIPCEnvelopeOverheadBytes + 4
+	if c.Message.MaxFrameBytes > math.MaxUint32 || c.Message.MaxFrameBytes < minFrameBytes {
 		return errors.New("queue.message.max_frame_bytes must cover max_payload_bytes, the IPC envelope and 4-byte framing")
 	}
 	if c.TransferJournal.CapacityRecords == 0 || c.TransferJournal.CapacityRecords < c.TaskInput.MaxInflight {
@@ -246,7 +249,8 @@ func (c QueueProcessConfig) Validate() error {
 	if i.MaxRequestSequenceWindow <= i.MaxOutstandingRequestsPerClient {
 		return errors.New("queue.idempotency max_request_sequence_window must exceed max_outstanding_requests_per_client")
 	}
-	if c.IPC.SocketPath == "" || !filepath.IsAbs(c.IPC.SocketPath) || strings.TrimSpace(c.IPC.SocketGroup) == "" {
+	if c.IPC.SocketPath == "" || !filepath.IsAbs(c.IPC.SocketPath) ||
+		c.IPC.SocketPath == c.Instance.LockPath || strings.TrimSpace(c.IPC.SocketGroup) == "" {
 		return errors.New("queue.ipc socket_path must be absolute and socket_group must not be empty")
 	}
 	if _, err := parseSocketMode(c.IPC.SocketDirMode); err != nil {

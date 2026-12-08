@@ -16,7 +16,7 @@ func TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Queue IPC requires Linux CLOCK_MONOTONIC_RAW")
 	}
-	identity, err := NewRequestIdentity()
+	identity, err := NewRequestIdentity(NodeProtocol)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,11 @@ func TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	queueReq, err := identity.NewQueueRequest("TRY_WRITE", map[string]string{"task_id": "task-1"})
+	queueIdentity, err := NewRequestIdentity(QueueProtocol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queueReq, err := queueIdentity.NewQueueRequest("TRY_WRITE", map[string]string{"task_id": "task-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +89,7 @@ func TestNodeConnectionCorrelatesConcurrentResponsesAndEvents(t *testing.T) {
 	}
 	defer client.Close()
 
-	identity, err := NewRequestIdentity()
+	identity, err := NewRequestIdentity(NodeProtocol)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +170,7 @@ func TestQueueConnectionUsesQueueProtocolAndAllowsSameEnvelopeReplay(t *testing.
 		t.Fatal(err)
 	}
 	defer client.Close()
-	identity, err := NewRequestIdentity()
+	identity, err := NewRequestIdentity(QueueProtocol)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +211,7 @@ func TestServeConnReturnsRemoteErrorCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	identity, err := NewRequestIdentity()
+	identity, err := NewRequestIdentity(NodeProtocol)
 	if err != nil {
 		t.Fatal(err)
 	}

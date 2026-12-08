@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -23,11 +24,17 @@ func ListenUnix(path string, directoryMode, socketMode os.FileMode) (net.Listene
 		return nil, errors.New("ipc: Unix socket directory and socket modes must be nonzero")
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, directoryMode.Perm()); err != nil {
-		return nil, fmt.Errorf("ipc: create socket directory: %w", err)
-	}
-	if err := os.Chmod(dir, directoryMode.Perm()); err != nil {
-		return nil, fmt.Errorf("ipc: set socket directory mode: %w", err)
+	if info, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(dir, directoryMode.Perm()); err != nil {
+			return nil, fmt.Errorf("ipc: create socket directory: %w", err)
+		}
+		if err := os.Chmod(dir, directoryMode.Perm()); err != nil {
+			return nil, fmt.Errorf("ipc: set new socket directory mode: %w", err)
+		}
+	} else if err != nil {
+		return nil, fmt.Errorf("ipc: inspect socket directory: %w", err)
+	} else if !info.IsDir() || info.Mode().Perm() != directoryMode.Perm() {
+		return nil, fmt.Errorf("ipc: existing socket directory %q is not a directory with configured permissions", dir)
 	}
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode()&os.ModeSocket == 0 {
@@ -37,6 +44,11 @@ func ListenUnix(path string, directoryMode, socketMode os.FileMode) (net.Listene
 		if dialErr == nil {
 			_ = conn.Close()
 			return nil, fmt.Errorf("ipc: Unix socket is already active at %q", path)
+		}
+		// Only ECONNREFUSED proves that the socket has no listener. A
+		// timeout or permission error does not justify unlinking it.
+		if !errors.Is(dialErr, syscall.ECONNREFUSED) {
+			return nil, fmt.Errorf("ipc: cannot confirm socket is stale: %w", dialErr)
 		}
 		if err := os.Remove(path); err != nil {
 			return nil, fmt.Errorf("ipc: remove stale socket: %w", err)

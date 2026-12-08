@@ -17,18 +17,18 @@ import (
 const maxIPCEnvelopeOverheadBytes uint64 = 512
 
 type NodeSchedulerConfig struct {
-	AppConfigPaths              []string            `yaml:"app_config_paths"`
-	NodeLockPath                string              `yaml:"node_lock_path"`
-	NodeSocketPath              string              `yaml:"node_socket_path"`
-	NodeSocketDirMode           string              `yaml:"node_socket_dir_mode"`
-	NodeSocketMode              string              `yaml:"node_socket_mode"`
-	SocketGroup                 string              `yaml:"socket_group"`
-	QueueSocketPath             string              `yaml:"queue_socket_path"`
-	SourcePending               SourcePendingConfig `yaml:"source_pending"`
-	ShutdownTimeoutMS           uint64              `yaml:"shutdown_timeout_ms"`
-	SourceSettleTimeoutMS       uint64              `yaml:"source_settle_timeout_ms"`
-	ProcessMonitorIntervalMS    uint64              `yaml:"process_monitor_interval_ms"`
-	Cgroup                      CgroupConfig        `yaml:"cgroup"`
+	AppConfigPaths           []string            `yaml:"app_config_paths"`
+	NodeLockPath             string              `yaml:"node_lock_path"`
+	NodeSocketPath           string              `yaml:"node_socket_path"`
+	NodeSocketDirMode        string              `yaml:"node_socket_dir_mode"`
+	NodeSocketMode           string              `yaml:"node_socket_mode"`
+	SocketGroup              string              `yaml:"socket_group"`
+	QueueSocketPath          string              `yaml:"queue_socket_path"`
+	SourcePending            SourcePendingConfig `yaml:"source_pending"`
+	ShutdownTimeoutMS        uint64              `yaml:"shutdown_timeout_ms"`
+	SourceSettleTimeoutMS    uint64              `yaml:"source_settle_timeout_ms"`
+	ProcessMonitorIntervalMS uint64              `yaml:"process_monitor_interval_ms"`
+	Cgroup                   CgroupConfig        `yaml:"cgroup"`
 }
 
 type SourcePendingConfig struct {

@@ -51,7 +51,7 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 
 ## 跨进程 Node Scheduler 升级（正式开发）
 
-本分支基于 main 开展单节点多进程开发。F1 基础组件和 F2 Node Scheduler 全局调度已完成专项验收；现有 Event Trigger/Local Scheduler 尚未接入跨进程路径（F3）。第三方尚未完成开发，已按用户确认改为自定义 Mock Pool 和 Mock Data SDK，先验证本模块。
+本分支基于 main 开展单节点多进程开发。F1 基础组件、F2 Node Scheduler 全局调度及 F3 Local Scheduler 接入已完成专项验收；下一阶段 F4 任务可靠性与异常恢复。第三方尚未完成开发，已按用户确认改为自定义 Mock Pool 和 Mock Data SDK，先验证本模块。
 
 需求、设计和报告统一见 [docs/node-scheduler](docs/node-scheduler/README.md)。
 
@@ -63,7 +63,7 @@ Windows 默认资源探测器使用 Win32 系统接口采集 CPU、物理内存�
 | 4 四个独立 Mock Pool | [目录](poc/04-mock-pools/README.md) | Mock 通过 |
 | 5 Mock Data SDK 四进程端到端 | [目录](poc/05-mock-datasdk/README.md) | Mock 通过 |
 
-五项 PoC 在 Linux/Go 1.24.13 的 [专用 CI](https://github.com/10wvw01/Pheromone-mini/actions/runs/47943243875) 顺序执行并通过；真实部署发行版和真实第三方联调仍待复验。PoC 5 使用真实 POSIX SHM/IPC、四个独立 OS 进程，Mock Actor/Trigger/Pool/Data SDK 和模拟 CPU/Memory。生产 Scheduler 集成与完整需求测试尚未开展。
+五项 PoC 在 Linux/Go 1.24.13 的 [专用 CI](https://github.com/10wvw01/Pheromone-mini/actions/runs/47943243875) 顺序执行并通过；真实部署发行版和真实第三方联调仍待复验。PoC 5 使用真实 POSIX SHM/IPC、四个独立 OS 进程，Mock Actor/Trigger/Pool/Data SDK 和模拟 CPU/Memory。正式 Scheduler 已完成 F1–F3 专项集成，F4/F5 完整需求及故障注入验收仍待开展。
 
 运行方式：Linux + Go 1.24.13 + GCC/CGO，依次进入上述五个目录执行 go build ./...、go vet ./...、go test -count=1 -v ./...、go test -race -count=1 ./...。各目录是独立 Go 模块，不能只在仓库根目录执行 go test ./... 来代替。
 
@@ -78,4 +78,10 @@ make build-node
 ./bin/node-scheduler -config configs/node.example.json
 ```
 
-Node Scheduler 已具备正式 SHM Input/Output 派发与准入结果处理；现阶段业务 Task 由集成测试客户端提交，真实 EventTriggerNotify 和四个 Mock Pool 的接入属于 F3。Local Scheduler 是集成到业务进程的模块，不单独启动。F2 专项 CI 与协议边界见 [验收报告](docs/node-scheduler/07-F2-Node-Scheduler正式功能验收报告.md)。Journal 格式已由 F1 v1 升级至 v2，旧共享内存不自动迁移；升级时应在全部进程停止后使用新的 namespace，或在确认不需要旧任务后由运维显式清理，不得删除正在使用的对象。正式工程分阶段推进见 [06-正式工程布局与开发计划](docs/node-scheduler/06-正式工程布局与开发计划.md)。
+Node Scheduler 已具备正式 SHM Input/Output 派发与准入结果处理；F3 已接入原 EventTriggerNotify、四个独立 Mock Pool、真实 Linux 资源采集及 Worker 生命周期。F3 业务侧集成测试使用同一测试进程内的独立 Local 服务，F5 将提供独立 business-demo 二进制和完整业务共享数据链。Local Scheduler 是集成到业务进程的模块，不单独启动。F2 专项 CI 与协议边界见 [验收报告](docs/node-scheduler/07-F2-Node-Scheduler正式功能验收报告.md)。Journal 格式已由 F1 v1 升级至 v2，旧共享内存不自动迁移；升级时应在全部进程停止后使用新的 namespace，或在确认不需要旧任务后由运维显式清理，不得删除正在使用的对象。正式工程分阶段推进见 [06-正式工程布局与开发计划](docs/node-scheduler/06-正式工程布局与开发计划.md)。
+
+### Linux 业务进程接入（F3）
+
+在首次 TriggerInit 前调用 ConfigureNodeLocal(nodeConfigPath, processID, pools, encodeRef, execute)。pools 是四个独立适配器；encodeRef 由 Data SDK 实现，将现有 DataReadyEvent.DataAddr 表示为跨进程可传递的不透明字符串；execute 由执行侧提供，收到未被调度层解释的 TaskEnvelope。随后调用原 TriggerInit 注册全部 App，调用返回句柄的 Start，业务 SDK 仍调用原 EventTriggerNotify；退出时关闭 NodeLocal 和调用方自有 Pool。旧五字段 DataReadyEvent/TaskInvocation 及旧单进程入口未改变。Windows 保留旧单进程模式，Linux node-mode 专有 API 不在 Windows 编译。
+
+[F3 验收报告](docs/node-scheduler/08-F3-Local-Scheduler正式功能验收报告.md)；[正式 CI](https://github.com/10wvw01/Pheromone-mini/actions/runs/47953592247)。本阶段未验收真实第三方 SDK/Pool、跨进程业务数据实体和业务进程完整故障恢复。

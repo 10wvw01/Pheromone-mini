@@ -137,7 +137,7 @@ func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (Queu
 	return QueueRequestEnvelope{
 		ProtocolVersion: ProtocolVersion, ClientInstanceID: i.clientInstanceID,
 		RequestSequence: sequence, RequestCreatedMonotonicRawNS: createdAt,
-		RequestID: fmt.Sprintf("%s:%d", i.clientInstanceID, sequence),
+		RequestID:   fmt.Sprintf("%s:%d", i.clientInstanceID, sequence),
 		MessageType: messageType, Payload: body,
 	}, nil
 }

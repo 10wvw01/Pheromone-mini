@@ -61,6 +61,8 @@ type Dependencies struct {
 	// AppConfigPaths lists the deployment manifest's required app.json files.
 	// Nil is reserved for the existing standalone V0.6 test path.
 	AppConfigPaths []string
+	// ConfigError prevents initialization if an explicitly selected deployment manifest is invalid.
+	ConfigError error
 }
 
 // New 按 V0.6 §4.3 组装运行时，建立应用索引和进程级调度器。
@@ -93,10 +95,14 @@ func New(d Dependencies) *Runtime {
 		encoded := hex.EncodeToString(epoch[:])
 		epochID = encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:]
 	}
+	gate := newAppConfigGate(d.AppConfigPaths)
+	if d.ConfigError != nil {
+		gate.err = d.ConfigError
+	}
 	return &Runtime{
 		apps: make(map[string]*config.App), readConfig: d.ReadConfig,
 		router: newRouter(d), localEpochID: epochID, taskIDErr: epochErr,
-		configGate: newAppConfigGate(d.AppConfigPaths),
+		configGate: gate,
 	}
 }
 

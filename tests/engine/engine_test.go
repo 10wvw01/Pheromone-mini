@@ -75,7 +75,8 @@ func TestNotifySharesOwnedSessionAndLogsBoundTargets(t *testing.T) {
 	event := contract.DataReadyEvent{AppName: "smc_demo", Bucket: "b_shared", Key: "ready", SessionID: "test-session", DataAddr: "mock://data/test"}
 	source := contract.FunctionIdentity{AppName: event.AppName, SOName: "direct_source.so", FuncName: "direct_source"}
 	assertCode(t, r.Notify(event, source), 0)
-	if len(tasks) != 2 || tasks[0].SessionID != event.SessionID || tasks[1].SessionID != event.SessionID {
+	if len(tasks) != 2 || tasks[0].TaskID == "" || tasks[1].TaskID == "" ||
+		tasks[0].TaskID == tasks[1].TaskID || tasks[0].SessionID != event.SessionID || tasks[1].SessionID != event.SessionID {
 		t.Fatalf("unexpected fan-out: %+v", tasks)
 	}
 	if unsafe.StringData(tasks[0].SessionID) == unsafe.StringData(event.SessionID) || unsafe.StringData(tasks[0].SessionID) != unsafe.StringData(tasks[1].SessionID) {

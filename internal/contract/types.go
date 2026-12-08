@@ -42,14 +42,14 @@ type FunctionInfo struct {
 	Resource ResourceSpec
 }
 
-// TaskInvocation is the five-field request accepted by the task pool.
+// TaskInvocation is the six-field request accepted by the local task pool.
 type TaskInvocation struct {
-	TaskID    string
-	AppName   string
-	FuncName  string
-	SOName    string
-	DataAddr  string
-	SessionID string
+	TaskID    string `json:"task_id"`
+	AppName   string `json:"app_name"`
+	FuncName  string `json:"func_name"`
+	SOName    string `json:"so_name"`
+	DataAddr  string `json:"data_addr"`
+	SessionID string `json:"session_id"`
 }
 
 // ForwardTask is the transport-neutral task descriptor shared by Local,
@@ -100,7 +100,7 @@ const (
 )
 
 // TaskPool 按 V0.6 §10.7 原子地检查容量并接收任务。接收成功后由任务池持有任务描述的副本，
-// DataAddr 指向的数据仍由 SDK 管理。
+// DataAddr 是 SDK 管理的不透明字符串 token。
 type TaskPool interface {
 	TryEnqueue(task TaskInvocation) EnqueueResult
 }

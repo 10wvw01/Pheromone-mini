@@ -7,7 +7,7 @@ import (
 )
 
 type (
-	// DataReadyEvent 是 V0.6 §10.5.1 定义的数据就绪通知。
+	// DataReadyEvent 是 V0.7.0 的数据就绪通知，DataAddr 为不透明 string token。
 	DataReadyEvent = contract.DataReadyEvent
 	// FunctionIdentity 标识通知的来源函数。
 	FunctionIdentity = contract.FunctionIdentity
@@ -17,7 +17,7 @@ type (
 	ResourceSpec = contract.ResourceSpec
 	// FunctionInfo 携带 V0.6 §10.5.4 定义的执行入口和资源配置。
 	FunctionInfo = contract.FunctionInfo
-	// TaskInvocation 是 V0.7.0 定义的六字段跨进程任务描述。
+	// ForwardTask 是 Local、Node、Queue 共用的跨进程任务描述。
 	ForwardTask = contract.ForwardTask
 	// TaskInvocation 是 V0.7.0 定义的六字段任务描述。
 	TaskInvocation = contract.TaskInvocation
@@ -53,7 +53,7 @@ func TriggerInit(appJSONPath string) error {
 
 // EventTriggerNotify 处理 SDK 成功提交后的数据就绪通知。
 // 函数产出时，SDK 从协程池提供的本次调用上下文透传 sourceFunction。外部 Actor 产出时传 FunctionIdentity{}。
-// event.DataAddr 必须指向非空批数据入口，SDK 须按 V0.6 §11.5 保持该地址有效，直至相关排队和执行结束。
+// event.DataAddr 必须是非空不透明 token；由 Data SDK 负责 token 解析、寻址和数据生命周期。
 func EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) error {
 	return wiring.Instance().Notify(event, sourceFunction)
 }

@@ -203,7 +203,7 @@ func (r *Runtime) beginNotify(event contract.DataReadyEvent, source contract.Fun
 		return nil, nil, apiError(contract.ErrNotInitialized, "runtime is not ready to receive events")
 	}
 	if event.AppName == "" || strings.TrimSpace(event.Bucket) == "" || event.Key == "" || event.SessionID == "" || event.DataAddr == "" {
-		return nil, nil, apiError(contract.ErrInvalidArgument, "event requires app_name, bucket, key, session_id and a non-nil data address")
+		return nil, nil, apiError(contract.ErrInvalidArgument, "event requires app_name, bucket, key, session_id and a nonempty data_addr token")
 	}
 	app := r.apps[event.AppName]
 	if app == nil {

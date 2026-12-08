@@ -29,9 +29,9 @@ import (
 
 type options struct {
 	mode, config, app, id, session, state, target string
-	submit, busy, discard                        bool
-	hold, timeout                                time.Duration
-	execution, delivery                          uint
+	submit, busy, discard                         bool
+	hold, timeout                                 time.Duration
+	execution, delivery                           uint
 }
 
 func main() {

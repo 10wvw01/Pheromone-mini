@@ -13,17 +13,17 @@ import (
 const ConfigCanonicalizerVersion = 1
 
 type canonicalAppSet struct {
-	CanonicalizerVersion   int                `json:"canonicalizer_version"`
-	Apps                   []canonicalApp `json:"apps"`
+	CanonicalizerVersion int            `json:"canonicalizer_version"`
+	Apps                 []canonicalApp `json:"apps"`
 }
 
 type canonicalApp struct {
-	AppName        string                    `json:"app_name"`
-	Description    string                    `json:"description"`
-	Version        string                    `json:"version"`
-	ResourceProbe  Domain                   `json:"resource_probe"`
-	Functions      []canonicalFunction   `json:"functions"`
-	Dependencies   []canonicalDependency `json:"dependencies"`
+	AppName       string                `json:"app_name"`
+	Description   string                `json:"description"`
+	Version       string                `json:"version"`
+	ResourceProbe Domain                `json:"resource_probe"`
+	Functions     []canonicalFunction   `json:"functions"`
+	Dependencies  []canonicalDependency `json:"dependencies"`
 }
 
 type canonicalFunction struct {
@@ -123,7 +123,7 @@ func canonicalizeApp(app *App) canonicalApp {
 			FuncName: fn.FuncName, SOName: fn.SOName, Description: fn.Description, Version: fn.Version,
 			Resource: canonicalResource{
 				CPUCores: r.CPUCores, MemoryMB: r.MemoryMB,
-				GPU: canonicalGPUResource{Required: r.GPU.Required, DeviceCount: r.GPU.DeviceCount, MemoryMB: r.GPU.MemoryMB},
+				GPU:    canonicalGPUResource{Required: r.GPU.Required, DeviceCount: r.GPU.DeviceCount, MemoryMB: r.GPU.MemoryMB},
 				DiskMB: r.DiskMB, NetworkMbps: r.NetworkMbps,
 			},
 		})
@@ -137,8 +137,8 @@ func canonicalizeApp(app *App) canonicalApp {
 	for source, actions := range app.Direct {
 		for _, action := range actions {
 			out.Dependencies = append(out.Dependencies, canonicalDependency{
-				Source: canonicalFunctionRef{SOName: source.SOName, FuncName: source.FuncName},
-				Target: canonicalFunctionRef{SOName: action.Function.SOName, FuncName: action.Function.FuncName},
+				Source:    canonicalFunctionRef{SOName: source.SOName, FuncName: source.FuncName},
+				Target:    canonicalFunctionRef{SOName: action.Function.SOName, FuncName: action.Function.FuncName},
 				InputMode: "DIRECT",
 			})
 		}

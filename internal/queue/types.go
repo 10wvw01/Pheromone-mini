@@ -16,12 +16,12 @@ const (
 	SubscriptionStateSubscribed   = "SUBSCRIBED"
 	SubscriptionStateUnsubscribed = "UNSUBSCRIBED"
 
-	SlotFree      uint32 = 0
-	SlotWriting   uint32 = 1
-	SlotReady     uint32 = 2
-	SlotLeased    uint32 = 3
-	SlotAcked     uint32 = 4
-	SlotRejected  uint32 = 5
+	SlotFree     uint32 = 0
+	SlotWriting  uint32 = 1
+	SlotReady    uint32 = 2
+	SlotLeased   uint32 = 3
+	SlotAcked    uint32 = 4
+	SlotRejected uint32 = 5
 
 	QueueTypeTaskInput  uint32 = 1
 	QueueTypeTaskOutput uint32 = 2
@@ -192,8 +192,8 @@ type RegistryUnsubscribeRequest struct {
 
 type RegistrySnapshot struct {
 	SubscriptionID string            `json:"subscription_id"`
-	Queues          []QueueDescriptor `json:"queues"`
-	EventSequence   uint64            `json:"event_sequence"`
+	Queues         []QueueDescriptor `json:"queues"`
+	EventSequence  uint64            `json:"event_sequence"`
 }
 
 type QueueEvent struct {
@@ -237,7 +237,7 @@ const (
 	CodeConsumerAlreadyExists    = "CONSUMER_ALREADY_SUBSCRIBED"
 	CodeQueueNotFound            = "QUEUE_NOT_FOUND"
 	CodeQueueGenerationMismatch  = "QUEUE_GENERATION_MISMATCH"
-	CodeQueueNotActive            = "QUEUE_NOT_ACTIVE"
+	CodeQueueNotActive           = "QUEUE_NOT_ACTIVE"
 	CodeProcessIDConflict        = "PROCESS_ID_CONFLICT"
 	CodeTaskIDConflict           = "TASK_ID_CONFLICT"
 	CodeQueueRecoveryFailed      = "QUEUE_RECOVERY_FAILED"

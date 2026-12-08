@@ -32,14 +32,14 @@ type (
 )
 
 const (
-	ErrNotInitialized  = contract.ErrNotInitialized
-	ErrInvalidArgument = contract.ErrInvalidArgument
-	ErrConfigRead      = contract.ErrConfigRead
-	ErrInvalidConfig   = contract.ErrInvalidConfig
-	ErrInvalidState    = contract.ErrInvalidState
-	ErrNodeNotReady    = contract.ErrNodeNotReady
+	ErrNotInitialized   = contract.ErrNotInitialized
+	ErrInvalidArgument  = contract.ErrInvalidArgument
+	ErrConfigRead       = contract.ErrConfigRead
+	ErrInvalidConfig    = contract.ErrInvalidConfig
+	ErrInvalidState     = contract.ErrInvalidState
+	ErrNodeNotReady     = contract.ErrNodeNotReady
 	ErrPendingQueueFull = contract.ErrPendingQueueFull
-	ErrInternal        = contract.ErrInternal
+	ErrInternal         = contract.ErrInternal
 
 	EnqueueAccepted   = contract.EnqueueAccepted
 	EnqueueNoCapacity = contract.EnqueueNoCapacity

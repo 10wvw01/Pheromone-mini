@@ -29,7 +29,7 @@ import (
 
 type options struct {
 	mode, config, app, id, session, state, target string
-	gate                                         string
+	gate                                          string
 	submit, busy, discard                         bool
 	hold, holdAfter, timeout                      time.Duration
 	execution, delivery                           uint

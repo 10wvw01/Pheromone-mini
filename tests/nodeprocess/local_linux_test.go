@@ -373,4 +373,12 @@ func TestF3PublicAPIInputFullHelper(t *testing.T) {
 	if r.Task.TaskID != detail.TaskID || r.InputWriteAttempts != 2 || r.ExecutionAttempt != 0 || !strings.Contains(r.LastError, "INPUT_WRITE_FAILED") {
 		t.Fatal(r)
 	}
+	status, err := l.TaskStatus(detail.TaskID)
+	if err != nil || status.State != journal.Failed {
+		t.Fatalf("public status query: %+v %v", status, err)
+	}
+	rows, err := l.TasksBySession("session")
+	if err != nil || len(rows) != 1 || rows[0].Task.TaskID != detail.TaskID {
+		t.Fatalf("public session query: %+v %v", rows, err)
+	}
 }

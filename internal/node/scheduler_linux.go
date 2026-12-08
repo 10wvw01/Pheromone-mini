@@ -258,6 +258,15 @@ func (s *Scheduler) expire(r journal.Record) {
 func (s *Scheduler) schedule(ctx context.Context) {
 	now := time.Now()
 	s.monitor(now)
+	owners := make(map[string]bool)
+	lost := func(instance string) bool {
+		if v, ok := owners[instance]; ok {
+			return v
+		}
+		v := s.ownerLost(instance)
+		owners[instance] = v
+		return v
+	}
 	records, err := s.journal.List()
 	if err != nil {
 		slog.Error("PENDING_SCAN_FAILED", "error", err)
@@ -269,7 +278,7 @@ func (s *Scheduler) schedule(ctx context.Context) {
 		}
 		switch r.State {
 		case journal.Created:
-			if s.ownerLost(r.Task.SourceProcessInstanceID) {
+			if lost(r.Task.SourceProcessInstanceID) {
 				s.recoverTask(r, "source process exited before submission")
 			}
 			continue
@@ -283,12 +292,12 @@ func (s *Scheduler) schedule(ctx context.Context) {
 		case journal.LocalAccepted, journal.Accepted, journal.Running:
 			// Scheduling deadline is not an execution timeout. Only
 			// confirmed owner loss can revoke an admitted/running task.
-			if s.ownerLost(r.TargetProcessInstanceID) {
+			if lost(r.TargetProcessInstanceID) {
 				s.recoverTask(r, "execution owner exited")
 			}
 			continue
 		case journal.OutputPending, journal.OutputQueued:
-			if s.ownerLost(r.TargetProcessInstanceID) {
+			if lost(r.TargetProcessInstanceID) {
 				s.recoverTask(r, "delivery owner exited")
 				continue
 			}

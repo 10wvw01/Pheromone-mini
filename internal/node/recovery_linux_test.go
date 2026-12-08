@@ -144,3 +144,39 @@ func TestF4ReclaimedInputCannotResurrectTask(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestF4RecoveredTaskExpiresInsteadOfRedispatching(t *testing.T) {
+	s, _ := fixture(t, 4)
+	instance := "fedcba9876543210fedcba9876543210"
+	f, err := processlease.Hold(s.cfg, instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := task("dead-past-deadline")
+	x.SourceProcessInstanceID = instance
+	x.Deadline = time.Now().Add(-time.Second)
+	r, _, err := s.journal.Create(x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = s.journal.CompareAndSwap(r, journal.LocalAccepted, func(r *journal.Record) {
+		r.TargetProcessID, r.TargetProcessInstanceID = "p1", instance
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err = s.journal.CompareAndSwap(r, journal.Running, func(r *journal.Record) { r.ExecutionAttempt = 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.schedule(context.Background())
+	if got := record(t, s, x.TaskID); got.State != journal.Running {
+		t.Fatal("scheduling deadline must not interrupt a live execution", got)
+	}
+	_ = f.Close()
+	s.schedule(context.Background())
+	s.schedule(context.Background())
+	if got := record(t, s, x.TaskID); got.State != journal.Expired || got.ExecutionAttempt != 1 || got.LastError == "" {
+		t.Fatal(got)
+	}
+}

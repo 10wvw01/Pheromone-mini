@@ -1,6 +1,6 @@
 # 上游接入 E2E 示例
 
-在 Linux 或 Windows x64 的仓库根目录使用 Go 1.24.13 运行：
+在 Linux 的仓库根目录使用 Go 1.24.13 运行：
 
 ```sh
 go run ./examples

@@ -25,22 +25,22 @@ var (
 )
 
 type NodeRequestEnvelope struct {
-	ProtocolVersion uint16          `json:"protocol_version"`
-	ClientInstanceID string         `json:"client_instance_id"`
-	RequestSequence  uint64         `json:"request_sequence"`
-	RequestID        string         `json:"request_id"`
-	MessageType      string         `json:"message_type"`
+	ProtocolVersion  uint16          `json:"protocol_version"`
+	ClientInstanceID string          `json:"client_instance_id"`
+	RequestSequence  uint64          `json:"request_sequence"`
+	RequestID        string          `json:"request_id"`
+	MessageType      string          `json:"message_type"`
 	Payload          json.RawMessage `json:"payload"`
 }
 
 type QueueRequestEnvelope struct {
-	ProtocolVersion             uint16          `json:"protocol_version"`
-	ClientInstanceID            string          `json:"client_instance_id"`
-	RequestSequence             uint64          `json:"request_sequence"`
-	RequestCreatedMonotonicRawNS uint64         `json:"request_created_monotonic_raw_ns"`
-	RequestID                   string          `json:"request_id"`
-	MessageType                 string          `json:"message_type"`
-	Payload                     json.RawMessage `json:"payload"`
+	ProtocolVersion              uint16          `json:"protocol_version"`
+	ClientInstanceID             string          `json:"client_instance_id"`
+	RequestSequence              uint64          `json:"request_sequence"`
+	RequestCreatedMonotonicRawNS uint64          `json:"request_created_monotonic_raw_ns"`
+	RequestID                    string          `json:"request_id"`
+	MessageType                  string          `json:"message_type"`
+	Payload                      json.RawMessage `json:"payload"`
 }
 
 type ResponseEnvelope struct {
@@ -97,10 +97,10 @@ func (i *RequestIdentity) NewNodeRequest(messageType string, payload any) (NodeR
 	if err != nil {
 		return NodeRequestEnvelope{}, err
 	}
-	sequence := i.sequence.Add(1)
 	if strings.TrimSpace(messageType) == "" {
 		return NodeRequestEnvelope{}, fmt.Errorf("%w: empty message_type", ErrInvalidEnvelope)
 	}
+	sequence := i.sequence.Add(1)
 	return NodeRequestEnvelope{
 		ProtocolVersion: ProtocolVersion, ClientInstanceID: i.clientInstanceID,
 		RequestSequence: sequence, RequestID: fmt.Sprintf("%s:%d", i.clientInstanceID, sequence),
@@ -116,7 +116,6 @@ func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (Queu
 	if err != nil {
 		return QueueRequestEnvelope{}, err
 	}
-	sequence := i.sequence.Add(1)
 	if strings.TrimSpace(messageType) == "" {
 		return QueueRequestEnvelope{}, fmt.Errorf("%w: empty message_type", ErrInvalidEnvelope)
 	}
@@ -124,6 +123,7 @@ func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (Queu
 	if err != nil {
 		return QueueRequestEnvelope{}, fmt.Errorf("ipc: read CLOCK_MONOTONIC_RAW: %w", err)
 	}
+	sequence := i.sequence.Add(1)
 	return QueueRequestEnvelope{
 		ProtocolVersion: ProtocolVersion, ClientInstanceID: i.clientInstanceID,
 		RequestSequence: sequence, RequestCreatedMonotonicRawNS: createdAt,

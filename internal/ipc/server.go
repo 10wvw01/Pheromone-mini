@@ -11,13 +11,13 @@ import (
 )
 
 type IncomingRequest struct {
-	Protocol                    ProtocolKind
-	ClientInstanceID            string
-	RequestSequence             uint64
+	Protocol                     ProtocolKind
+	ClientInstanceID             string
+	RequestSequence              uint64
 	RequestCreatedMonotonicRawNS uint64
-	RequestID                   string
-	MessageType                 string
-	Payload                     json.RawMessage
+	RequestID                    string
+	MessageType                  string
+	Payload                      json.RawMessage
 }
 
 type Handler func(context.Context, *Peer, IncomingRequest) (any, error)

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"sync"
 )
@@ -28,11 +27,11 @@ type Conn struct {
 	writeMu sync.Mutex
 	mu      sync.Mutex
 	pending map[string]chan callResult
-	err     error
+	err error
 
 	events chan EventEnvelope
 	done   chan struct{}
-	once   sync.Once
+	once sync.Once
 }
 
 func NewConn(conn net.Conn, protocol ProtocolKind, maxFrameBytes uint32) (*Conn, error) {
@@ -48,9 +47,9 @@ func NewConn(conn net.Conn, protocol ProtocolKind, maxFrameBytes uint32) (*Conn,
 	return c, nil
 }
 
-func (c *Conn) Protocol() ProtocolKind { return c.protocol }
+func (c *Conn) Protocol() ProtocolKind        { return c.protocol }
 func (c *Conn) Events() <-chan EventEnvelope { return c.events }
-func (c *Conn) Done() <-chan struct{} { return c.done }
+func (c *Conn) Done() <-chan struct{}        { return c.done }
 
 func (c *Conn) Err() error {
 	c.mu.Lock()
@@ -217,5 +216,3 @@ func (c *Conn) Close() error {
 	c.fail(ErrConnectionClosed)
 	return nil
 }
-
-var _ io.Reader = (net.Conn)(nil)

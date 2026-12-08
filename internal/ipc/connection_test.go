@@ -5,12 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Queue IPC requires Linux CLOCK_MONOTONIC_RAW")
+	}
 	identity, err := NewRequestIdentity()
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +31,15 @@ func TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes(t *testing.T) {
 	if nodeReq.RequestSequence != 1 || queueReq.RequestSequence != 2 {
 		t.Fatalf("unexpected request sequences: %d, %d", nodeReq.RequestSequence, queueReq.RequestSequence)
 	}
-	if nodeReq.RequestCreatedMonotonicRawNS != 0 {
+	nodeBody, err := json.Marshal(nodeReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nodeFields map[string]json.RawMessage
+	if err := json.Unmarshal(nodeBody, &nodeFields); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := nodeFields["request_created_monotonic_raw_ns"]; exists {
 		t.Fatal("Node IPC must not carry Queue monotonic timestamp")
 	}
 	if queueReq.RequestCreatedMonotonicRawNS == 0 {
@@ -129,13 +142,16 @@ func TestNodeConnectionCorrelatesConcurrentResponsesAndEvents(t *testing.T) {
 }
 
 func TestQueueConnectionUsesQueueProtocolAndAllowsSameEnvelopeReplay(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Queue IPC requires Linux CLOCK_MONOTONIC_RAW")
+	}
 	clientSide, serverSide := net.Pipe()
 	serverCtx, cancelServer := context.WithCancel(context.Background())
 	defer cancelServer()
-	var calls int
+	var calls atomic.Int32
 	go func() {
 		_ = ServeConn(serverCtx, serverSide, QueueProtocol, 1<<20, func(_ context.Context, _ *Peer, req IncomingRequest) (any, error) {
-			calls++
+			calls.Add(1)
 			if req.RequestCreatedMonotonicRawNS == 0 || req.Protocol != QueueProtocol {
 				return nil, errors.New("invalid Queue request metadata")
 			}
@@ -166,8 +182,8 @@ func TestQueueConnectionUsesQueueProtocolAndAllowsSameEnvelopeReplay(t *testing.
 			t.Fatal("Queue response was not decoded")
 		}
 	}
-	if calls != 2 {
-		t.Fatalf("same envelope should be replayable by the transport; handler calls=%d", calls)
+	if calls.Load() != 2 {
+		t.Fatalf("same envelope should be replayable by the transport; handler calls=%d", calls.Load())
 	}
 	if err := client.CallNode(context.Background(), NodeRequestEnvelope{}, nil); !errors.Is(err, ErrProtocolMismatch) {
 		t.Fatalf("cross-protocol call error = %v", err)

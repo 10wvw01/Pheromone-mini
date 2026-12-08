@@ -10,7 +10,7 @@ import (
 	"triggerEngine/internal/config"
 )
 
-const nodeSchedulerYAML = \`node_scheduler:
+const nodeSchedulerYAML = `node_scheduler:
   app_config_paths:
     - /etc/pheromone/apps/app-a.json
     - /etc/pheromone/apps/app-b.json
@@ -28,9 +28,9 @@ const nodeSchedulerYAML = \`node_scheduler:
   process_monitor_interval_ms: 100
   cgroup:
     mode: EXTERNAL_MANAGED
-\`
+`
 
-const queueYAML = \`queue:
+const queueYAML = `queue:
   instance:
     lock_path: /run/pheromone/queue.lock
     control_shm_name: /pheromone_q_v1_control
@@ -61,7 +61,7 @@ const queueYAML = \`queue:
     socket_dir_mode: "0770"
     socket_mode: "0660"
     socket_group: pheromone
-\`
+`
 
 func TestParseV07NodeAndQueueConfigs(t *testing.T) {
 	node, err := config.ParseNodeSchedulerConfig([]byte(nodeSchedulerYAML))
@@ -111,26 +111,26 @@ func TestNodeQueueConfigRequiresPendingCapacityForOneMaxPayload(t *testing.T) {
 }
 
 func appJSON(appName, key, retry string, reverse bool) string {
-	functions := \`[
+	functions := `[
     {"so_name":"z.so","func_name":"z","resource":{"cpu_cores":1,"memory_mb":16}},
     {"so_name":"a.so","func_name":"a","resource":{"cpu_cores":1,"memory_mb":16}}
-  ]\`
-	triggers := \`[
+  ]`
+	triggers := `[
     {"bucket":"b2","trigger_name":"trigger-z","primitive_type":"BY_NAME","primitive":{"function":{"so_name":"z.so","func_name":"z"},"key_name":"KEY"}},
     {"bucket":"b1","trigger_name":"trigger-a","primitive_type":"IMMEDIATE","primitive":{"function":{"so_name":"a.so","func_name":"a"}}}
-  ]\`
+  ]`
 	if reverse {
-		functions = \`[
+		functions = `[
       {"resource":{"memory_mb":16,"cpu_cores":1},"func_name":"a","so_name":"a.so"},
       {"resource":{"memory_mb":16,"cpu_cores":1},"func_name":"z","so_name":"z.so"}
-    ]\`
-		triggers = \`[
+    ]`
+		triggers = `[
       {"primitive":{"function":{"func_name":"a","so_name":"a.so"}},"primitive_type":"IMMEDIATE","trigger_name":"trigger-a","bucket":"b1"},
       {"primitive":{"key_name":"KEY","function":{"func_name":"z","so_name":"z.so"}},"primitive_type":"BY_NAME","trigger_name":"trigger-z","bucket":"b2"}
-    ]\`
+    ]`
 	}
-	triggers = strings.ReplaceAll(triggers, \`"KEY"\`, fmt.Sprintf("%q", key))
-	return fmt.Sprintf(\`{
+	triggers = strings.ReplaceAll(triggers, `"KEY"`, fmt.Sprintf("%q", key))
+	return fmt.Sprintf(`{
   "app_name":%q,
   "version":"1",
   "scheduler":{
@@ -140,7 +140,7 @@ func appJSON(appName, key, retry string, reverse bool) string {
   "functions":%s,
   "dependencies":[],
   "triggers":%s
-}\`, appName, retry, functions, triggers)
+}`, appName, retry, functions, triggers)
 }
 
 func TestAppConfigDigestCanonicalizesPathsWhitespaceAndArrayOrder(t *testing.T) {

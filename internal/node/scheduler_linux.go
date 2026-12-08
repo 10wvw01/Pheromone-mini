@@ -216,6 +216,13 @@ func (s *Scheduler) consume(lease shmqueue.MessageLease, token shmqueue.LeaseTok
 	return nil
 }
 
+func maxTime(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 func (s *Scheduler) deadline(r journal.Record) time.Time {
 	start := r.NodeClaimedAt
 	if start.IsZero() {
@@ -414,58 +421,72 @@ func (s *Scheduler) returnPending(rec journal.Record, reason string) {
 // before enqueueing, and must not release its worker execution gate until
 // admission_accept succeeds. Queue ACK is the target Watcher's responsibility.
 func (s *Scheduler) Admission(req Request, now time.Time) Response {
-	fail := func(err error) Response { return Response{Error: err.Error()} }
+	fail := func(code string, err error) Response { return Response{Code: code, Error: err.Error()} }
 	if req.Version != 1 || req.TaskID == "" || req.DeliveryAttempt == 0 {
-		return fail(errors.New("invalid admission request"))
+		return fail("INVALID", errors.New("invalid admission request"))
 	}
 	p, live := s.registry.Live(req.ID, req.Instance, now)
 	if !live {
-		return fail(ErrStaleInstance)
+		return fail("STALE_INSTANCE", ErrStaleInstance)
 	}
-	r, err := s.journal.Get(req.TaskID)
-	if err != nil {
-		return fail(err)
+	if len(req.Reason) > 256 {
+		return fail("INVALID", errors.New("rejection reason too long"))
 	}
-	if r.TargetProcessID != req.ID || r.TargetProcessInstanceID != req.Instance || r.DeliveryAttempt != req.DeliveryAttempt {
-		return fail(errors.New("stale delivery attempt"))
-	}
-	if req.Op == "admission_accept" && (r.State == journal.Accepted || r.State == journal.Running || r.State == journal.Completed) {
-		return Response{Duplicate: true}
-	}
-	if req.Op == "admission_reject" && r.State == journal.NodePending && r.RejectedLoads[req.ID] != 0 {
-		return Response{Duplicate: true}
-	}
-	if r.State != journal.OutputPending && r.State != journal.OutputQueued {
-		return fail(fmt.Errorf("delivery not admissible in state %s", r.State))
-	}
-	if !now.Before(s.deadline(r)) {
-		s.expire(r)
-		return fail(errors.New("delivery deadline exceeded"))
-	}
-	switch req.Op {
-	case "admission_check":
-		return Response{}
-	case "admission_accept":
-		_, err = s.journal.CompareAndSwap(r, journal.Accepted, nil)
-	case "admission_reject":
-		if len(req.Reason) > 256 {
-			return fail(errors.New("rejection reason too long"))
+	// Publication may advance OUTPUT_PENDING -> OUTPUT_QUEUED between
+	// reading and committing an admission result. Re-read on CAS conflict,
+	// but always revalidate the full delivery fence before retrying.
+	for attempt := 0; attempt < 4; attempt++ {
+		r, err := s.journal.Get(req.TaskID)
+		if errors.Is(err, journal.ErrTaskNotFound) {
+			return fail("STALE_DELIVERY", err)
 		}
-		_, err = s.journal.CompareAndSwap(r, journal.NodePending, func(r *journal.Record) {
-			if r.RejectedLoads == nil {
-				r.RejectedLoads = make(map[string]int64)
+		if err != nil {
+			return fail("RETRY", err)
+		}
+		if r.TargetProcessID != req.ID || r.TargetProcessInstanceID != req.Instance || r.DeliveryAttempt != req.DeliveryAttempt {
+			return fail("STALE_DELIVERY", errors.New("stale delivery attempt"))
+		}
+		if (req.Op == "admission_check" || req.Op == "admission_accept") &&
+			(r.State == journal.Accepted || r.State == journal.Running || r.State == journal.Completed) {
+			return Response{Duplicate: true}
+		}
+		if req.Op == "admission_reject" && r.State == journal.NodePending && r.RejectedAttempt == req.DeliveryAttempt {
+			return Response{Duplicate: true}
+		}
+		if r.State != journal.OutputPending && r.State != journal.OutputQueued {
+			return fail("STALE_DELIVERY", fmt.Errorf("delivery not admissible in state %s", r.State))
+		}
+		if !maxTime(now, time.Now()).Before(s.deadline(r)) {
+			s.expire(r)
+			return fail("EXPIRED", errors.New("delivery deadline exceeded"))
+		}
+		switch req.Op {
+		case "admission_check":
+			return Response{}
+		case "admission_accept":
+			_, err = s.journal.CompareAndSwap(r, journal.Accepted, nil)
+		case "admission_reject":
+			_, err = s.journal.CompareAndSwap(r, journal.NodePending, func(r *journal.Record) {
+				if r.RejectedLoads == nil {
+					r.RejectedLoads = make(map[string]int64)
+				}
+				r.RejectedLoads[req.ID] = max(p.LoadAt.UnixNano(), now.UnixNano())
+				r.RejectedAttempt = req.DeliveryAttempt
+				r.LastError = "target rejected: " + req.Reason
+			})
+			if err == nil {
+				s.Wake()
 			}
-			r.RejectedLoads[req.ID] = max(p.LoadAt.UnixNano(), now.UnixNano())
-			r.LastError = "target rejected: " + req.Reason
-		})
-		if err == nil {
-			s.Wake()
+		default:
+			return fail("INVALID", errors.New("unknown admission operation"))
 		}
-	default:
-		return fail(errors.New("unknown admission operation"))
+		if errors.Is(err, journal.ErrStateConflict) {
+			continue
+		}
+		if err != nil {
+			return fail("RETRY", err)
+		}
+		return Response{}
 	}
-	if err != nil {
-		return fail(err)
-	}
-	return Response{}
+	return fail("RETRY", journal.ErrStateConflict)
 }

@@ -33,6 +33,7 @@ type Request struct {
 
 type Response struct {
 	Error      string    `json:"error,omitempty"`
+	Code       string    `json:"code,omitempty"`
 	Candidates []Process `json:"candidates,omitempty"`
 	Duplicate  bool      `json:"duplicate,omitempty"`
 }

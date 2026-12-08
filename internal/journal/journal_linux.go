@@ -70,6 +70,7 @@ type Record struct {
 	ExecutionAttempt        uint32           `json:"execution_attempt"`
 	QueueWriteAttempts      uint32           `json:"queue_write_attempts"`
 	AttemptWrites           uint32           `json:"attempt_writes"`
+	RejectedAttempt         uint32           `json:"rejected_attempt"`
 	RejectedLoads           map[string]int64 `json:"rejected_loads,omitempty"`
 	CreatedAt               time.Time        `json:"created_at"`
 	UpdatedAt               time.Time        `json:"updated_at"`

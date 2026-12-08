@@ -16,9 +16,16 @@ var ErrStaleInstance = errors.New("stale or conflicting process instance")
 var ErrInvalidLoad = errors.New("invalid load snapshot")
 
 type Load struct {
-	CPUAvailable    float64 `json:"cpu_available"`
-	MemoryAvailable uint64  `json:"memory_available_bytes"`
-	PoolIdle        [4]int  `json:"pool_idle"`
+	SampleTime      time.Time `json:"sample_time,omitempty"`
+	Sequence        uint64    `json:"sequence,omitempty"`
+	InvalidReason   string    `json:"invalid_reason,omitempty"`
+	CPULimit        float64   `json:"cpu_limit,omitempty"`
+	CPUUsed         float64   `json:"cpu_used,omitempty"`
+	MemoryLimit     uint64    `json:"memory_limit_bytes,omitempty"`
+	MemoryUsed      uint64    `json:"memory_used_bytes,omitempty"`
+	CPUAvailable    float64   `json:"cpu_available"`
+	MemoryAvailable uint64    `json:"memory_available_bytes"`
+	PoolIdle        [4]int    `json:"pool_idle"`
 }
 
 type Process struct {
@@ -93,6 +100,9 @@ func (r *Registry) Heartbeat(id, instance string, now time.Time) error {
 }
 
 func (r *Registry) Report(id, instance string, load Load, now time.Time) error {
+	if len(load.InvalidReason) > 256 || (!load.SampleTime.IsZero() && (load.SampleTime.After(now) || now.Sub(load.SampleTime) > r.loadTTL)) {
+		return ErrInvalidLoad
+	}
 	if math.IsNaN(load.CPUAvailable) || math.IsInf(load.CPUAvailable, 0) || load.CPUAvailable < 0 {
 		return ErrInvalidLoad
 	}
@@ -106,6 +116,9 @@ func (r *Registry) Report(id, instance string, load Load, now time.Time) error {
 	p, ok := r.processes[id]
 	if !ok || p.Instance != instance || !fresh(now, p.HeartbeatAt, r.heartbeatTTL) {
 		return ErrStaleInstance
+	}
+	if load.Sequence != 0 && load.Sequence <= p.Load.Sequence {
+		return ErrInvalidLoad
 	}
 	p.Load, p.LoadAt = load, now
 	p.LoadSequence++
@@ -131,7 +144,7 @@ func (r *Registry) Candidates(req contract.ResourceSpec, now time.Time) []Proces
 	defer r.mu.RUnlock()
 	var out []Process
 	for _, p := range r.processes {
-		if !fresh(now, p.HeartbeatAt, r.heartbeatTTL) || !fresh(now, p.LoadAt, r.loadTTL) {
+		if !fresh(now, p.HeartbeatAt, r.heartbeatTTL) || !fresh(now, p.LoadAt, r.loadTTL) || p.Load.InvalidReason != "" || (!p.Load.SampleTime.IsZero() && !fresh(now, p.Load.SampleTime, r.loadTTL)) {
 			continue
 		}
 		if idle(p.Load) == 0 || p.Load.CPUAvailable < req.CPUCores || p.Load.MemoryAvailable < req.MemoryMB*(1<<20) {

@@ -16,19 +16,21 @@ import (
 	"time"
 
 	"triggerEngine/internal/contract"
+	"triggerEngine/internal/journal"
 	"triggerEngine/internal/nodeconfig"
 )
 
 type Request struct {
-	Version         uint16                `json:"version"`
-	Op              string                `json:"op"`
-	ID              string                `json:"process_id,omitempty"`
-	Instance        string                `json:"instance_id,omitempty"`
-	TaskID          string                `json:"task_id,omitempty"`
-	DeliveryAttempt uint32                `json:"delivery_attempt,omitempty"`
-	Reason          string                `json:"reason,omitempty"`
-	Load            Load                  `json:"load"`
-	Resource        contract.ResourceSpec `json:"resource"`
+	Version         uint16                 `json:"version"`
+	Op              string                 `json:"op"`
+	ID              string                 `json:"process_id,omitempty"`
+	Instance        string                 `json:"instance_id,omitempty"`
+	TaskID          string                 `json:"task_id,omitempty"`
+	DeliveryAttempt uint32                 `json:"delivery_attempt,omitempty"`
+	Reason          string                 `json:"reason,omitempty"`
+	Check           *journal.ResourceCheck `json:"check,omitempty"`
+	Load            Load                   `json:"load"`
+	Resource        contract.ResourceSpec  `json:"resource"`
 }
 
 type Response struct {
@@ -164,7 +166,9 @@ func run(ctx context.Context, c nodeconfig.Config, dispatch bool) error {
 		err = json.NewDecoder(io.LimitReader(conn, 1<<16)).Decode(&req)
 		if err == nil {
 			var response Response
-			if scheduler != nil && (req.Op == "admission_check" || req.Op == "admission_accept" || req.Op == "admission_reject") {
+			if scheduler != nil && req.Op == "task_resource" {
+				response = scheduler.RecordCheck(req, time.Now())
+			} else if scheduler != nil && (req.Op == "admission_check" || req.Op == "admission_accept" || req.Op == "admission_reject") {
 				response = scheduler.Admission(req, time.Now())
 			} else {
 				response = handle(r, req, time.Now())

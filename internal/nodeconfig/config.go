@@ -29,6 +29,9 @@ type Config struct {
 	OutputWriteTimeoutMS int      `json:"output_write_timeout_ms,omitempty"`
 	OutputWriteRetries   int      `json:"output_write_retries,omitempty"`
 	InputLeaseMS         int      `json:"input_lease_ms,omitempty"`
+	SampleIntervalMS     int      `json:"sample_interval_ms,omitempty"`
+	InputWriteTimeoutMS  int      `json:"input_write_timeout_ms,omitempty"`
+	InputWriteRetries    int      `json:"input_write_retries,omitempty"`
 }
 
 func Load(path string) (Config, error) {
@@ -75,6 +78,10 @@ func (c Config) Validate() error {
 		c.InputLeaseMS < 0 || (c.InputLeaseMS != 0 && c.InputLeaseMS < 3000) || c.InputLeaseMS > 60000 {
 		return errors.New("invalid scheduling timing or retry settings")
 	}
+	if c.SampleIntervalMS < 0 || c.SampleIntervalMS > 60000 || c.InputWriteTimeoutMS < 0 ||
+		c.InputWriteTimeoutMS > 1000 || c.InputWriteRetries < 0 || c.InputWriteRetries > 10 {
+		return errors.New("invalid local sampling or input write settings")
+	}
 	if len(c.QueueSocket()) >= 108 || len(c.NodeSocket()) >= 108 {
 		return errors.New("Unix socket path too long")
 	}
@@ -107,4 +114,15 @@ func (c Config) WriteLimit() uint32 {
 		return 2
 	}
 	return uint32(c.OutputWriteRetries)
+}
+
+func (c Config) SampleInterval() time.Duration { return durationOr(c.SampleIntervalMS, 100) }
+func (c Config) InputWriteTimeout() time.Duration {
+	return durationOr(c.InputWriteTimeoutMS, 50)
+}
+func (c Config) InputWriteLimit() int {
+	if c.InputWriteRetries == 0 {
+		return 2
+	}
+	return c.InputWriteRetries
 }

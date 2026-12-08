@@ -1,0 +1,61 @@
+//go:build linux
+
+package api
+
+import (
+	"triggerEngine/internal/engine"
+	"triggerEngine/internal/local"
+	"triggerEngine/internal/nodeconfig"
+	"triggerEngine/internal/resource"
+	"triggerEngine/internal/timing"
+	"triggerEngine/internal/wiring"
+)
+
+// NodePool is the temporary adapter contract for each independent Pool.
+type NodePool = local.Pool
+type NodeExecute = local.Execute
+
+// NodeLocal is the process-scoped Local Scheduler lifecycle handle.
+type NodeLocal struct {
+	runtime *engine.Runtime
+	service *local.Service
+}
+
+// ConfigureNodeLocal must be called before the first TriggerInit. It attaches
+// to the independently started Queue Process and installs node-mode dispatch.
+// DataRef is supplied by Data SDK; the executor receives it unmodified.
+func ConfigureNodeLocal(configPath, processID string, pools [4]NodePool, execute NodeExecute) (*NodeLocal, error) {
+	cfg, err := nodeconfig.Load(configPath)
+	if err != nil {
+		return nil, err
+	}
+	probe := resource.NewSystem(timing.System{})
+	svc, err := local.New(cfg, processID, pools, probe, execute)
+	if err != nil {
+		return nil, err
+	}
+	r := engine.New(engine.Dependencies{Probe: probe, NodeDispatch: svc.Submit})
+	if err := wiring.Install(r); err != nil {
+		r.Close()
+		svc.Close()
+		return nil, err
+	}
+	return &NodeLocal{runtime: r, service: svc}, nil
+}
+
+// Start seals the registered Apps before announcing process readiness.
+func (l *NodeLocal) Start() error {
+	if err := l.runtime.Seal(); err != nil {
+		return err
+	}
+	return l.service.Start(l.runtime.LookupTask)
+}
+
+func (l *NodeLocal) InstanceID() string { return l.service.InstanceID() }
+
+// Close stops node-mode scheduling. Pool lifetimes belong to the caller;
+// accepted jobs must be drained, and executors must honor cancellation.
+func (l *NodeLocal) Close() {
+	l.service.Close()
+	l.runtime.Close()
+}

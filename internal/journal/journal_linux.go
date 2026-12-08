@@ -60,6 +60,9 @@ const (
 type Task = contract.TaskEnvelope
 
 type Record struct {
+	SourceCheck             *ResourceCheck   `json:"source_check,omitempty"`
+	TargetCheck             *ResourceCheck   `json:"target_check,omitempty"`
+	InputWriteAttempts      uint32           `json:"input_write_attempts,omitempty"`
 	Task                    Task             `json:"task"`
 	State                   State            `json:"state"`
 	Version                 uint64           `json:"version"`
@@ -366,7 +369,7 @@ func (j *Journal) transition(taskID string, expected State, version uint64, next
 			if rec.State != expected || (version != 0 && rec.Version != version) {
 				return fmt.Errorf("%w: task=%s got=%s expected=%s", ErrStateConflict, taskID, rec.State, expected)
 			}
-			if !allowed(expected, next) && !(version != 0 && expected == OutputPending && next == OutputPending) {
+			if !allowed(expected, next) && !(version != 0 && expected == next && (expected == OutputPending || expected == Created || expected == OutputQueued)) {
 				return fmt.Errorf("%w: %s -> %s", ErrIllegalTransition, expected, next)
 			}
 			rec.State = next
@@ -422,4 +425,44 @@ func RecoverProcess(j *Journal, processInstanceID, reason string) ([]Record, err
 		recovered = append(recovered, updated)
 	}
 	return recovered, nil
+}
+
+// ResourceCheck is task-specific telemetry, not a global load snapshot.
+type ResourceCheck struct {
+	At               time.Time `json:"at"`
+	CPUAvailable     float64   `json:"cpu_available"`
+	MemoryAvailable  uint64    `json:"memory_available"`
+	DiskAvailable    uint64    `json:"disk_available"`
+	NetworkAvailable float64   `json:"network_available"`
+	VisibleGPU       int       `json:"visible_gpu"`
+	Dimension        string    `json:"dimension,omitempty"`
+	Error            string    `json:"error,omitempty"`
+}
+
+func (j *Journal) RecordCheck(taskID, id, instance string, delivery uint32, check ResourceCheck) error {
+	for i := 0; i < 4; i++ {
+		r, err := j.Get(taskID)
+		if err != nil {
+			return err
+		}
+		if delivery == 0 {
+			if r.Task.SourceProcessInstanceID != instance || r.State != Created {
+				return ErrStateConflict
+			}
+		} else if r.TargetProcessID != id || r.TargetProcessInstanceID != instance ||
+			r.DeliveryAttempt != delivery || (r.State != OutputPending && r.State != OutputQueued) {
+			return ErrStateConflict
+		}
+		_, err = j.CompareAndSwap(r, r.State, func(r *Record) {
+			if delivery == 0 {
+				r.SourceCheck = &check
+			} else {
+				r.TargetCheck = &check
+			}
+		})
+		if !errors.Is(err, ErrStateConflict) {
+			return err
+		}
+	}
+	return ErrStateConflict
 }

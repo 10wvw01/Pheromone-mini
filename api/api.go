@@ -19,6 +19,8 @@ type (
 	FunctionInfo = contract.FunctionInfo
 	// TaskInvocation 是 V0.6 §10.5.5 定义的任务描述。
 	TaskInvocation = contract.TaskInvocation
+	// TaskEnvelope is the node-mode task metadata, including the opaque SDK reference.
+	TaskEnvelope = contract.TaskEnvelope
 	// StatusCode 是 V0.6 附录 D §D.8 定义的接口状态码。
 	StatusCode = contract.StatusCode
 	// APIError 是 V0.6 §10.5.6 定义的结构化接口错误。

@@ -13,6 +13,8 @@ type DataReadyEvent struct {
 	Key       string
 	SessionID string
 	DataAddr  unsafe.Pointer
+	// DataRef is an opaque SDK-provided cross-process reference (node mode).
+	DataRef string
 }
 
 // FunctionIdentity identifies the producer within its App. The zero value denotes an external Actor.

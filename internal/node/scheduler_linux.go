@@ -330,7 +330,7 @@ func (s *Scheduler) route(ctx context.Context, rec journal.Record) {
 		}
 		// Revalidate freshness just before assigning a target. This remains
 		// advisory; the target performs actual resource admission.
-		if current, live := s.registry.Live(p.ID, p.Instance, time.Now()); !live || !fresh(time.Now(), current.LoadAt, s.registry.loadTTL) || current.LoadSequence != p.LoadSequence {
+		if current, live := s.registry.Live(p.ID, p.Instance, time.Now()); !live || !fresh(time.Now(), current.LoadAt, s.registry.loadTTL) || current.Load.InvalidReason != "" || (!current.Load.SampleTime.IsZero() && !fresh(time.Now(), current.Load.SampleTime, s.registry.loadTTL)) || current.LoadSequence != p.LoadSequence {
 			continue
 		}
 		if rec.DeliveryAttempt == math.MaxUint32 {
@@ -489,4 +489,19 @@ func (s *Scheduler) Admission(req Request, now time.Time) Response {
 		return Response{}
 	}
 	return fail("RETRY", journal.ErrStateConflict)
+}
+
+// RecordCheck stores task-specific diagnostics only. It never modifies global
+// core load and never decides target admission.
+func (s *Scheduler) RecordCheck(req Request, now time.Time) Response {
+	if req.Version != 1 || req.Check == nil {
+		return Response{Error: "missing task resource check", Code: "INVALID"}
+	}
+	if _, live := s.registry.Live(req.ID, req.Instance, now); !live {
+		return Response{Error: ErrStaleInstance.Error(), Code: "STALE_INSTANCE"}
+	}
+	if err := s.journal.RecordCheck(req.TaskID, req.ID, req.Instance, req.DeliveryAttempt, *req.Check); err != nil {
+		return Response{Error: err.Error(), Code: "RETRY"}
+	}
+	return Response{}
 }

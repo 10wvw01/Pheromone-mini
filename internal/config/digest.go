@@ -74,7 +74,7 @@ func AppConfigDigest(paths []string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("read app config %q: %w", path, err)
 		}
-		app, err := Parse(data)
+		app, err := ParseV07(data)
 		if err != nil {
 			return "", fmt.Errorf("parse app config %q: %w", path, err)
 		}

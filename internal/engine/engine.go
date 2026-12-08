@@ -41,14 +41,19 @@ type Runtime struct {
 	readConfig func(string) ([]byte, error)
 	router     *router
 	dispatch   NodeDispatch
+	encodeRef  DataRefEncoder
 }
 
 // Dependencies 支持内部配置与测试替换。Pool 省略时使用进程级下游。
 // NodeDispatch routes a matched Task in node mode; matching stays in Runtime.
 type NodeDispatch func(contract.TaskInvocation, string, contract.FunctionInfo, config.Domain) error
 
+// DataRefEncoder belongs to the Data SDK adapter. Scheduler must not interpret DataAddr.
+type DataRefEncoder func(contract.DataReadyEvent) (string, error)
+
 type Dependencies struct {
 	NodeDispatch NodeDispatch
+	EncodeRef    DataRefEncoder
 	Pool         contract.TaskPool
 	Probe        resource.Probe
 	Clock        timing.Clock
@@ -81,7 +86,7 @@ func New(d Dependencies) *Runtime {
 	}
 	return &Runtime{
 		apps: make(map[string]*config.App), readConfig: d.ReadConfig,
-		router: newRouter(d), dispatch: d.NodeDispatch,
+		router: newRouter(d), dispatch: d.NodeDispatch, encodeRef: d.EncodeRef,
 	}
 }
 
@@ -192,8 +197,8 @@ func (r *Runtime) beginNotify(event contract.DataReadyEvent, source contract.Fun
 	if r.stage != ready && r.stage != running {
 		return nil, nil, apiError(contract.ErrNotInitialized, "runtime is not ready to receive events")
 	}
-	if event.AppName == "" || strings.TrimSpace(event.Bucket) == "" || event.Key == "" || event.SessionID == "" || (r.dispatch == nil && event.DataAddr == nil) || (r.dispatch != nil && event.DataRef == "") {
-		return nil, nil, apiError(contract.ErrInvalidArgument, "event requires app_name, bucket, key, session_id and the configured mode's data address")
+	if event.AppName == "" || strings.TrimSpace(event.Bucket) == "" || event.Key == "" || event.SessionID == "" || event.DataAddr == nil {
+		return nil, nil, apiError(contract.ErrInvalidArgument, "event requires app_name, bucket, key, session_id and a non-nil data address")
 	}
 	app := r.apps[event.AppName]
 	if app == nil {
@@ -219,6 +224,9 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 
 	var sessionID string
 	var dispatchErrors []error
+	var dataRef string
+	var encodeErr error
+	var encoded bool
 	dispatch := func(action config.Action, path, rule string) {
 		if sessionID == "" {
 			sessionID = strings.Clone(event.SessionID)
@@ -229,7 +237,22 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 			DataAddr: event.DataAddr, SessionID: sessionID,
 		}
 		if r.dispatch != nil {
-			if err := r.dispatch(task, event.DataRef, fn, app.Domain); err != nil {
+			if !encoded {
+				encoded = true
+				if r.encodeRef == nil {
+					encodeErr = errors.New("Data SDK reference adapter required")
+				} else {
+					dataRef, encodeErr = r.encodeRef(event)
+					if encodeErr == nil && dataRef == "" {
+						encodeErr = errors.New("empty Data SDK reference")
+					}
+				}
+			}
+			if encodeErr != nil {
+				dispatchErrors = append(dispatchErrors, apiError(contract.ErrInvalidArgument, "Data SDK reference: %v", encodeErr))
+				return
+			}
+			if err := r.dispatch(task, dataRef, fn, app.Domain); err != nil {
 				detail := &contract.APIError{StatusCode: contract.ErrInternal, Msg: fmt.Sprintf("%s/%s: %v", fn.SOName, fn.FuncName, err)}
 				var failure *contract.DispatchError
 				if errors.As(err, &failure) {

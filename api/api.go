@@ -53,7 +53,7 @@ func TriggerInit(appJSONPath string) error {
 
 // EventTriggerNotify 处理 SDK 成功提交后的数据就绪通知。
 // 函数产出时，SDK 从协程池提供的本次调用上下文透传 sourceFunction。外部 Actor 产出时传 FunctionIdentity{}。
-// 单进程模式使用 event.DataAddr；Linux node 模式使用 SDK 提供的 event.DataRef。SDK 必须保证引用在排队和执行期间有效。
+// event.DataAddr 由 SDK 管理；Linux node 模式由 SDK 的 DataRefEncoder 产生可跨进程传递的引用。SDK 必须保证数据在排队和执行期间有效。
 func EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) error {
 	return wiring.Instance().Notify(event, sourceFunction)
 }

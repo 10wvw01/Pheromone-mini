@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"triggerEngine/api"
 	"triggerEngine/internal/config"
@@ -134,7 +135,7 @@ func startLocal(t *testing.T, c nodeconfig.Config, id, app string, probe *localP
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := engine.New(engine.Dependencies{Probe: probe, NodeDispatch: s.Submit})
+	r := engine.New(engine.Dependencies{Probe: probe, NodeDispatch: s.Submit, EncodeRef: encodeMockRef})
 	t.Cleanup(func() { s.Close(); r.Close() })
 	if err := r.Init(app); err != nil {
 		t.Fatal(err)
@@ -146,8 +147,18 @@ func startLocal(t *testing.T, c nodeconfig.Config, id, app string, probe *localP
 	return s, r, pools
 }
 
+// Only the mock SDK knows the representation of its local handle.
+func encodeMockRef(event contract.DataReadyEvent) (string, error) {
+	if event.DataAddr == nil {
+		return "", errors.New("missing mock SDK handle")
+	}
+	return *(*string)(event.DataAddr), nil
+}
+
 func event(ref string) contract.DataReadyEvent {
-	return contract.DataReadyEvent{AppName: "f3", Bucket: "normalized", Key: "ready", SessionID: "session", DataRef: ref}
+	handle := new(string)
+	*handle = ref
+	return contract.DataReadyEvent{AppName: "f3", Bucket: "normalized", Key: "ready", SessionID: "session", DataAddr: unsafe.Pointer(handle)}
 }
 
 func findRecord(t *testing.T, j *journal.Journal, ref string, state journal.State) journal.Record {
@@ -287,7 +298,7 @@ func TestF3PublicAPIInputFull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := engine.New(engine.Dependencies{Probe: p, NodeDispatch: s.Submit})
+	rt := engine.New(engine.Dependencies{Probe: p, NodeDispatch: s.Submit, EncodeRef: encodeMockRef})
 	t.Cleanup(func() { s.Close(); rt.Close() })
 	if err := wiring.Install(rt); err != nil {
 		t.Fatal(err)

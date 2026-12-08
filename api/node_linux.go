@@ -3,6 +3,8 @@
 package api
 
 import (
+	"errors"
+
 	"triggerEngine/internal/engine"
 	"triggerEngine/internal/local"
 	"triggerEngine/internal/nodeconfig"
@@ -14,6 +16,8 @@ import (
 // NodePool is the temporary adapter contract for each independent Pool.
 type NodePool = local.Pool
 type NodeExecute = local.Execute
+// DataRefEncoder is implemented by Data SDK, not the scheduler.
+type DataRefEncoder = engine.DataRefEncoder
 
 // NodeLocal is the process-scoped Local Scheduler lifecycle handle.
 type NodeLocal struct {
@@ -24,7 +28,10 @@ type NodeLocal struct {
 // ConfigureNodeLocal must be called before the first TriggerInit. It attaches
 // to the independently started Queue Process and installs node-mode dispatch.
 // DataRef is supplied by Data SDK; the executor receives it unmodified.
-func ConfigureNodeLocal(configPath, processID string, pools [4]NodePool, execute NodeExecute) (*NodeLocal, error) {
+func ConfigureNodeLocal(configPath, processID string, pools [4]NodePool, encodeRef DataRefEncoder, execute NodeExecute) (*NodeLocal, error) {
+	if encodeRef == nil {
+		return nil, errors.New("Data SDK reference adapter required")
+	}
 	cfg, err := nodeconfig.Load(configPath)
 	if err != nil {
 		return nil, err
@@ -34,7 +41,7 @@ func ConfigureNodeLocal(configPath, processID string, pools [4]NodePool, execute
 	if err != nil {
 		return nil, err
 	}
-	r := engine.New(engine.Dependencies{Probe: probe, NodeDispatch: svc.Submit})
+	r := engine.New(engine.Dependencies{Probe: probe, NodeDispatch: svc.Submit, EncodeRef: encodeRef})
 	if err := wiring.Install(r); err != nil {
 		r.Close()
 		svc.Close()

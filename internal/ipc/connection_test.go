@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,9 +12,6 @@ import (
 )
 
 func TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Queue IPC requires Linux CLOCK_MONOTONIC_RAW")
-	}
 	identity, err := NewRequestIdentity(NodeProtocol)
 	if err != nil {
 		t.Fatal(err)
@@ -149,9 +145,6 @@ func TestNodeConnectionCorrelatesConcurrentResponsesAndEvents(t *testing.T) {
 }
 
 func TestQueueConnectionUsesQueueProtocolAndAllowsSameEnvelopeReplay(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Queue IPC requires Linux CLOCK_MONOTONIC_RAW")
-	}
 	clientSide, serverSide := net.Pipe()
 	serverCtx, cancelServer := context.WithCancel(context.Background())
 	defer cancelServer()

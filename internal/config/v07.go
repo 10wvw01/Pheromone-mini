@@ -17,10 +17,10 @@ import (
 const maxIPCEnvelopeOverheadBytes uint64 = 512
 
 type NodeSchedulerConfig struct {
-	AppConfigPaths           []string            `yaml:"app_config_paths"`
-	NodeLockPath               string              `yaml:"node_lock_path"`
-	NodeSocketPath             string              `yaml:"node_socket_path"`
-	NodeSocketDirMode          string              `yaml:"node_socket_dir_mode"`
+	AppConfigPaths            []string            `yaml:"app_config_paths"`
+	NodeLockPath                string              `yaml:"node_lock_path"`
+	NodeSocketPath               string              `yaml:"node_socket_path"`
+	NodeSocketDirMode            string              `yaml:"node_socket_dir_mode"`
 	NodeSocketMode              string              `yaml:"node_socket_mode"`
 	SocketGroup                 string              `yaml:"socket_group"`
 	QueueSocketPath             string              `yaml:"queue_socket_path"`

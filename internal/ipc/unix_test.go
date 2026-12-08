@@ -3,6 +3,7 @@ package ipc
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -67,4 +68,46 @@ func TestUnixNodeIPCUsesRealSocket(t *testing.T) {
 	if _, err := os.Lstat(socketPath); !os.IsNotExist(err) {
 		t.Fatalf("socket path should be unlinked on close, stat error=%v", err)
 	}
+}
+
+func TestUnixListenerProtectsActiveSocketAndExistingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "queue.sock")
+	listener, err := ListenUnix(path, 0700, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if second, err := ListenUnix(path, 0700, 0600); err == nil {
+		second.Close()
+		t.Fatal("replaced active socket")
+	}
+	if _, err := ListenUnix(filepath.Join(dir, "other.sock"), 0755, 0600); err == nil {
+		t.Fatal("modified existing directory mode")
+	}
+	info, err := os.Stat(dir)
+	if err != nil || info.Mode().Perm() != 0700 {
+		t.Fatalf("existing directory changed: %v", err)
+	}
+}
+
+func TestUnixListenerRecoversStaleSocket(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stale.sock")
+	addr := &net.UnixAddr{Name: path, Net: "unix"}
+	old, err := net.ListenUnix("unix", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.SetUnlinkOnClose(false)
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := ListenUnix(path, 0700, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
 }

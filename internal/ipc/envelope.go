@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"sync/atomic"
 )
 
@@ -104,8 +103,8 @@ func (i *RequestIdentity) NewNodeRequest(messageType string, payload any) (NodeR
 	if err != nil {
 		return NodeRequestEnvelope{}, err
 	}
-	if strings.TrimSpace(messageType) == "" {
-		return NodeRequestEnvelope{}, fmt.Errorf("%w: empty message_type", ErrInvalidEnvelope)
+	if !validRequestType(NodeProtocol, messageType) || !objectPayload(body) {
+		return NodeRequestEnvelope{}, ErrInvalidEnvelope
 	}
 	sequence := i.sequence.Add(1)
 	return NodeRequestEnvelope{
@@ -126,8 +125,8 @@ func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (Queu
 	if err != nil {
 		return QueueRequestEnvelope{}, err
 	}
-	if strings.TrimSpace(messageType) == "" {
-		return QueueRequestEnvelope{}, fmt.Errorf("%w: empty message_type", ErrInvalidEnvelope)
+	if !validRequestType(QueueProtocol, messageType) || !objectPayload(body) {
+		return QueueRequestEnvelope{}, ErrInvalidEnvelope
 	}
 	createdAt, err := monotonicRawNowNS()
 	if err != nil {
@@ -145,7 +144,7 @@ func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (Queu
 func ValidateNodeRequest(req NodeRequestEnvelope) error {
 	if req.ProtocolVersion != ProtocolVersion || req.ClientInstanceID == "" ||
 		req.RequestSequence == 0 || req.RequestID != fmt.Sprintf("%s:%d", req.ClientInstanceID, req.RequestSequence) ||
-		strings.TrimSpace(req.MessageType) == "" || !json.Valid(req.Payload) {
+		!validRequestType(NodeProtocol, req.MessageType) || !objectPayload(req.Payload) {
 		return ErrInvalidEnvelope
 	}
 	return nil
@@ -155,7 +154,7 @@ func ValidateQueueRequest(req QueueRequestEnvelope) error {
 	if req.ProtocolVersion != ProtocolVersion || req.ClientInstanceID == "" ||
 		req.RequestSequence == 0 || req.RequestCreatedMonotonicRawNS == 0 ||
 		req.RequestID != fmt.Sprintf("%s:%d", req.ClientInstanceID, req.RequestSequence) ||
-		strings.TrimSpace(req.MessageType) == "" || !json.Valid(req.Payload) {
+		!validRequestType(QueueProtocol, req.MessageType) || !objectPayload(req.Payload) {
 		return ErrInvalidEnvelope
 	}
 	return nil

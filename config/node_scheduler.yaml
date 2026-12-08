@@ -1,0 +1,19 @@
+# Development/E2E fixture only. Run from repository root.
+# Capacities, timeouts and permissions are test parameters, not production defaults.
+node_scheduler:
+  app_config_paths:
+    - examples/app.json
+  node_lock_path: /tmp/pheromone-v07-e2e/node.lock
+  node_socket_path: /tmp/pheromone-v07-e2e/node.sock
+  node_socket_dir_mode: "0700"
+  node_socket_mode: "0600"
+  socket_group: pheromone
+  queue_socket_path: /tmp/pheromone-v07-e2e/queue.sock
+  source_pending:
+    max_tasks: 128
+    max_bytes: 524288
+  shutdown_timeout_ms: 5000
+  source_settle_timeout_ms: 1000
+  process_monitor_interval_ms: 100
+  cgroup:
+    mode: EXTERNAL_MANAGED

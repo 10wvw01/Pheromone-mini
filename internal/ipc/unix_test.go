@@ -11,7 +11,7 @@ import (
 )
 
 func TestUnixNodeIPCUsesRealSocket(t *testing.T) {
-	socketPath := filepath.Join(t.TempDir(), "node.sock")
+	socketPath := filepath.Join(t.TempDir(), "ipc", "node.sock")
 	listener, err := ListenUnix(socketPath, 0700, 0600)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,11 @@ func TestUnixListenerProtectsActiveSocketAndExistingDirectory(t *testing.T) {
 }
 
 func TestUnixListenerRecoversStaleSocket(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "stale.sock")
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "stale.sock")
 	addr := &net.UnixAddr{Name: path, Net: "unix"}
 	old, err := net.ListenUnix("unix", addr)
 	if err != nil {

@@ -13,15 +13,15 @@ import (
 const ConfigCanonicalizerVersion = 1
 
 type canonicalAppSet struct {
-	CanonicalizerVersion int            `json:"canonicalizer_version"`
+	CanonicalizerVersion int              `json:"canonicalizer_version"`
 	Apps                 []canonicalApp `json:"apps"`
 }
 
 type canonicalApp struct {
-	AppName      string                `json:"app_name"`
-	Description  string                `json:"description"`
-	Version      string                `json:"version"`
-	ResourceProbe Domain               `json:"resource_probe"`
+	AppName      string                  `json:"app_name"`
+	Description  string                  `json:"description"`
+	Version      string                  `json:"version"`
+	ResourceProbe Domain                 `json:"resource_probe"`
 	Functions    []canonicalFunction   `json:"functions"`
 	Dependencies []canonicalDependency `json:"dependencies"`
 }

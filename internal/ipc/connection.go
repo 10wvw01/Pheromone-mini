@@ -25,10 +25,10 @@ type Conn struct {
 	protocol ProtocolKind
 	maxFrame uint32
 
-	writeMu sync.Mutex
-	mu      sync.Mutex
-	pending map[string]chan callResult
-	err     error
+	writeGate chan struct{}
+	mu        sync.Mutex
+	pending   map[string]chan callResult
+	err       error
 
 	events chan EventEnvelope
 	done   chan struct{}
@@ -42,7 +42,7 @@ func NewConn(conn net.Conn, protocol ProtocolKind, maxFrameBytes uint32) (*Conn,
 	c := &Conn{
 		conn: conn, protocol: protocol, maxFrame: normalizeMaxFrameBytes(maxFrameBytes),
 		pending: make(map[string]chan callResult), events: make(chan EventEnvelope, 128),
-		done: make(chan struct{}),
+		done: make(chan struct{}), writeGate: make(chan struct{}, 1),
 	}
 	go c.readLoop()
 	return c, nil
@@ -95,15 +95,10 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	}
 	ch := make(chan callResult, 1)
 	c.mu.Lock()
-	select {
-	case <-c.done:
+	if c.err != nil {
 		err := c.err
 		c.mu.Unlock()
-		if err == nil {
-			return ErrConnectionClosed
-		}
 		return err
-	default:
 	}
 	if _, exists := c.pending[requestID]; exists {
 		c.mu.Unlock()
@@ -112,9 +107,17 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	c.pending[requestID] = ch
 	c.mu.Unlock()
 
-	c.writeMu.Lock()
+	select {
+	case c.writeGate <- struct{}{}:
+	case <-ctx.Done():
+		c.removePending(requestID)
+		return ctx.Err()
+	case <-c.done:
+		c.removePending(requestID)
+		return c.Err()
+	}
 	if err := ctx.Err(); err != nil {
-		c.writeMu.Unlock()
+		<-c.writeGate
 		c.removePending(requestID)
 		return err
 	}
@@ -122,7 +125,7 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	stopWrite := context.AfterFunc(ctx, func() { _ = c.conn.Close() })
 	err := WriteFrame(c.conn, body, c.maxFrame)
 	stopWrite()
-	c.writeMu.Unlock()
+	<-c.writeGate
 	if err != nil {
 		c.removePending(requestID)
 		c.fail(err)
@@ -183,7 +186,7 @@ func (c *Conn) readLoop() {
 		}
 		if header.MessageType == "RESPONSE" {
 			var response ResponseEnvelope
-			if err := json.Unmarshal(body, &response); err != nil || response.RequestID == "" {
+			if err := decodeEnvelope(body, &response, "protocol_version", "request_id", "message_type", "success", "error_code", "error_message", "payload"); err != nil || response.RequestID == "" || (response.Success && response.ErrorCode != "") || (!response.Success && response.ErrorCode == "") {
 				c.fail(fmt.Errorf("ipc: malformed response envelope"))
 				return
 			}
@@ -199,7 +202,11 @@ func (c *Conn) readLoop() {
 			continue
 		}
 		var event EventEnvelope
-		if err := json.Unmarshal(body, &event); err != nil || event.MessageType == "" {
+		fields := []string{"protocol_version", "event_id", "event_sequence", "message_type", "payload"}
+		if c.protocol == QueueProtocol {
+			fields = append(fields, "queue_id", "queue_generation")
+		}
+		if err := decodeEnvelope(body, &event, fields...); err != nil || !validEventType(c.protocol, event.MessageType) || event.EventID == "" || event.EventSequence == 0 || !objectPayload(event.Payload) {
 			c.fail(fmt.Errorf("ipc: malformed event envelope"))
 			return
 		}

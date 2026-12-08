@@ -37,6 +37,7 @@ type Response struct {
 	Error      string    `json:"error,omitempty"`
 	Code       string    `json:"code,omitempty"`
 	Candidates []Process `json:"candidates,omitempty"`
+	Process    *Process  `json:"process,omitempty"`
 	Duplicate  bool      `json:"duplicate,omitempty"`
 }
 
@@ -79,6 +80,13 @@ func handle(r *Registry, req Request, now time.Time) Response {
 		err = r.Report(req.ID, req.Instance, req.Load, now)
 	case "candidates":
 		out.Candidates = r.Candidates(req.Resource, now)
+	case "status":
+		p, ok := r.Snapshot(req.ID)
+		if ok {
+			out.Process = &p
+		} else {
+			err = ErrUnknownProcess
+		}
 	default:
 		err = fmt.Errorf("unknown operation %q", req.Op)
 	}

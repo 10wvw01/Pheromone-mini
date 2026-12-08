@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -27,7 +28,6 @@ import (
 	"triggerEngine/internal/queue"
 	"triggerEngine/internal/resource"
 	"triggerEngine/internal/shmqueue"
-	"triggerEngine/internal/wiring"
 	"triggerEngine/mockpool"
 )
 
@@ -285,31 +285,58 @@ func TestF3ExistingTriggerLocalAndRemote(t *testing.T) {
 // Public EventTriggerNotify must return a bounded synchronous failure after
 // Input retries. Only the Node control plane is started to hold Input full.
 func TestF3PublicAPIInputFull(t *testing.T) {
+	// A fresh process owns the public singleton; repeated -count tests do not
+	// reuse an already closed runtime.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestF3PublicAPIInputFullHelper$", "-test.v")
+	cmd.Env = append(os.Environ(), "PH_F3_API_HELPER=1")
+	out, err := cmd.CombinedOutput()
+	t.Logf("%s", out)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestF3PublicAPIInputFullHelper(t *testing.T) {
+	if os.Getenv("PH_F3_API_HELPER") != "1" {
+		return
+	}
 	c, path, app := f3Config(t, 1)
 	startF3Queue(t, c, path)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- node.RunControl(ctx, c) }()
 	t.Cleanup(func() { cancel(); <-done })
-	p := &localProbe{}
-	p.disk.Store(32 << 20)
 	adapters, pools := poolSet(t)
-	s, err := local.New(c, "p1", adapters, p, func(context.Context, contract.TaskEnvelope) error { return nil })
+	l, err := api.ConfigureNodeLocal(path, "p1", adapters, encodeMockRef, func(context.Context, contract.TaskEnvelope) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	rt := engine.New(engine.Dependencies{Probe: p, NodeDispatch: s.Submit, EncodeRef: encodeMockRef})
-	t.Cleanup(func() { s.Close(); rt.Close() })
-	if err := wiring.Install(rt); err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(l.Close)
 	if err := api.TriggerInit(app); err != nil {
 		t.Fatal(err)
 	}
-	if err := rt.Seal(); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, func() error { return s.Start(rt.LookupTask) })
+	eventually(t, func() error { return l.Start() })
+	// Real Linux probe: observe a background report before any task arrives.
+	var load node.Load
+	eventually(t, func() error {
+		res, err := node.Call(ctx, c.NodeSocket(), node.Request{Op: "status", ID: "p1"})
+		if err != nil {
+			return err
+		}
+		if res.Process == nil {
+			return errors.New("missing process status")
+		}
+		load = res.Process.Load
+		if load.Sequence < 2 || load.SampleTime.IsZero() || load.InvalidReason != "" ||
+			load.CPULimit <= 0 || load.MemoryLimit == 0 || load.PoolIdle != [4]int{1, 1, 1, 1} {
+			return fmt.Errorf("waiting for real CPU/memory and idle samples: %+v", load)
+		}
+		return nil
+	})
+	t.Logf("real core report seq=%d cpu_limit=%.3f cpu_used=%.3f cpu_available=%.3f memory_limit=%d memory_available=%d pool_idle=%v",
+		load.Sequence, load.CPULimit, load.CPUUsed, load.CPUAvailable, load.MemoryLimit, load.MemoryAvailable, load.PoolIdle)
 	release := make(chan struct{})
 	defer close(release)
 	for _, pool := range pools {

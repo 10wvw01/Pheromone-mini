@@ -174,3 +174,11 @@ func (r *Registry) Live(id, instance string, now time.Time) (Process, bool) {
 	p, ok := r.processes[id]
 	return p, ok && p.Instance == instance && fresh(now, p.HeartbeatAt, r.heartbeatTTL)
 }
+
+// Snapshot returns diagnostic state even for a process with invalid load.
+func (r *Registry) Snapshot(id string) (Process, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.processes[id]
+	return p, ok
+}

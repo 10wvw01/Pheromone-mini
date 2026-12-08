@@ -110,7 +110,7 @@ func TestNodeQueueConfigRequiresPendingCapacityForOneMaxPayload(t *testing.T) {
 	}
 }
 
-func appJSON(appName, key, retry string, reverse bool) string {
+func appJSON(appName, key string, reverse bool) string {
 	functions := `[
     {"so_name":"z.so","func_name":"z","resource":{"cpu_cores":1,"memory_mb":16}},
     {"so_name":"a.so","func_name":"a","resource":{"cpu_cores":1,"memory_mb":16}}
@@ -134,23 +134,22 @@ func appJSON(appName, key, retry string, reverse bool) string {
   "app_name":%q,
   "version":"1",
   "scheduler":{
-    "delay_queue":{"enabled":false,"retry_interval_ms":%s,"max_wait_ms":100},
     "resource_probe":{}
   },
   "functions":%s,
   "dependencies":[],
   "triggers":%s
-}`, appName, retry, functions, triggers)
+}`, appName, functions, triggers)
 }
 
 func TestAppConfigDigestCanonicalizesPathsWhitespaceAndArrayOrder(t *testing.T) {
 	dir := t.TempDir()
 	first := filepath.Join(dir, "first.json")
 	second := filepath.Join(dir, "second.json")
-	if err := os.WriteFile(first, []byte(appJSON("app-a", "ready", "10", false)), 0600); err != nil {
+	if err := os.WriteFile(first, []byte(appJSON("app-a", "ready", false)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(second, []byte("  \n"+appJSON("app-a", "ready", "20", true)+"\n"), 0600); err != nil {
+	if err := os.WriteFile(second, []byte("  \n"+appJSON("app-a", "ready", true)+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	a, err := config.AppConfigDigest([]string{first})
@@ -173,10 +172,10 @@ func TestAppConfigDigestChangesWhenTriggerSemanticsChange(t *testing.T) {
 	dir := t.TempDir()
 	first := filepath.Join(dir, "first.json")
 	second := filepath.Join(dir, "second.json")
-	if err := os.WriteFile(first, []byte(appJSON("app-a", "ready", "10", false)), 0600); err != nil {
+	if err := os.WriteFile(first, []byte(appJSON("app-a", "ready", false)), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(second, []byte(appJSON("app-a", "completed", "10", false)), 0600); err != nil {
+	if err := os.WriteFile(second, []byte(appJSON("app-a", "completed", false)), 0600); err != nil {
 		t.Fatal(err)
 	}
 	a, err := config.AppConfigDigest([]string{first})

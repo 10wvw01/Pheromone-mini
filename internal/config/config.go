@@ -148,10 +148,19 @@ func Parse(data []byte) (*App, error) {
 		return nil, fmt.Errorf("scheduler.delay_queue: require 1 <= retry_interval_ms <= max_wait_ms <= 9223372036854")
 	}
 
+	return buildApp(raw, Delay{*delay.Enabled, time.Duration(delay.RetryIntervalMS) * time.Millisecond, time.Duration(delay.MaxWaitMS) * time.Millisecond})
+}
+
+// buildApp constructs the shared function and trigger indexes. During the
+// DEV-02/09 migration, only standalone legacy tests use a nonzero Delay.
+func buildApp(raw fileConfig, delay Delay) (*App, error) {
+	if blank(raw.Name) || blank(raw.Version) || len(raw.Functions) == 0 {
+		return nil, fmt.Errorf("app_name, version, and a nonempty functions array are required")
+	}
 	app := &App{
 		Name: raw.Name, Description: raw.Description, Version: raw.Version,
 		Domain:    raw.Scheduler.Domain,
-		Delay:     Delay{*delay.Enabled, time.Duration(delay.RetryIntervalMS) * time.Millisecond, time.Duration(delay.MaxWaitMS) * time.Millisecond},
+		Delay:     delay,
 		Functions: make(map[contract.FunctionIdentity]Function, len(raw.Functions)),
 		Buckets:   make(map[string][]Rule, len(raw.Triggers)),
 		Direct:    make(map[contract.FunctionIdentity][]Action),

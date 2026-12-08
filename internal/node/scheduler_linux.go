@@ -170,7 +170,7 @@ func validTask(t contract.TaskEnvelope) bool {
 
 func (s *Scheduler) consume(lease shmqueue.MessageLease, token shmqueue.LeaseToken) error {
 	var task contract.TaskEnvelope
-	if err := json.Unmarshal(lease.Payload, &task); err != nil || len(lease.Payload) > 3500 || !validTask(task) {
+	if err := json.Unmarshal(lease.Payload, &task); err != nil || len(lease.Payload) > 2048 || !validTask(task) {
 		// A malformed message cannot be routed. Emit an explicit diagnostic
 		// instead of blocking all following tasks behind a poison record.
 		slog.Error("INVALID_INPUT", "task_id", task.TaskID, "sequence", lease.Sequence, "error", err)
@@ -360,7 +360,9 @@ func (s *Scheduler) publish(ctx context.Context, rec journal.Record) {
 	payload, err := json.Marshal(delivery)
 	_, maxBytes := q.Layout()
 	if err != nil || len(payload) > int(maxBytes) {
-		_, e := s.journal.CompareAndSwap(rec, journal.Failed, func(r *journal.Record) { r.LastError = "output envelope exceeds configured capacity or encoding failed" })
+		_, e := s.journal.CompareAndSwap(rec, journal.Failed, func(r *journal.Record) {
+			r.LastError = "output envelope exceeds configured capacity or encoding failed"
+		})
 		if e != nil {
 			slog.Error("OUTPUT_FAILURE_RECORD_FAILED", "task_id", rec.Task.TaskID, "error", e)
 		}

@@ -1,6 +1,6 @@
 GO ?= go
 BIN ?= bin
-.PHONY: build-node test-node demo-local demo-remote demo-recover
+.PHONY: build-node test-node demo-local demo-remote demo-recover demo-pending demo-mpsc demo-recover-commit
 build-node:
 	mkdir -p $(BIN)
 	CGO_ENABLED=1 $(GO) build -o $(BIN)/queue-process ./cmd/queue-process
@@ -16,3 +16,10 @@ demo-remote: build-node
 	bash scripts/demo.sh remote
 demo-recover: build-node
 	bash scripts/demo.sh recover
+
+demo-pending: build-node
+	bash scripts/demo.sh pending
+demo-mpsc: build-node
+	bash scripts/demo.sh mpsc
+demo-recover-commit: build-node
+	bash scripts/demo.sh recover-commit

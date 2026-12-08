@@ -29,8 +29,9 @@ import (
 
 type options struct {
 	mode, config, app, id, session, state, target string
+	gate                                         string
 	submit, busy, discard                         bool
-	hold, timeout                                 time.Duration
+	hold, holdAfter, timeout                      time.Duration
 	execution, delivery                           uint
 }
 
@@ -47,6 +48,8 @@ func main() {
 	flag.BoolVar(&o.busy, "busy", false, "occupy all four mock pools")
 	flag.BoolVar(&o.discard, "discard", false, "explicitly authorize offline data deletion")
 	flag.DurationVar(&o.hold, "hold", 0, "delay business execution for fault injection")
+	flag.DurationVar(&o.holdAfter, "hold-after", 0, "delay completion after output commit for fault injection")
+	flag.StringVar(&o.gate, "submit-gate", "", "wait for this file before mock Actor submits")
 	flag.DurationVar(&o.timeout, "timeout", 15*time.Second, "readiness/wait timeout")
 	flag.UintVar(&o.execution, "execution", 0, "expected execution attempt, 0 ignores")
 	flag.UintVar(&o.delivery, "delivery", 0, "expected delivery attempt (when target set)")
@@ -218,7 +221,19 @@ func serve(ctx context.Context, c nodeconfig.Config, o options, sdk *mockdatasdk
 			case <-timer.C:
 			}
 		}
-		return sdk.Consume(task)
+		if err := sdk.Consume(task); err != nil {
+			return err
+		}
+		if o.holdAfter > 0 {
+			timer := time.NewTimer(o.holdAfter)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+		return nil
 	}
 	local, err := api.ConfigureNodeLocal(o.config, o.id, adapters, sdk.Encode, execute)
 	if err != nil {
@@ -246,6 +261,14 @@ func serve(ctx context.Context, c nodeconfig.Config, o options, sdk *mockdatasdk
 			return nil
 		}); err != nil {
 			return err
+		}
+		if o.gate != "" {
+			if err := wait(ctx, o.timeout, func() error {
+				_, err := os.Stat(o.gate)
+				return err
+			}); err != nil {
+				return err
+			}
 		}
 		input := bytes.Repeat([]byte("0123456789abcdef"), mockdatasdk.InputSize/16)
 		handle, err := sdk.Write(o.session, input)

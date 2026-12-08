@@ -1,0 +1,469 @@
+//go:build linux
+
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"triggerEngine/internal/contract"
+	"triggerEngine/internal/journal"
+	"triggerEngine/internal/nodeconfig"
+	"triggerEngine/internal/queue"
+	"triggerEngine/internal/shmqueue"
+)
+
+// Scheduler owns the sole Input consumer and the sole publisher to each
+// Output. The Journal is the durable pending index for process-crash recovery.
+type Scheduler struct {
+	cfg        nodeconfig.Config
+	registry   *Registry
+	journal    *journal.Journal
+	input      *shmqueue.Queue
+	outputs    map[string]*shmqueue.Queue
+	wake       chan struct{}
+	lastTarget string
+}
+
+func OpenScheduler(c nodeconfig.Config, r *Registry) (*Scheduler, error) {
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	if r == nil {
+		return nil, errors.New("registry required")
+	}
+	s := &Scheduler{cfg: c, registry: r, outputs: make(map[string]*shmqueue.Queue), wake: make(chan struct{}, 1)}
+	var err error
+	s.journal, err = journal.Open(c.JournalName())
+	if err != nil {
+		return nil, err
+	}
+	s.input, err = shmqueue.OpenQueue(c.InputName())
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	for _, id := range c.Processes {
+		q, err := shmqueue.OpenQueue(c.OutputName(id))
+		if err != nil {
+			s.Close()
+			return nil, err
+		}
+		s.outputs[id] = q
+	}
+	return s, nil
+}
+
+// Close must be called after Run returns.
+func (s *Scheduler) Close() {
+	for _, q := range s.outputs {
+		_ = q.Close()
+	}
+	if s.input != nil {
+		_ = s.input.Close()
+	}
+	if s.journal != nil {
+		_ = s.journal.Close()
+	}
+}
+
+func (s *Scheduler) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+func pause(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// Run separates Input consumption from output routing. Pending tasks are
+// revisited on load events, admission rejection and a bounded timer, not a
+// spin loop; the timer also covers missed wakeups and expiration.
+func (s *Scheduler) Run(ctx context.Context) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.watchInput(ctx)
+	}()
+	defer func() { <-done }()
+	ticker := time.NewTicker(s.cfg.PendingRetry())
+	defer ticker.Stop()
+	s.Wake()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.wake:
+		case <-ticker.C:
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		s.schedule(ctx)
+	}
+}
+
+func (s *Scheduler) watchInput(ctx context.Context) {
+	for ctx.Err() == nil {
+		sub, err := queue.Subscribe(s.cfg.QueueSocket(), "input")
+		if err != nil {
+			if !pause(ctx, s.cfg.PendingRetry()) {
+				return
+			}
+			continue
+		}
+		// Subscribe first, then scan; reconnect always scans existing SHM.
+		for ctx.Err() == nil {
+			token, err := shmqueue.NewLeaseToken()
+			if err != nil {
+				slog.Error("INPUT_TOKEN_FAILED", "error", err)
+				break
+			}
+			lease, err := s.input.Lease(token, s.cfg.InputLease())
+			if errors.Is(err, shmqueue.ErrEmpty) || errors.Is(err, shmqueue.ErrLeased) {
+				err = sub.Wait(ctx)
+				if err != nil {
+					break
+				}
+				continue
+			}
+			if err == nil {
+				err = s.consume(lease, token)
+			}
+			if err != nil {
+				slog.Warn("INPUT_RETRY", "error", err)
+				if !pause(ctx, s.cfg.PendingRetry()) {
+					break
+				}
+			}
+		}
+		_ = sub.Close()
+		if !pause(ctx, s.cfg.PendingRetry()) {
+			return
+		}
+	}
+}
+
+func validTask(t contract.TaskEnvelope) bool {
+	return t.Version == contract.TaskEnvelopeVersion && strings.TrimSpace(t.TaskID) != "" &&
+		len(t.TaskID) <= 128 && t.SourceProcessInstanceID != "" && len(t.SourceProcessInstanceID) <= 128 &&
+		t.AppName != "" && t.FuncName != "" && t.SOName != "" && t.SessionID != "" && t.DataRef != "" &&
+		!math.IsNaN(t.Resource.CPUCores) && !math.IsInf(t.Resource.CPUCores, 0) &&
+		t.Resource.CPUCores > 0 && t.Resource.MemoryMB > 0 && t.Resource.MemoryMB <= math.MaxUint64/(1<<20)
+}
+
+func (s *Scheduler) consume(lease shmqueue.MessageLease, token shmqueue.LeaseToken) error {
+	var task contract.TaskEnvelope
+	if err := json.Unmarshal(lease.Payload, &task); err != nil || len(lease.Payload) > 3500 || !validTask(task) {
+		// A malformed message cannot be routed. Emit an explicit diagnostic
+		// instead of blocking all following tasks behind a poison record.
+		slog.Error("INVALID_INPUT", "task_id", task.TaskID, "sequence", lease.Sequence, "error", err)
+		// If a matching registered task exists, record its failure first.
+		if task.TaskID != "" {
+			r, getErr := s.journal.Get(task.TaskID)
+			if getErr == nil && journal.EqualTask(r.Task, task) && (r.State == journal.Created || r.State == journal.InputQueued) {
+				if _, err := s.journal.CompareAndSwap(r, journal.Failed, func(r *journal.Record) { r.LastError = "invalid input envelope" }); err != nil {
+					return err
+				}
+			} else if getErr != nil && !errors.Is(getErr, journal.ErrTaskNotFound) {
+				return getErr
+			}
+		}
+		return s.input.Ack(token, lease.Sequence)
+	}
+	rec, created, err := s.journal.Create(task)
+	if errors.Is(err, journal.ErrTaskIDConflict) {
+		slog.Error("INPUT_TASK_ID_CONFLICT", "task_id", task.TaskID, "sequence", lease.Sequence)
+		return s.input.Ack(token, lease.Sequence)
+	}
+	if err != nil {
+		_ = s.input.Nack(token, lease.Sequence)
+		return err
+	}
+	if created {
+		slog.Warn("INPUT_JOURNAL_RECONSTRUCTED", "task_id", task.TaskID)
+	}
+	if rec.State == journal.Created || rec.State == journal.InputQueued {
+		_, err = s.journal.CompareAndSwap(rec, journal.NodePending, func(r *journal.Record) {
+			r.NodeClaimedAt = time.Now()
+		})
+		if err != nil {
+			_ = s.input.Nack(token, lease.Sequence)
+			return err
+		}
+	}
+	// Duplicate Input cannot reset an already advanced Journal record.
+	if err := s.input.Ack(token, lease.Sequence); err != nil {
+		return err
+	}
+	s.Wake()
+	return nil
+}
+
+func (s *Scheduler) deadline(r journal.Record) time.Time {
+	start := r.NodeClaimedAt
+	if start.IsZero() {
+		start = r.CreatedAt
+	}
+	d := start.Add(s.cfg.MaxWait())
+	if !r.Task.Deadline.IsZero() && r.Task.Deadline.Before(d) {
+		d = r.Task.Deadline
+	}
+	return d
+}
+
+func (s *Scheduler) expire(r journal.Record) {
+	_, err := s.journal.CompareAndSwap(r, journal.Expired, func(r *journal.Record) {
+		if r.LastError == "" {
+			r.LastError = "node scheduling deadline exceeded"
+		} else {
+			r.LastError = "node scheduling deadline exceeded: " + r.LastError
+		}
+	})
+	if err == nil {
+		slog.Warn("TASK_EXPIRED", "task_id", r.Task.TaskID, "attempt", r.DeliveryAttempt)
+	} else if !errors.Is(err, journal.ErrStateConflict) {
+		slog.Error("TASK_EXPIRE_FAILED", "task_id", r.Task.TaskID, "error", err)
+	}
+}
+
+func (s *Scheduler) schedule(ctx context.Context) {
+	records, err := s.journal.List()
+	if err != nil {
+		slog.Error("PENDING_SCAN_FAILED", "error", err)
+		return
+	}
+	for _, r := range records {
+		if ctx.Err() != nil {
+			return
+		}
+		switch r.State {
+		case journal.NodePending, journal.OutputPending, journal.OutputQueued, journal.RetryPending:
+		default:
+			continue
+		}
+		if !time.Now().Before(s.deadline(r)) {
+			s.expire(r)
+			continue
+		}
+		switch r.State {
+		case journal.NodePending, journal.RetryPending:
+			s.route(ctx, r)
+		case journal.OutputPending:
+			// Restart after the publication intent: resume the same attempt,
+			// never select a new target without changing the delivery fence.
+			if _, live := s.registry.Live(r.TargetProcessID, r.TargetProcessInstanceID, time.Now()); live {
+				s.publish(ctx, r)
+			}
+		case journal.OutputQueued:
+			// An explicit admission result or F4 process recovery owns this
+			// state. Do not redispatch simply because the load changed.
+		}
+	}
+}
+
+func score(p Process, req contract.ResourceSpec) float64 {
+	return p.Load.CPUAvailable/req.CPUCores + float64(p.Load.MemoryAvailable)/float64(req.MemoryMB*(1<<20))
+}
+
+func (s *Scheduler) candidates(r journal.Record, now time.Time) []Process {
+	all := s.registry.Candidates(r.Task.Resource, now)
+	out := all[:0]
+	for _, p := range all {
+		if p.Instance == r.Task.SourceProcessInstanceID && !p.LoadAt.After(r.NodeClaimedAt) {
+			continue
+		}
+		if p.LoadAt.UnixNano() <= r.RejectedLoads[p.ID] {
+			continue
+		}
+		out = append(out, p)
+	}
+	sort.SliceStable(out, func(i, k int) bool {
+		a, b := out[i], out[k]
+		if idle(a.Load) != idle(b.Load) {
+			return idle(a.Load) > idle(b.Load)
+		}
+		if x, y := score(a, r.Task.Resource), score(b, r.Task.Resource); x != y {
+			return x > y
+		}
+		// Stable ID order, rotating past the most recent target on ties.
+		aa, bb := a.ID > s.lastTarget, b.ID > s.lastTarget
+		if aa != bb {
+			return aa
+		}
+		return a.ID < b.ID
+	})
+	return out
+}
+
+func (s *Scheduler) route(ctx context.Context, rec journal.Record) {
+	for _, p := range s.candidates(rec, time.Now()) {
+		if ctx.Err() != nil {
+			return
+		}
+		if !time.Now().Before(s.deadline(rec)) {
+			s.expire(rec)
+			return
+		}
+		// Revalidate freshness just before assigning a target. This remains
+		// advisory; the target performs actual resource admission.
+		if current, live := s.registry.Live(p.ID, p.Instance, time.Now()); !live || !fresh(time.Now(), current.LoadAt, s.registry.loadTTL) || current.LoadSequence != p.LoadSequence {
+			continue
+		}
+		if rec.DeliveryAttempt == math.MaxUint32 {
+			_, _ = s.journal.CompareAndSwap(rec, journal.Failed, func(r *journal.Record) { r.LastError = "delivery attempt counter exhausted" })
+			return
+		}
+		next, err := s.journal.CompareAndSwap(rec, journal.OutputPending, func(r *journal.Record) {
+			r.TargetProcessID = p.ID
+			r.TargetProcessInstanceID = p.Instance
+			r.DeliveryAttempt++
+			r.AttemptWrites = 0
+		})
+		if err != nil {
+			return
+		}
+		s.lastTarget = p.ID
+		s.publish(ctx, next)
+		rec, err = s.journal.Get(rec.Task.TaskID)
+		if err != nil || rec.State != journal.NodePending {
+			return
+		}
+		// A failed output write can immediately try the next candidate.
+	}
+}
+
+func (s *Scheduler) publish(ctx context.Context, rec journal.Record) {
+	q := s.outputs[rec.TargetProcessID]
+	if q == nil {
+		s.returnPending(rec, "unknown target output")
+		return
+	}
+	delivery := contract.TaskDelivery{Task: rec.Task, TargetProcessID: rec.TargetProcessID,
+		TargetProcessInstanceID: rec.TargetProcessInstanceID, DeliveryAttempt: rec.DeliveryAttempt}
+	payload, err := json.Marshal(delivery)
+	_, maxBytes := q.Layout()
+	if err != nil || len(payload) > int(maxBytes) {
+		_, e := s.journal.CompareAndSwap(rec, journal.Failed, func(r *journal.Record) { r.LastError = "output envelope exceeds configured capacity or encoding failed" })
+		if e != nil {
+			slog.Error("OUTPUT_FAILURE_RECORD_FAILED", "task_id", rec.Task.TaskID, "error", e)
+		}
+		return
+	}
+	for rec.AttemptWrites < s.cfg.WriteLimit() {
+		if ctx.Err() != nil {
+			return
+		}
+		remaining := time.Until(s.deadline(rec))
+		if remaining <= 0 {
+			s.expire(rec)
+			return
+		}
+		// Count before writing, including uncertain writes across restart.
+		next, err := s.journal.CompareAndSwap(rec, journal.OutputPending, func(r *journal.Record) {
+			r.AttemptWrites++
+			r.QueueWriteAttempts++
+		})
+		if err != nil {
+			return
+		}
+		rec = next
+		err = q.Write(payload, min(remaining, s.cfg.OutputWriteTimeout()))
+		if err == nil {
+			_, updateErr := s.journal.CompareAndSwap(rec, journal.OutputQueued, nil)
+			// Target may already have admitted or rejected the same attempt.
+			if updateErr != nil && !errors.Is(updateErr, journal.ErrStateConflict) {
+				slog.Error("OUTPUT_COMMIT_RECORD_FAILED", "task_id", rec.Task.TaskID, "error", updateErr)
+			}
+			if _, notifyErr := queue.Notify(s.cfg.QueueSocket(), "out:"+rec.TargetProcessID); notifyErr != nil {
+				// Committed SHM remains authoritative. Queue Process rescans.
+				slog.Warn("OUTPUT_NOTIFY_FAILED", "task_id", rec.Task.TaskID, "error", notifyErr)
+			}
+			return
+		}
+		slog.Warn("OUTPUT_WRITE_FAILED", "task_id", rec.Task.TaskID, "attempt", rec.DeliveryAttempt, "write", rec.AttemptWrites, "error", err)
+	}
+	s.returnPending(rec, "output write retry limit reached")
+}
+
+func (s *Scheduler) returnPending(rec journal.Record, reason string) {
+	if _, err := s.journal.CompareAndSwap(rec, journal.NodePending, func(r *journal.Record) { r.LastError = reason }); err != nil && !errors.Is(err, journal.ErrStateConflict) {
+		slog.Error("OUTPUT_REQUEUE_FAILED", "task_id", rec.Task.TaskID, "error", err)
+	}
+}
+
+// Admission is the fenced target-side control protocol. A target must check
+// before enqueueing, and must not release its worker execution gate until
+// admission_accept succeeds. Queue ACK is the target Watcher's responsibility.
+func (s *Scheduler) Admission(req Request, now time.Time) Response {
+	fail := func(err error) Response { return Response{Error: err.Error()} }
+	if req.Version != 1 || req.TaskID == "" || req.DeliveryAttempt == 0 {
+		return fail(errors.New("invalid admission request"))
+	}
+	p, live := s.registry.Live(req.ID, req.Instance, now)
+	if !live {
+		return fail(ErrStaleInstance)
+	}
+	r, err := s.journal.Get(req.TaskID)
+	if err != nil {
+		return fail(err)
+	}
+	if r.TargetProcessID != req.ID || r.TargetProcessInstanceID != req.Instance || r.DeliveryAttempt != req.DeliveryAttempt {
+		return fail(errors.New("stale delivery attempt"))
+	}
+	if req.Op == "admission_accept" && (r.State == journal.Accepted || r.State == journal.Running || r.State == journal.Completed) {
+		return Response{Duplicate: true}
+	}
+	if req.Op == "admission_reject" && r.State == journal.NodePending && r.RejectedLoads[req.ID] != 0 {
+		return Response{Duplicate: true}
+	}
+	if r.State != journal.OutputPending && r.State != journal.OutputQueued {
+		return fail(fmt.Errorf("delivery not admissible in state %s", r.State))
+	}
+	if !now.Before(s.deadline(r)) {
+		s.expire(r)
+		return fail(errors.New("delivery deadline exceeded"))
+	}
+	switch req.Op {
+	case "admission_check":
+		return Response{}
+	case "admission_accept":
+		_, err = s.journal.CompareAndSwap(r, journal.Accepted, nil)
+	case "admission_reject":
+		if len(req.Reason) > 256 {
+			return fail(errors.New("rejection reason too long"))
+		}
+		_, err = s.journal.CompareAndSwap(r, journal.NodePending, func(r *journal.Record) {
+			if r.RejectedLoads == nil {
+				r.RejectedLoads = make(map[string]int64)
+			}
+			r.RejectedLoads[req.ID] = max(p.LoadAt.UnixNano(), now.UnixNano())
+			r.LastError = "target rejected: " + req.Reason
+		})
+		if err == nil {
+			s.Wake()
+		}
+	default:
+		return fail(errors.New("unknown admission operation"))
+	}
+	if err != nil {
+		return fail(err)
+	}
+	return Response{}
+}

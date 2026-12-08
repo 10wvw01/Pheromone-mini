@@ -20,17 +20,21 @@ import (
 )
 
 type Request struct {
-	Version  uint16                `json:"version"`
-	Op       string                `json:"op"`
-	ID       string                `json:"process_id,omitempty"`
-	Instance string                `json:"instance_id,omitempty"`
-	Load     Load                  `json:"load"`
-	Resource contract.ResourceSpec `json:"resource"`
+	Version         uint16                `json:"version"`
+	Op              string                `json:"op"`
+	ID              string                `json:"process_id,omitempty"`
+	Instance        string                `json:"instance_id,omitempty"`
+	TaskID          string                `json:"task_id,omitempty"`
+	DeliveryAttempt uint32                `json:"delivery_attempt,omitempty"`
+	Reason          string                `json:"reason,omitempty"`
+	Load            Load                  `json:"load"`
+	Resource        contract.ResourceSpec `json:"resource"`
 }
 
 type Response struct {
 	Error      string    `json:"error,omitempty"`
 	Candidates []Process `json:"candidates,omitempty"`
+	Duplicate  bool      `json:"duplicate,omitempty"`
 }
 
 // Call sends one bounded control-plane message. Task payloads use SHM.
@@ -81,9 +85,17 @@ func handle(r *Registry, req Request, now time.Time) Response {
 	return out
 }
 
-// RunControl is the first Node Scheduler milestone: registry and control IPC.
-// Task dispatch and recovery are deliberately not started by this entry point yet.
+// RunControl serves only the control plane, for focused tests.
 func RunControl(ctx context.Context, c nodeconfig.Config) error {
+	return run(ctx, c, false)
+}
+
+// Run starts the formal Node Scheduler control and data planes.
+func Run(ctx context.Context, c nodeconfig.Config) error {
+	return run(ctx, c, true)
+}
+
+func run(ctx context.Context, c nodeconfig.Config, dispatch bool) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -120,7 +132,22 @@ func RunControl(ctx context.Context, c nodeconfig.Config) error {
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer stop()
 	r := NewRegistry(c.Processes, time.Duration(c.HeartbeatTTLMS)*time.Millisecond, time.Duration(c.LoadTTLMS)*time.Millisecond)
-	slog.Info("NODE_CONTROL_READY", "socket", socket)
+	var scheduler *Scheduler
+	if dispatch {
+		scheduler, err = OpenScheduler(c, r)
+		if err != nil {
+			return err
+		}
+		defer scheduler.Close()
+		workCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			scheduler.Run(workCtx)
+		}()
+		defer func() { cancel(); <-done }()
+	}
+	slog.Info("NODE_CONTROL_READY", "socket", socket, "dispatch", dispatch)
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -135,7 +162,16 @@ func RunControl(ctx context.Context, c nodeconfig.Config) error {
 		var req Request
 		err = json.NewDecoder(io.LimitReader(conn, 1<<16)).Decode(&req)
 		if err == nil {
-			_ = json.NewEncoder(conn).Encode(handle(r, req, time.Now()))
+			var response Response
+			if scheduler != nil && (req.Op == "admission_check" || req.Op == "admission_accept" || req.Op == "admission_reject") {
+				response = scheduler.Admission(req, time.Now())
+			} else {
+				response = handle(r, req, time.Now())
+				if scheduler != nil && response.Error == "" && (req.Op == "register" || req.Op == "load") {
+					scheduler.Wake()
+				}
+			}
+			_ = json.NewEncoder(conn).Encode(response)
 		} else {
 			_ = json.NewEncoder(conn).Encode(Response{Error: "invalid request"})
 		}

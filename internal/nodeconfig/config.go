@@ -9,20 +9,26 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 )
 
 var namePattern = regexp.MustCompile("^[a-zA-Z0-9_-]{1,48}$")
 
 type Config struct {
-	Namespace       string   `json:"namespace"`
-	RunDir          string   `json:"run_dir"`
-	Processes       []string `json:"processes"`
-	QueueCapacity   uint32   `json:"queue_capacity"`
-	QueueMaxBytes   uint32   `json:"queue_max_bytes"`
-	JournalCapacity uint32   `json:"journal_capacity"`
-	HeartbeatMS     int      `json:"heartbeat_ms"`
-	HeartbeatTTLMS  int      `json:"heartbeat_ttl_ms"`
-	LoadTTLMS       int      `json:"load_ttl_ms"`
+	Namespace            string   `json:"namespace"`
+	RunDir               string   `json:"run_dir"`
+	Processes            []string `json:"processes"`
+	QueueCapacity        uint32   `json:"queue_capacity"`
+	QueueMaxBytes        uint32   `json:"queue_max_bytes"`
+	JournalCapacity      uint32   `json:"journal_capacity"`
+	HeartbeatMS          int      `json:"heartbeat_ms"`
+	HeartbeatTTLMS       int      `json:"heartbeat_ttl_ms"`
+	LoadTTLMS            int      `json:"load_ttl_ms"`
+	PendingRetryMS       int      `json:"pending_retry_ms,omitempty"`
+	MaxWaitMS            int      `json:"max_wait_ms,omitempty"`
+	OutputWriteTimeoutMS int      `json:"output_write_timeout_ms,omitempty"`
+	OutputWriteRetries   int      `json:"output_write_retries,omitempty"`
+	InputLeaseMS         int      `json:"input_lease_ms,omitempty"`
 }
 
 func Load(path string) (Config, error) {
@@ -64,6 +70,11 @@ func (c Config) Validate() error {
 	if c.HeartbeatMS <= 0 || c.HeartbeatTTLMS <= c.HeartbeatMS || c.LoadTTLMS <= 0 {
 		return errors.New("invalid heartbeat or load timing")
 	}
+	if c.PendingRetryMS < 0 || c.PendingRetryMS > 60000 || c.MaxWaitMS < 0 || c.MaxWaitMS > 3600000 ||
+		c.OutputWriteTimeoutMS < 0 || c.OutputWriteTimeoutMS > 1000 || c.OutputWriteRetries < 0 || c.OutputWriteRetries > 10 ||
+		c.InputLeaseMS < 0 || (c.InputLeaseMS != 0 && c.InputLeaseMS < 3000) || c.InputLeaseMS > 60000 {
+		return errors.New("invalid scheduling timing or retry settings")
+	}
 	if len(c.QueueSocket()) >= 108 || len(c.NodeSocket()) >= 108 {
 		return errors.New("Unix socket path too long")
 	}
@@ -78,4 +89,22 @@ func (c Config) JournalName() string {
 }
 func (c Config) OutputName(process string) string {
 	return "/" + c.Namespace + "_out_" + process
+}
+
+func durationOr(ms, fallback int) time.Duration {
+	if ms == 0 {
+		ms = fallback
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
+func (c Config) PendingRetry() time.Duration       { return durationOr(c.PendingRetryMS, 100) }
+func (c Config) MaxWait() time.Duration            { return durationOr(c.MaxWaitMS, 30000) }
+func (c Config) OutputWriteTimeout() time.Duration { return durationOr(c.OutputWriteTimeoutMS, 50) }
+func (c Config) InputLease() time.Duration         { return durationOr(c.InputLeaseMS, 5000) }
+func (c Config) WriteLimit() uint32 {
+	if c.OutputWriteRetries == 0 {
+		return 2
+	}
+	return uint32(c.OutputWriteRetries)
 }

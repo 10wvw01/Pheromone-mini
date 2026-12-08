@@ -20,10 +20,10 @@ import (
 
 const (
 	journalMagic      uint64 = 0x504f43334a4e4c31 // POC3JNL1
-	journalVersion    uint32 = 1
+	journalVersion    uint32 = 2
 	journalHeaderSize        = 64
 	recordSlotHeader         = 16
-	recordPayloadMax         = 2048
+	recordPayloadMax         = 8192
 	recordSlotSize           = recordSlotHeader + recordPayloadMax
 	slotEmpty         uint32 = 0
 	slotWriting       uint32 = 1
@@ -60,15 +60,20 @@ const (
 type Task = contract.TaskEnvelope
 
 type Record struct {
-	Task                    Task      `json:"task"`
-	State                   State     `json:"state"`
-	Version                 uint64    `json:"version"`
-	TargetProcessInstanceID string    `json:"target_process_instance_id,omitempty"`
-	DeliveryAttempt         uint32    `json:"delivery_attempt"`
-	ExecutionAttempt        uint32    `json:"execution_attempt"`
-	CreatedAt               time.Time `json:"created_at"`
-	UpdatedAt               time.Time `json:"updated_at"`
-	LastError               string    `json:"last_error,omitempty"`
+	Task                    Task             `json:"task"`
+	State                   State            `json:"state"`
+	Version                 uint64           `json:"version"`
+	NodeClaimedAt           time.Time        `json:"node_claimed_at,omitempty"`
+	TargetProcessID         string           `json:"target_process_id,omitempty"`
+	TargetProcessInstanceID string           `json:"target_process_instance_id,omitempty"`
+	DeliveryAttempt         uint32           `json:"delivery_attempt"`
+	ExecutionAttempt        uint32           `json:"execution_attempt"`
+	QueueWriteAttempts      uint32           `json:"queue_write_attempts"`
+	AttemptWrites           uint32           `json:"attempt_writes"`
+	RejectedLoads           map[string]int64 `json:"rejected_loads,omitempty"`
+	CreatedAt               time.Time        `json:"created_at"`
+	UpdatedAt               time.Time        `json:"updated_at"`
+	LastError               string           `json:"last_error,omitempty"`
 }
 
 type Journal struct {
@@ -226,7 +231,14 @@ func writeSlot(mem []byte, off int, rec Record) error {
 	return nil
 }
 
-func sameTask(a, b Task) bool { return a == b }
+// EqualTask ignores time representation details (location and monotonic clock).
+func EqualTask(a, b Task) bool {
+	if !a.Deadline.Equal(b.Deadline) {
+		return false
+	}
+	a.Deadline, b.Deadline = time.Time{}, time.Time{}
+	return a == b
+}
 
 func (j *Journal) Create(task Task) (Record, bool, error) {
 	if strings.TrimSpace(task.TaskID) == "" {
@@ -248,7 +260,7 @@ func (j *Journal) Create(task Task) (Record, bool, error) {
 				continue
 			}
 			if rec.Task.TaskID == task.TaskID {
-				if !sameTask(rec.Task, task) {
+				if !EqualTask(rec.Task, task) {
 					return ErrTaskIDConflict
 				}
 				result = rec
@@ -331,6 +343,15 @@ func allowed(from, to State) bool {
 }
 
 func (j *Journal) Transition(taskID string, expected, next State, patch func(*Record)) (Record, error) {
+	return j.transition(taskID, expected, 0, next, patch)
+}
+
+// CompareAndSwap guards both state and version to prevent ABA across deliveries.
+func (j *Journal) CompareAndSwap(old Record, next State, patch func(*Record)) (Record, error) {
+	return j.transition(old.Task.TaskID, old.State, old.Version, next, patch)
+}
+
+func (j *Journal) transition(taskID string, expected State, version uint64, next State, patch func(*Record)) (Record, error) {
 	var result Record
 	err := j.region.WithLock(func(mem []byte) error {
 		for i := uint32(0); i < j.capacity; i++ {
@@ -341,10 +362,10 @@ func (j *Journal) Transition(taskID string, expected, next State, patch func(*Re
 			if !ok || rec.Task.TaskID != taskID {
 				continue
 			}
-			if rec.State != expected {
+			if rec.State != expected || (version != 0 && rec.Version != version) {
 				return fmt.Errorf("%w: task=%s got=%s expected=%s", ErrStateConflict, taskID, rec.State, expected)
 			}
-			if !allowed(expected, next) {
+			if !allowed(expected, next) && !(version != 0 && expected == OutputPending && next == OutputPending) {
 				return fmt.Errorf("%w: %s -> %s", ErrIllegalTransition, expected, next)
 			}
 			rec.State = next

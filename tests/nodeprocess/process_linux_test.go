@@ -139,7 +139,7 @@ func TestIndependentProcessEntrypoints(t *testing.T) {
 	if err != nil || len(res.Candidates) != 1 || res.Candidates[0].ID != "p2" {
 		t.Fatalf("candidates=%+v err=%v", res, err)
 	}
-	q, err := shmqueue.OpenQueue(c.InputName())
+	q, err := shmqueue.OpenQueue(c.OutputName("p1"))
 	if err != nil {
 		t.Fatal(err)
 	}

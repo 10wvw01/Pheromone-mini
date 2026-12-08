@@ -18,3 +18,12 @@ type TaskEnvelope struct {
 }
 
 const TaskEnvelopeVersion uint16 = 1
+
+// TaskDelivery identifies one cross-process dispatch. Old queued copies must
+// never be admitted merely because their TaskID matches a newer attempt.
+type TaskDelivery struct {
+	Task                    TaskEnvelope `json:"task"`
+	TargetProcessID         string       `json:"target_process_id"`
+	TargetProcessInstanceID string       `json:"target_process_instance_id"`
+	DeliveryAttempt         uint32       `json:"delivery_attempt"`
+}

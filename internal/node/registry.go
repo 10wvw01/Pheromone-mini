@@ -22,11 +22,12 @@ type Load struct {
 }
 
 type Process struct {
-	ID          string
-	Instance    string
-	HeartbeatAt time.Time
-	LoadAt      time.Time
-	Load        Load
+	ID           string
+	Instance     string
+	HeartbeatAt  time.Time
+	LoadAt       time.Time
+	LoadSequence uint64
+	Load         Load
 }
 
 type Registry struct {
@@ -53,8 +54,13 @@ func (r *Registry) Register(id, instance string, now time.Time) error {
 	if !r.allowed[id] {
 		return ErrUnknownProcess
 	}
-	if instance == "" {
+	if instance == "" || len(instance) > 128 {
 		return ErrStaleInstance
+	}
+	for otherID, p := range r.processes {
+		if otherID != id && p.Instance == instance {
+			return ErrStaleInstance
+		}
 	}
 	old, ok := r.processes[id]
 	if ok && old.Instance == instance {
@@ -102,6 +108,7 @@ func (r *Registry) Report(id, instance string, load Load, now time.Time) error {
 		return ErrStaleInstance
 	}
 	p.Load, p.LoadAt = load, now
+	p.LoadSequence++
 	r.processes[id] = p
 	return nil
 }
@@ -146,4 +153,11 @@ func (r *Registry) Candidates(req contract.ResourceSpec, now time.Time) []Proces
 		return a.ID < b.ID
 	})
 	return out
+}
+
+func (r *Registry) Live(id, instance string, now time.Time) (Process, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.processes[id]
+	return p, ok && p.Instance == instance && fresh(now, p.HeartbeatAt, r.heartbeatTTL)
 }

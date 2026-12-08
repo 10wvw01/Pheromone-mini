@@ -496,7 +496,7 @@ func (h *harness) collectFlowResults(wants []flowResult) {
 					batch.SessionID != want.session || batch.Key != want.key || got.bytes != want.output {
 					continue
 				}
-				if batch.DataAddr != nil && batch.AppName == got.task.AppName {
+				if batch.DataAddr != "" && batch.AppName == got.task.AppName {
 					match = i
 					break
 				}

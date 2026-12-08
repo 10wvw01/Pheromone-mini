@@ -3,6 +3,8 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
@@ -10,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
@@ -36,6 +39,10 @@ type Runtime struct {
 	samplers sync.WaitGroup
 	apps     map[string]*config.App
 	delay    config.Delay
+
+	localEpochID string
+	taskSequence atomic.Uint64
+	taskIDErr error
 
 	readConfig func(string) ([]byte, error)
 	router     *router
@@ -73,9 +80,18 @@ func New(d Dependencies) *Runtime {
 	if d.ReadConfig == nil {
 		d.ReadConfig = readConfig
 	}
+	var epoch [16]byte
+	_, epochErr := rand.Read(epoch[:])
+	epochID := ""
+	if epochErr == nil {
+		epoch[6] = (epoch[6] & 0x0f) | 0x40
+		epoch[8] = (epoch[8] & 0x3f) | 0x80
+		encoded := hex.EncodeToString(epoch[:])
+		epochID = encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:]
+	}
 	return &Runtime{
 		apps: make(map[string]*config.App), readConfig: d.ReadConfig,
-		router: newRouter(d),
+		router: newRouter(d), localEpochID: epochID, taskIDErr: epochErr,
 	}
 }
 
@@ -186,7 +202,7 @@ func (r *Runtime) beginNotify(event contract.DataReadyEvent, source contract.Fun
 	if r.stage != ready && r.stage != running {
 		return nil, nil, apiError(contract.ErrNotInitialized, "runtime is not ready to receive events")
 	}
-	if event.AppName == "" || strings.TrimSpace(event.Bucket) == "" || event.Key == "" || event.SessionID == "" || event.DataAddr == nil {
+	if event.AppName == "" || strings.TrimSpace(event.Bucket) == "" || event.Key == "" || event.SessionID == "" || event.DataAddr == "" {
 		return nil, nil, apiError(contract.ErrInvalidArgument, "event requires app_name, bucket, key, session_id and a non-nil data address")
 	}
 	app := r.apps[event.AppName]
@@ -212,30 +228,39 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 	defer r.active.Done()
 
 	var sessionID string
-	dispatch := func(action config.Action, path, rule string) {
+	dispatch := func(action config.Action, path, rule string) error {
 		if sessionID == "" {
 			sessionID = strings.Clone(event.SessionID)
 		}
+		taskID, err := r.nextTaskID()
+		if err != nil {
+			return apiError(contract.ErrInternal, "generate TaskID: %v", err)
+		}
 		fn := action.Function
 		task := contract.TaskInvocation{
-			AppName: app.Name, FuncName: fn.FuncName, SOName: fn.SOName,
+			TaskID: taskID, AppName: app.Name, FuncName: fn.FuncName, SOName: fn.SOName,
 			DataAddr: event.DataAddr, SessionID: sessionID,
 		}
 		r.router.submit(task, fn, app.Domain, app.Delay, taskLogFields{
 			bucket: event.Bucket, key: event.Key, sourceSO: source.SOName,
 			sourceFunc: source.FuncName, route: path, trigger: rule,
 		})
+		return nil
 	}
 	if actions := app.Direct[source]; len(actions) != 0 {
 		for _, action := range actions {
-			dispatch(action, "DIRECT", "")
+			if err := dispatch(action, "DIRECT", ""); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
 	matchedByName := false
 	for _, rule := range rules {
 		if rule.Key == event.Key {
-			dispatch(rule.Action, "TRIGGER", rule.Name)
+			if err := dispatch(rule.Action, "TRIGGER", rule.Name); err != nil {
+				return err
+			}
 			matchedByName = true
 		}
 	}
@@ -244,7 +269,9 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 	}
 	for _, rule := range rules {
 		if rule.Key == "" {
-			dispatch(rule.Action, "TRIGGER", rule.Name)
+			if err := dispatch(rule.Action, "TRIGGER", rule.Name); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

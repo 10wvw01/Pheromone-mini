@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"unsafe"
 
 	"triggerEngine/api"
 )
@@ -269,7 +268,7 @@ func runRoutingPlan(t *testing.T, id string, plan routingPlan) {
 		}
 	}
 	// The source function exists in App 1, but must be rejected by App 0.
-	crossApp := api.DataReadyEvent{AppName: "app-0", Bucket: "input", Key: "foreign", SessionID: "rejected", DataAddr: unsafe.Pointer(new(byte))}
+	crossApp := api.DataReadyEvent{AppName: "app-0", Bucket: "input", Key: "foreign", SessionID: "rejected", DataAddr: "mock://data/routing"}
 	checkCode(t, api.EventTriggerNotify(crossApp, api.FunctionIdentity{AppName: "app-1", SOName: "app-1.so", FuncName: "OnlyIn1"}), api.ErrInvalidArgument)
 
 	h.p.start()

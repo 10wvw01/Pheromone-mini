@@ -13,7 +13,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unsafe"
 
 	"triggerEngine/api"
 	"triggerEngine/internal/config"
@@ -221,7 +220,7 @@ func fanOut(t *testing.T, direct bool) {
 	h.p.start()
 	if direct {
 		event := api.DataReadyEvent{AppName: "e2e", Bucket: "fan", Key: "k", SessionID: "s1"}
-		event.DataAddr = unsafe.Pointer(new(byte))
+		event.DataAddr = "mock://data/scenario"
 		for _, source := range []api.FunctionIdentity{
 			{SOName: "second.so", FuncName: "A"},
 			{FuncName: "A"},
@@ -598,7 +597,7 @@ func concurrentBoundedPool(t *testing.T) {
 func errorCodes(t *testing.T) {
 	h := setup(t, 8, 8)
 	body := appBody(t)
-	ev := api.DataReadyEvent{AppName: "e2e", Bucket: "input", Key: "k", SessionID: "s1", DataAddr: unsafe.Pointer(new(byte))}
+	ev := api.DataReadyEvent{AppName: "e2e", Bucket: "input", Key: "k", SessionID: "s1", DataAddr: "mock://data/scenario"}
 	checkCode(t, api.EventTriggerNotify(ev, api.FunctionIdentity{}), api.ErrNotInitialized)
 	checkCode(t, api.TriggerInit(""), api.ErrInvalidArgument)
 	checkCode(t, api.TriggerInit("missing.json"), api.ErrConfigRead)
@@ -609,7 +608,7 @@ func errorCodes(t *testing.T) {
 	conflict := strings.NewReplacer("\"e2e\"", "\"other\"", "\"enabled\":true", "\"enabled\":false").Replace(body)
 	checkCode(t, api.TriggerInit(put(t, conflict)), api.ErrInvalidConfig)
 	invalid := ev
-	invalid.DataAddr = nil
+	invalid.DataAddr = ""
 	checkCode(t, api.EventTriggerNotify(invalid, api.FunctionIdentity{}), api.ErrInvalidArgument)
 	checkCode(t, api.EventTriggerNotify(ev, api.FunctionIdentity{AppName: "e2e", SOName: "unknown.so", FuncName: "unknown"}), api.ErrInvalidArgument)
 	ev.Key = ""
@@ -645,18 +644,18 @@ func multiApp(t *testing.T) {
 	h := setup(t, 8, 8)
 	h.init(true)
 	h.init(true, `"e2e"`, `"other"`, "first.so", "other.so")
-	event := api.DataReadyEvent{AppName: "other", Bucket: "input", Key: "k", SessionID: "s1", DataAddr: unsafe.Pointer(new(byte))}
+	event := api.DataReadyEvent{AppName: "other", Bucket: "input", Key: "k", SessionID: "s1", DataAddr: "mock://data/scenario"}
 	checkCode(t, api.EventTriggerNotify(event, api.FunctionIdentity{AppName: "e2e", SOName: "first.so", FuncName: "A"}), api.ErrInvalidArgument)
 	h.p.start()
 	main := h.send("input", "k", api.FunctionIdentity{}, "x")
 	h.expect("A", main, "A[x]")
-	event.DataAddr = nil
+	event.DataAddr = ""
 	batch, err := h.sdk.commit(event, api.FunctionIdentity{}, "y")
 	checkCode(t, err, 0)
 	select {
 	case x := <-h.p.output:
 		want := api.TaskInvocation{AppName: "other", SOName: "other.so", FuncName: "A", SessionID: batch.SessionID, DataAddr: batch.DataAddr}
-		if x.err != nil || x.bytes != "A[y]" || x.task != want {
+		if x.err != nil || x.bytes != "A[y]" || !sameTaskIgnoringID(x.task, want) {
 			t.Fatalf("wrong owning App: %+v", x)
 		}
 	case <-time.After(5 * time.Second):

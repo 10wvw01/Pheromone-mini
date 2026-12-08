@@ -17,7 +17,9 @@ type (
 	ResourceSpec = contract.ResourceSpec
 	// FunctionInfo 携带 V0.6 §10.5.4 定义的执行入口和资源配置。
 	FunctionInfo = contract.FunctionInfo
-	// TaskInvocation 是 V0.6 §10.5.5 定义的任务描述。
+	// TaskInvocation 是 V0.7.0 定义的六字段跨进程任务描述。
+	ForwardTask = contract.ForwardTask
+	// TaskInvocation 是 V0.7.0 定义的六字段任务描述。
 	TaskInvocation = contract.TaskInvocation
 	// StatusCode 是 V0.6 附录 D §D.8 定义的接口状态码。
 	StatusCode = contract.StatusCode
@@ -35,6 +37,8 @@ const (
 	ErrConfigRead      = contract.ErrConfigRead
 	ErrInvalidConfig   = contract.ErrInvalidConfig
 	ErrInvalidState    = contract.ErrInvalidState
+	ErrNodeNotReady    = contract.ErrNodeNotReady
+	ErrPendingQueueFull = contract.ErrPendingQueueFull
 	ErrInternal        = contract.ErrInternal
 
 	EnqueueAccepted   = contract.EnqueueAccepted

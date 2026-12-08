@@ -10,13 +10,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-	"unsafe"
 
 	"triggerEngine/api"
 	"triggerEngine/internal/config"
@@ -108,63 +106,53 @@ func (p *fakePool) audit() []poolAttempt {
 
 type mockSDK struct {
 	mu        sync.Mutex
-	mem       [][]byte
-	pins      runtime.Pinner
+	next      uint64
 	committed map[api.DataReadyEvent]api.DataReadyEvent
-	lengths   map[unsafe.Pointer]int
-	events    map[unsafe.Pointer]api.DataReadyEvent
+	objects   map[string]string
+	events    map[string]api.DataReadyEvent
 }
 
 func (s *mockSDK) commit(event api.DataReadyEvent, source api.FunctionIdentity, data string) (api.DataReadyEvent, error) {
 	s.mu.Lock()
 	a, seen := s.committed[event]
 	if seen {
-		if string(unsafe.Slice((*byte)(a.DataAddr), s.lengths[a.DataAddr])) != data {
+		if s.objects[a.DataAddr] != data {
 			s.mu.Unlock()
 			return api.DataReadyEvent{}, errors.New("attempt to overwrite immutable object")
 		}
 	} else {
-		buf, err := allocateBatch(max(1, len(data)))
-		if err != nil {
-			s.mu.Unlock()
-			return api.DataReadyEvent{}, err
-		}
-		copy(buf, data)
-		if runtime.GOOS == "windows" {
-			s.pins.Pin(&buf[0])
-		}
-		s.mem = append(s.mem, buf)
+		s.next++
+		addr := fmt.Sprintf("mock://datasdk/object-%08d", s.next)
 		a = event
-		a.DataAddr = unsafe.Pointer(&buf[0])
-		s.events[a.DataAddr] = a
+		a.DataAddr = addr
+		s.objects[addr] = data
+		s.events[addr] = a
 		s.committed[event] = a
-		s.lengths[a.DataAddr] = len(data)
 	}
 	s.mu.Unlock()
 	return a, api.EventTriggerNotify(a, source)
 }
 
 func (s *mockSDK) close(t *testing.T) {
-	s.pins.Unpin()
-	for _, b := range s.mem {
-		if err := releaseBatch(b); err != nil {
-			t.Error(err)
-		}
-	}
+	s.mu.Lock()
+	clear(s.objects)
+	clear(s.events)
+	clear(s.committed)
+	s.mu.Unlock()
 }
 
-// readObject uses the test SDK's own object metadata to decode the borrowed address.
-func (s *mockSDK) readObject(addr unsafe.Pointer) (string, error) {
+// readObject resolves only tokens issued by this test Data SDK instance.
+func (s *mockSDK) readObject(addr string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	length, ok := s.lengths[addr]
+	data, ok := s.objects[addr]
 	if !ok {
-		return "", errors.New("unknown object address")
+		return "", errors.New("unknown mock DataAddr token")
 	}
-	return string(unsafe.Slice((*byte)(addr), length)), nil
+	return data, nil
 }
 
-func (s *mockSDK) batchEvent(addr unsafe.Pointer) api.DataReadyEvent {
+func (s *mockSDK) batchEvent(addr string) api.DataReadyEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.events[addr]
@@ -172,6 +160,15 @@ func (s *mockSDK) batchEvent(addr unsafe.Pointer) api.DataReadyEvent {
 
 func (s *mockSDK) logicalInput(task api.TaskInvocation) (string, error) {
 	return s.readObject(task.DataAddr)
+}
+
+func sameTaskIgnoringID(got, want api.TaskInvocation) bool {
+	if got.TaskID == "" {
+		return false
+	}
+	got.TaskID = ""
+	want.TaskID = ""
+	return got == want
 }
 
 type probeStep struct {
@@ -277,7 +274,7 @@ type harness struct {
 func setup(t *testing.T, queue, pending int) *harness {
 	t.Helper()
 	h := &harness{t: t, p: newPool(queue, queue+16), clock: testclock.New(),
-		sdk:   mockSDK{committed: make(map[api.DataReadyEvent]api.DataReadyEvent), lengths: make(map[unsafe.Pointer]int), events: make(map[unsafe.Pointer]api.DataReadyEvent)},
+		sdk:   mockSDK{committed: make(map[api.DataReadyEvent]api.DataReadyEvent), objects: make(map[string]string), events: make(map[string]api.DataReadyEvent)},
 		probe: &probeScript{steps: make(map[string][]probeStep), calls: make(map[string]int)},
 		log:   &logSink{wake: make(chan struct{}, 1)},
 	}
@@ -361,7 +358,7 @@ func (h *harness) expect(target string, a api.DataReadyEvent, bytes string) {
 	case result := <-h.p.output:
 		expectedSO := map[string]string{"A": "first.so", "B": "second.so", "C": "second.so"}[target]
 		want := api.TaskInvocation{AppName: a.AppName, SOName: expectedSO, FuncName: target, SessionID: a.SessionID, DataAddr: a.DataAddr}
-		if result.err != nil || result.bytes != bytes || result.task != want {
+		if result.err != nil || result.bytes != bytes || !sameTaskIgnoringID(result.task, want) {
 			h.t.Fatalf("output want %+v/%q, got %+v", want, bytes, result)
 		}
 	case <-time.After(5 * time.Second):

@@ -72,7 +72,7 @@ func TestNotifySharesOwnedSessionAndLogsBoundTargets(t *testing.T) {
 	})
 	t.Cleanup(r.Close)
 	assertCode(t, r.Init(path), 0)
-	event := contract.DataReadyEvent{AppName: "smc_demo", Bucket: "b_shared", Key: "ready", SessionID: "test-session", DataAddr: unsafe.Pointer(new(byte))}
+	event := contract.DataReadyEvent{AppName: "smc_demo", Bucket: "b_shared", Key: "ready", SessionID: "test-session", DataAddr: "mock://data/test"}
 	source := contract.FunctionIdentity{AppName: event.AppName, SOName: "direct_source.so", FuncName: "direct_source"}
 	assertCode(t, r.Notify(event, source), 0)
 	if len(tasks) != 2 || tasks[0].SessionID != event.SessionID || tasks[1].SessionID != event.SessionID {
@@ -114,7 +114,7 @@ func TestRetryOwnsLogFieldsWhenInitialLogIsDisabled(t *testing.T) {
 	// Model SDK strings whose backing memory is borrowed for the duration of Notify.
 	borrow := func(b []byte) string { return unsafe.String(unsafe.SliceData(b), len(b)) }
 	event := contract.DataReadyEvent{AppName: "smc_demo", Bucket: borrow(bucket), Key: borrow(key),
-		SessionID: borrow(session), DataAddr: unsafe.Pointer(new(byte))}
+		SessionID: borrow(session), DataAddr: "mock://data/test"}
 	assertCode(t, r.Notify(event, contract.FunctionIdentity{}), 0)
 	clear(bucket)
 	clear(key)
@@ -184,7 +184,7 @@ func TestInitialization(t *testing.T) {
 		return appBody, nil
 	}})
 	t.Cleanup(r.Close)
-	notice := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_result", Key: "k", SessionID: "s"}
+	notice := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: "mock://data/test", Bucket: "b_result", Key: "k", SessionID: "s"}
 	assertCode(t, r.Notify(notice, contract.FunctionIdentity{}), contract.ErrNotInitialized)
 	assertCode(t, r.Init(""), contract.ErrInvalidArgument)
 	assertCode(t, r.Init("\x00"), contract.ErrInvalidArgument)
@@ -197,7 +197,7 @@ func TestInitialization(t *testing.T) {
 	assertCode(t, <-result, 0)
 	assertCode(t, r.Notify(notice, contract.FunctionIdentity{AppName: "smc_demo", SOName: "unknown.so", FuncName: "unknown"}), contract.ErrInvalidArgument)
 	invalid := notice
-	invalid.DataAddr = nil
+	invalid.DataAddr = ""
 	assertCode(t, r.Notify(invalid, contract.FunctionIdentity{}), contract.ErrInvalidArgument)
 	// Invalid events must leave initialization open. Use a distinct app to avoid duplicate-name validation.
 	other := strings.NewReplacer("smc_demo", "other", "b_", "x_").Replace(string(appBody))
@@ -246,7 +246,7 @@ func TestPublication(t *testing.T) {
 		{"TEST-API-13/invalid_rule", strings.Replace(other, "IMMEDIATE", "BY_TIME", 1)},
 		{"TEST-API-13/duplicate_app", strings.Replace(other, `"app_name": "other"`, `"app_name": "smc_demo"`, 1)},
 	}
-	event := contract.DataReadyEvent{AppName: "other", Bucket: "b_input", Key: "k", SessionID: "s", DataAddr: unsafe.Pointer(new(byte))}
+	event := contract.DataReadyEvent{AppName: "other", Bucket: "b_input", Key: "k", SessionID: "s", DataAddr: "mock://data/test"}
 	for _, tt := range conflicts {
 		t.Run(tt.id, func(t *testing.T) {
 			assertCode(t, r.Init(put("conflict.json", tt.config)), contract.ErrInvalidConfig)
@@ -278,7 +278,7 @@ func FuzzNotify(f *testing.F) {
 		}
 		r := engine.New(engine.Dependencies{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			Pool: poolFunc(func(task contract.TaskInvocation) contract.EnqueueResult {
-				if task.AppName != "smc_demo" || task.FuncName == "" || task.SOName == "" || task.SessionID == "" || task.DataAddr == nil {
+				if task.AppName != "smc_demo" || task.FuncName == "" || task.SOName == "" || task.SessionID == "" || task.DataAddr == "" {
 					t.Fatal("invalid task descriptor")
 				}
 				return contract.EnqueueAccepted
@@ -290,7 +290,7 @@ func FuzzNotify(f *testing.F) {
 		defer r.Close()
 		assertCode(t, r.Init(samplePath), 0)
 		for len(chain) >= 3 {
-			event := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_input", Key: string([]byte{chain[1]}), SessionID: "s"}
+			event := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: "mock://data/test", Bucket: "b_input", Key: string([]byte{chain[1]}), SessionID: "s"}
 			var source contract.FunctionIdentity
 			var want contract.StatusCode
 			switch chain[0] % 6 {
@@ -301,7 +301,7 @@ func FuzzNotify(f *testing.F) {
 			case 3:
 				event.SessionID, want = "", contract.ErrInvalidArgument
 			case 4:
-				event.DataAddr, want = nil, contract.ErrInvalidArgument
+				event.DataAddr, want = "", contract.ErrInvalidArgument
 			case 5:
 				source, want = contract.FunctionIdentity{AppName: "smc_demo", SOName: "missing.so", FuncName: "missing"}, contract.ErrInvalidArgument
 			}
@@ -329,7 +329,7 @@ func TestByNamePriorityAndImmediateFallback(t *testing.T) {
 	})
 	t.Cleanup(r.Close)
 	assertCode(t, r.Init("app.json"), 0)
-	evt := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_shared", SessionID: "session"}
+	evt := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: "mock://data/test", Bucket: "b_shared", SessionID: "session"}
 	for _, key := range []string{"ready", "REady"} {
 		submitted = nil
 		evt.Key = key
@@ -357,17 +357,17 @@ func TestCloseInFlight(t *testing.T) {
 	assertCode(t, r.Init(samplePath), 0)
 	done := make(chan error, 1)
 	go func() {
-		done <- r.Notify(contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_input", Key: "k", SessionID: "s"}, contract.FunctionIdentity{})
+		done <- r.Notify(contract.DataReadyEvent{AppName: "smc_demo", DataAddr: "mock://data/test", Bucket: "b_input", Key: "k", SessionID: "s"}, contract.FunctionIdentity{})
 	}()
 	<-start
 	r.Close()
 	assertCode(t, <-done, 0)
-	assertCode(t, r.Notify(contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_input", Key: "k", SessionID: "s"}, contract.FunctionIdentity{}), contract.ErrNotInitialized)
+	assertCode(t, r.Notify(contract.DataReadyEvent{AppName: "smc_demo", DataAddr: "mock://data/test", Bucket: "b_input", Key: "k", SessionID: "s"}, contract.FunctionIdentity{}), contract.ErrNotInitialized)
 }
 
 func TestStaticContract(t *testing.T) {
 	eventFields := []string{"AppName", "Bucket", "Key", "SessionID", "DataAddr"}
-	taskFields := []string{"AppName", "FuncName", "SOName", "DataAddr", "SessionID"}
+	taskFields := []string{"TaskID", "AppName", "FuncName", "SOName", "DataAddr", "SessionID"}
 	for _, tc := range []struct {
 		typ    reflect.Type
 		fields []string
@@ -381,9 +381,6 @@ func TestStaticContract(t *testing.T) {
 		}
 		for i, name := range tc.fields {
 			wantType := reflect.TypeFor[string]()
-			if name == "DataAddr" {
-				wantType = reflect.TypeFor[unsafe.Pointer]()
-			}
 			field := tc.typ.Field(i)
 			if field.Name != name || field.Type != wantType {
 				t.Fatalf("%v field %d: %v", tc.typ, i, field)
@@ -458,7 +455,7 @@ func FuzzDelaySequence(f *testing.F) {
 		})
 		defer r.Close()
 		assertCode(t, r.Init(samplePath), 0)
-		evt := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: unsafe.Pointer(new(byte)), Bucket: "b_input", Key: "k", SessionID: "s"}
+		evt := contract.DataReadyEvent{AppName: "smc_demo", DataAddr: "mock://data/test", Bucket: "b_input", Key: "k", SessionID: "s"}
 		first := clock.Now()
 		pending := false
 		for i, value := range seq {
@@ -567,7 +564,7 @@ func TestSameFunctionNameInDifferentLibraries(t *testing.T) {
 		assertCode(t, r.Init(writeConfig(t, ambiguous)), contract.ErrInvalidConfig)
 	}
 	assertCode(t, r.Init(writeConfig(t, body)), 0)
-	event := contract.DataReadyEvent{AppName: "shared", DataAddr: unsafe.Pointer(new(byte)), Bucket: "output", Key: "k", SessionID: "s"}
+	event := contract.DataReadyEvent{AppName: "shared", DataAddr: "mock://data/test", Bucket: "output", Key: "k", SessionID: "s"}
 	assertCode(t, r.Notify(event, contract.FunctionIdentity{AppName: "shared", SOName: "first.so", FuncName: "run"}), 0)
 	assertCode(t, r.Notify(event, contract.FunctionIdentity{AppName: "shared", SOName: "second.so", FuncName: "run"}), 0)
 	assertCode(t, r.Notify(event, contract.FunctionIdentity{AppName: "shared", SOName: "fallback.so", FuncName: "run"}), 0)
@@ -581,15 +578,13 @@ func TestDirectBatchRetryWithoutBucketTrigger(t *testing.T) {
 	clock := testclock.New()
 	first := [3]int{11, 22, 33}
 	next := [3]int{44, 55, 66}
+	firstAddr, nextAddr := "mock://data/first", "mock://data/next"
+	data := map[string][3]int{firstAddr: first, nextAddr: next}
 	event := contract.DataReadyEvent{
 		AppName: "smc_demo", Bucket: "direct-only", Key: "batch", SessionID: "session",
-		DataAddr: unsafe.Pointer(&first),
+		DataAddr: firstAddr,
 	}
 	source := contract.FunctionIdentity{AppName: event.AppName, SOName: "direct_source.so", FuncName: "direct_source"}
-	want := contract.TaskInvocation{
-		AppName: event.AppName, SOName: "direct_processor.so", FuncName: "direct_processor",
-		DataAddr: event.DataAddr, SessionID: event.SessionID,
-	}
 	var attempts []contract.TaskInvocation
 	var consumed [][3]int
 	retried := make(chan struct{})
@@ -603,7 +598,7 @@ func TestDirectBatchRetryWithoutBucketTrigger(t *testing.T) {
 			if len(attempts) == 1 {
 				return contract.EnqueueNoCapacity
 			}
-			consumed = append(consumed, *(*[3]int)(task.DataAddr))
+			consumed = append(consumed, data[task.DataAddr])
 			if len(attempts) == 3 {
 				close(retried)
 			}
@@ -617,7 +612,7 @@ func TestDirectBatchRetryWithoutBucketTrigger(t *testing.T) {
 		t.Fatal("unmatched bucket unexpectedly produced a task")
 	}
 	assertCode(t, r.Notify(event, source), 0)
-	event.DataAddr = unsafe.Pointer(&next)
+	event.DataAddr = nextAddr
 	assertCode(t, r.Notify(event, source), 0)
 	const delay = 10 * time.Millisecond
 	waitRetryTimer(t, clock, clock.Now().Add(delay))
@@ -627,11 +622,23 @@ func TestDirectBatchRetryWithoutBucketTrigger(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("original batch was not retried")
 	}
+	if len(attempts) != 3 || attempts[0].TaskID == "" || attempts[1].TaskID == "" ||
+		attempts[0].TaskID == attempts[1].TaskID || attempts[2].TaskID != attempts[0].TaskID {
+		t.Fatalf("TaskID was not stable across retry or unique across tasks: %+v", attempts)
+	}
+	got := append([]contract.TaskInvocation(nil), attempts...)
+	for i := range got {
+		got[i].TaskID = ""
+	}
+	want := contract.TaskInvocation{
+		AppName: event.AppName, SOName: "direct_processor.so", FuncName: "direct_processor",
+		DataAddr: firstAddr, SessionID: event.SessionID,
+	}
 	wantNext := want
-	wantNext.DataAddr = event.DataAddr
-	if !reflect.DeepEqual(attempts, []contract.TaskInvocation{want, wantNext, want}) ||
+	wantNext.DataAddr = nextAddr
+	if !reflect.DeepEqual(got, []contract.TaskInvocation{want, wantNext, want}) ||
 		!reflect.DeepEqual(consumed, [][3]int{next, first}) {
-		t.Fatalf("batch retry lost the original address or data: attempts=%+v consumed=%v", attempts, consumed)
+		t.Fatalf("batch retry lost the original token or data: attempts=%+v consumed=%v", attempts, consumed)
 	}
 }
 
@@ -651,16 +658,17 @@ func TestDefaultPoolSharesQueueAcrossApps(t *testing.T) {
 	}()
 	assertCode(t, r.Init(samplePath), 0)
 	assertCode(t, r.Init(writeConfig(t, strings.ReplaceAll(string(mustReadConfig(t)), "smc_demo", "other"))), 0)
-	addr := unsafe.Pointer(new(byte))
+	addr := "mock://data/shared"
 	apps := []string{"smc_demo", "other"}
 	for _, app := range apps {
 		event := contract.DataReadyEvent{AppName: app, Bucket: "b_input", Key: "ready", SessionID: "session", DataAddr: addr}
 		assertCode(t, r.Notify(event, contract.FunctionIdentity{}), 0)
 	}
 	for _, app := range apps {
-		want := contract.TaskInvocation{AppName: app, SOName: "producer.so", FuncName: "producer", SessionID: "session", DataAddr: addr}
-		if got, ok := mockpool.TryDequeue(); !ok || got != want {
-			t.Fatalf("shared queue: got %+v (present=%v), want %+v", got, ok, want)
+		got, ok := mockpool.TryDequeue()
+		if !ok || got.TaskID == "" || got.AppName != app || got.SOName != "producer.so" ||
+			got.FuncName != "producer" || got.SessionID != "session" || got.DataAddr != addr {
+			t.Fatalf("shared queue: got %+v (present=%v), app=%s", got, ok, app)
 		}
 	}
 	if extra, ok := mockpool.TryDequeue(); ok {

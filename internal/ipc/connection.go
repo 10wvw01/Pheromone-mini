@@ -17,6 +17,7 @@ var (
 
 type callResult struct {
 	response ResponseEnvelope
+	err      error
 }
 
 type Conn struct {
@@ -89,6 +90,9 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	if ctx == nil {
 		return errors.New("ipc: nil call context")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	ch := make(chan callResult, 1)
 	c.mu.Lock()
 	select {
@@ -109,7 +113,15 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	c.mu.Unlock()
 
 	c.writeMu.Lock()
+	if err := ctx.Err(); err != nil {
+		c.writeMu.Unlock()
+		c.removePending(requestID)
+		return err
+	}
+	// A cancelled partial write cannot safely share the stream with later frames.
+	stopWrite := context.AfterFunc(ctx, func() { _ = c.conn.Close() })
 	err := WriteFrame(c.conn, body, c.maxFrame)
+	stopWrite()
 	c.writeMu.Unlock()
 	if err != nil {
 		c.removePending(requestID)
@@ -119,6 +131,9 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 
 	select {
 	case got := <-ch:
+		if got.err != nil {
+			return got.err
+		}
 		if !got.response.Success {
 			return &RemoteError{Code: got.response.ErrorCode, Message: got.response.ErrorMessage}
 		}
@@ -207,7 +222,7 @@ func (c *Conn) fail(err error) {
 		close(c.done)
 		_ = c.conn.Close()
 		for _, ch := range pending {
-			ch <- callResult{response: ResponseEnvelope{Success: false, ErrorCode: "CONNECTION_CLOSED", ErrorMessage: err.Error()}}
+			ch <- callResult{err: err}
 		}
 	})
 }

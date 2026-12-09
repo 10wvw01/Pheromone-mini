@@ -1,0 +1,17 @@
+{
+  "app_name": "chain",
+  "version": "0.7.0",
+  "scheduler": {},
+  "functions": [
+    {"so_name": "a.so", "func_name": "A", "resource": {"cpu_cores": 0.2, "memory_mb": 8}},
+    {"so_name": "b.so", "func_name": "B", "resource": {"cpu_cores": 0.2, "memory_mb": 8}},
+    {"so_name": "c.so", "func_name": "C", "resource": {"cpu_cores": 0.2, "memory_mb": 8}},
+    {"so_name": "d.so", "func_name": "D", "resource": {"cpu_cores": 0.2, "memory_mb": 8}}
+  ],
+  "triggers": [
+    {"bucket": "input", "trigger_name": "trigger_a", "primitive_type": "IMMEDIATE", "primitive": {"function": "A"}},
+    {"bucket": "a_result", "trigger_name": "trigger_b", "primitive_type": "IMMEDIATE", "primitive": {"function": "B"}},
+    {"bucket": "b_result", "trigger_name": "trigger_c", "primitive_type": "IMMEDIATE", "primitive": {"function": "C"}},
+    {"bucket": "c_result", "trigger_name": "trigger_d", "primitive_type": "IMMEDIATE", "primitive": {"function": "D"}}
+  ]
+}

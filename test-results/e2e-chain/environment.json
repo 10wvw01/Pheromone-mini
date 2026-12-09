@@ -1,0 +1,72 @@
+{
+  "case": "E2E-CHAIN-01",
+  "os_release": {
+    "NAME": "Ubuntu",
+    "ID": "ubuntu",
+    "PRETTY_NAME": "Ubuntu 24.04.4 LTS",
+    "VERSION_ID": "24.04",
+    "VERSION": "24.04.4 LTS (Noble Numbat)",
+    "VERSION_CODENAME": "noble",
+    "ID_LIKE": "debian",
+    "HOME_URL": "https://www.ubuntu.com/",
+    "SUPPORT_URL": "https://help.ubuntu.com/",
+    "BUG_REPORT_URL": "https://bugs.launchpad.net/ubuntu/",
+    "PRIVACY_POLICY_URL": "https://www.ubuntu.com/legal/terms-and-policies/privacy-policy",
+    "UBUNTU_CODENAME": "noble",
+    "LOGO": "ubuntu-logo"
+  },
+  "kernel": "6.8.0-138-generic",
+  "architecture": "x86_64",
+  "cpu_model": "AMD EPYC 9754 128-Core Processor",
+  "logical_cpus": 2,
+  "allowed_cpus": [
+    0,
+    1
+  ],
+  "memory_bytes": {
+    "MemTotal": 3837673472,
+    "MemAvailable": 3071315968
+  },
+  "go": "go version go1.24.13 linux/amd64",
+  "commit": "a9b8a17fb6da4f01ad7cbb4152a96bdba5a1350e",
+  "git_status": [],
+  "cgroup_version": 2,
+  "delegated_path": "/sys/fs/cgroup/pheromone-chain.i8NuiO",
+  "ancestor_domains": {
+    "/sys/fs/cgroup/pheromone-chain.i8NuiO": {
+      "cpu.max": "max 100000",
+      "cpu.stat": "usage_usec 0\nuser_usec 0\nsystem_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.max": "max",
+      "memory.current": "0",
+      "cgroup.controllers": "cpu memory pids",
+      "cgroup.subtree_control": "cpu memory"
+    },
+    "/sys/fs/cgroup": {
+      "cpu.stat": "usage_usec 3262979000\nuser_usec 2857560000\nsystem_usec 405419000\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "cpuset.cpus.effective": "0-1",
+      "cgroup.controllers": "cpuset cpu io memory hugetlb pids rdma misc",
+      "cgroup.subtree_control": "cpu memory pids"
+    },
+    "/sys/fs/cgroup/system.slice/tat_agent.service": {
+      "cpu.stat": "usage_usec 2940849948\nuser_usec 2674328508\nsystem_usec 266521439\ncore_sched.force_idle_usec 0",
+      "memory.max": "max",
+      "memory.current": "2865770496",
+      "cgroup.controllers": "memory pids",
+      "cgroup.subtree_control": ""
+    },
+    "/sys/fs/cgroup/system.slice": {
+      "cpu.max": "max 100000",
+      "cpu.stat": "usage_usec 3111230875\nuser_usec 2776179539\nsystem_usec 335051335\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.max": "max",
+      "memory.current": "3033022464",
+      "cgroup.controllers": "cpu memory pids",
+      "cgroup.subtree_control": "memory pids"
+    }
+  },
+  "requested_cpu_max": "40000 100000",
+  "requested_memory_max": "268435456",
+  "pool_capacities": {
+    "business-1": 16,
+    "business-2": 1
+  }
+}

@@ -1,0 +1,11 @@
+$ scripts/v07.sh e2e
+Evidence directory /tmp/pheromone-v07.PO3hxL
+queue PID=135125
+node PID=135131
+business-a PID=135138
+business-a 0::/system.slice/tat_agent.service
+business-b PID=135147
+business-b 0::/system.slice/tat_agent.service
+{"chain": "local", "pid": 135147, "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-135147-1031378", "task_id": "0b214bf9-6ad1-40e6-84c0-a241b0a778f1:1", "session_id": "local", "data_addr": "mock://batch/a861fe8d04da4428c2f24252bcd2b292", "sum": 10}
+{"chain": "forwarded", "source_pid": 135138, "target_pid": 135147, "task_id": "653a37a1-7d8a-491c-8943-f37e46433248:1", "session_id": "cross-process", "data_addr": "mock://batch/11a086550fa016089efb0b0e59111b5d", "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-135138-1031366", "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-135147-1031378", "values": [11, 21, 34], "sum": 66, "delivery_id": "3:0:1:1", "observed_ms": 20.579107}
+Four-process E2E passed

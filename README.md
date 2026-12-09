@@ -57,6 +57,7 @@ E2E-CHAIN-01 使用独立的 cgroup v2 委派目录与四个 Linux 进程，验�
 - [Node 与 Queue 联合契约](docs/V0.7.0-Node-Queue-Integration-Contract.md)
 - [进程 IPC 参考](docs/V0.7.0-Process-IPC-API-Reference.md)
 - [Linux 验收报告与复现矩阵](docs/V0.7.0-acceptance.md)
+- [E2E-CHAIN-01 十轮验收与实测数据](docs/V0.7.0-chain-e2e-acceptance.md)
 - [实施进度](docs/V0.7.0-implementation-progress.md)
 - [V0.6 历史设计](docs/DESIGN.md)
 

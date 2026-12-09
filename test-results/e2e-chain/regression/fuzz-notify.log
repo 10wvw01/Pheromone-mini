@@ -1,0 +1,16 @@
+$ go test ./tests/engine -run=\^\$ -fuzz=\^FuzzNotify\$ -fuzztime=30s -parallel=4
+fuzz: elapsed: 0s, gathering baseline coverage: 0/35 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 35/35 completed, now fuzzing with 4 workers
+fuzz: elapsed: 3s, execs: 851 (283/sec), new interesting: 0 (total: 35)
+fuzz: elapsed: 6s, execs: 3635 (928/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 9s, execs: 3826 (64/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 12s, execs: 3826 (0/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 15s, execs: 3826 (0/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 18s, execs: 3826 (0/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 21s, execs: 3826 (0/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 24s, execs: 3826 (0/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 27s, execs: 3826 (0/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 30s, execs: 3826 (0/sec), new interesting: 1 (total: 36)
+fuzz: elapsed: 31s, execs: 3826 (0/sec), new interesting: 1 (total: 36)
+PASS
+ok  	triggerEngine/tests/engine	31.034s

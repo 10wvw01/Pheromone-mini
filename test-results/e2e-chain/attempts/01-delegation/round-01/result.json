@@ -1,0 +1,45 @@
+{
+  "round": 1,
+  "session_id": "chain-b8759dd3823a43b78f3240ff6e5dcbf2",
+  "run_dir": "/tmp/ph-chain-0otstnbo",
+  "processes": {
+    "queue": {
+      "pid": 127396,
+      "start_ticks": 979552,
+      "cgroup": "/system.slice/tat_agent.service"
+    },
+    "node": {
+      "pid": 127403,
+      "start_ticks": 979554,
+      "cgroup": "/system.slice/tat_agent.service"
+    }
+  },
+  "checks": {
+    "CHECK-01": "PENDING",
+    "CHECK-02": "PENDING",
+    "CHECK-03": "PENDING",
+    "CHECK-04": "PENDING",
+    "CHECK-05": "PENDING"
+  },
+  "gates": {},
+  "cleanup": {
+    "exit_codes": {
+      "queue": 0,
+      "node": 1
+    },
+    "cgroup_removed": true,
+    "sockets_removed": true,
+    "shm_names": [
+      "ph-chain-0otstnbo_control",
+      "ph-chain-0otstnbo_task_input"
+    ],
+    "shm_removed": true,
+    "load_starts": 0,
+    "load_stops": 0
+  },
+  "status": "FAIL",
+  "errors": {
+    "prepare": "Traceback (most recent call last):\n  File \"/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py\", line 565, in main\n    round_test.execute()\n    ~~~~~~~~~~~~~~~~~~^^\n  File \"/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py\", line 227, in execute\n    self.deploy.socket(\"node.sock\")\n    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^\n  File \"/home/ubuntu/codes/Pheromone-mini/scripts/v07-e2e.py\", line 105, in socket\n    self.wait(accepts_connection, name)\n    ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/codes/Pheromone-mini/scripts/v07-e2e.py\", line 95, in wait\n    raise RuntimeError(f\"timed out waiting for {description}\")\nRuntimeError: timed out waiting for node.sock\n",
+    "cleanup": "Traceback (most recent call last):\n  File \"/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py\", line 570, in main\n    round_test.close()\n    ~~~~~~~~~~~~~~~~^^\n  File \"/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py\", line 321, in close\n    need(all(value == 0 for value in result[\"exit_codes\"].values())\n    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n         and all(result[key] for key in (\"cgroup_removed\", \"sockets_removed\", \"shm_removed\"))\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n         and result[\"load_starts\"] == result[\"load_stops\"], result)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py\", line 50, in need\n    raise RuntimeError(str(description))\nRuntimeError: {'exit_codes': {'queue': 0, 'node': 1}, 'cgroup_removed': True, 'sockets_removed': True, 'shm_names': ['ph-chain-0otstnbo_control', 'ph-chain-0otstnbo_task_input'], 'shm_removed': True, 'load_starts': 0, 'load_stops': 0}\n"
+  }
+}

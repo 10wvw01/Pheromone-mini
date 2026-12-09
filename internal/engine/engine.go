@@ -40,7 +40,6 @@ type Runtime struct {
 	active   sync.WaitGroup
 	samplers sync.WaitGroup
 	apps     map[string]*config.App
-	delay    config.Delay
 
 	localEpochID string
 	taskSequence atomic.Uint64
@@ -55,11 +54,10 @@ type Runtime struct {
 
 // Dependencies 支持内部配置与测试替换。Pool 省略时使用进程级下游。
 type Dependencies struct {
-	Pool       contract.TaskPool
-	Probe      resource.Probe
-	Clock      timing.Clock
-	Logger     *slog.Logger
-	DelayLimit int
+	Pool   contract.TaskPool
+	Probe  resource.Probe
+	Clock  timing.Clock
+	Logger *slog.Logger
 	// ReadConfig 可由集成方提供，用于读取指定路径的配置。
 	ReadConfig func(string) ([]byte, error)
 	// AppConfigPaths lists the deployment manifest's required app.json files.
@@ -84,9 +82,6 @@ func New(d Dependencies) *Runtime {
 	}
 	if d.Logger == nil {
 		d.Logger = slog.Default()
-	}
-	if d.DelayLimit <= 0 {
-		d.DelayLimit = 4096
 	}
 	if d.ReadConfig == nil {
 		d.ReadConfig = readConfig
@@ -171,11 +166,7 @@ func (r *Runtime) Init(path string) error {
 	if err != nil {
 		return apiError(contract.ErrConfigRead, "read %q: %v", abs, err)
 	}
-	parse := config.Parse
-	if r.configGate.expected != nil {
-		parse = config.ParseV07
-	}
-	app, err := parse(body)
+	app, err := config.Parse(body)
 	if err != nil {
 		return apiError(contract.ErrInvalidConfig, "%q: %v", abs, err)
 	}
@@ -192,6 +183,28 @@ func (r *Runtime) Init(path string) error {
 	}
 	r.mu.Unlock()
 
+	if r.local == nil || r.local.cfg.Cgroup.Mode != "NODE_MANAGED" {
+		r.warmProbe(app)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stage == closed {
+		return apiError(contract.ErrInvalidState, "runtime closed during initialization")
+	}
+	if err := r.configGate.commit(abs, app, r.apps); err != nil {
+		return apiError(contract.ErrInvalidConfig, "%v", err)
+	}
+	r.apps[app.Name] = app
+	r.stage = ready
+	if r.local != nil && !r.localStarted && r.configGate.isReady() {
+		r.localStarted = true
+		r.local.start(r.configGate.digest)
+	}
+	return nil
+}
+
+func (r *Runtime) warmProbe(app *config.App) {
 	if probe, ok := r.router.probe.(interface {
 		Warm(context.Context, *sync.WaitGroup, string)
 	}); ok {
@@ -204,32 +217,12 @@ func (r *Runtime) Init(path string) error {
 		}
 		probe.Warm(r.router.ctx, &r.samplers, networkInterface)
 	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.stage == closed {
-		return apiError(contract.ErrInvalidState, "runtime closed during initialization")
-	}
-	if err := r.configGate.commit(abs, app, r.apps); err != nil {
-		return apiError(contract.ErrInvalidConfig, "%v", err)
-	}
-	r.apps[app.Name] = app
-	r.delay = app.Delay
-	r.stage = ready
-	if r.local != nil && !r.localStarted && r.configGate.isReady() {
-		r.localStarted = true
-		r.local.start(r.configGate.digest)
-	}
-	return nil
 }
 
 // validateApp checks process-wide constraints with the runtime mutex held.
 func (r *Runtime) validateApp(app *config.App) error {
 	if r.apps[app.Name] != nil {
 		return fmt.Errorf("app_name: duplicate App")
-	}
-	if len(r.apps) != 0 && r.delay != app.Delay {
-		return fmt.Errorf("scheduler.delay_queue: differs from the process configuration")
 	}
 	return nil
 }
@@ -280,23 +273,10 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 			TaskID: taskID, AppName: app.Name, FuncName: fn.FuncName, SOName: fn.SOName,
 			DataAddr: event.DataAddr, SessionID: sessionID,
 		}
-		if r.local != nil {
-			reason := r.router.admitCrossProcess(r.router.ctx, task, fn, app.Domain)
-			switch reason {
-			case "":
-				return nil
-			case "POOL_ERROR":
-				r.router.log.Error(reason, "task_id", task.TaskID, "so_name", task.SOName, "func_name", task.FuncName)
-				return nil
-			default:
-				return r.local.forward(task)
-			}
-		}
-		r.router.submit(task, fn, app.Domain, app.Delay, taskLogFields{
+		return r.router.submit(task, fn, app.Domain, taskLogFields{
 			bucket: event.Bucket, key: event.Key, sourceSO: source.SOName,
 			sourceFunc: source.FuncName, route: path, trigger: rule,
-		})
-		return nil
+		}, r.local)
 	}
 	if actions := app.Direct[source]; len(actions) != 0 {
 		for _, action := range actions {
@@ -343,7 +323,7 @@ func (r *Runtime) CloseContext(ctx context.Context) error {
 	r.mu.Lock()
 	r.stage = closed
 	r.mu.Unlock()
-	r.router.close()
+	r.router.cancel()
 	r.active.Wait()
 	var err error
 	if r.local != nil {

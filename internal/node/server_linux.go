@@ -168,6 +168,9 @@ func (s *scheduler) register(ctx context.Context, req RegisterRequest, peer *nod
 	}
 	s.mu.Unlock()
 
+	if err := s.cgroup.attach(id, req.PID, req.StartTicks); err != nil {
+		return RegisterResponse{}, nodeError("INVALID_PROCESS_IDENTITY", "cgroup placement failed: "+err.Error())
+	}
 	operation, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	var output queue.QueueDescriptor

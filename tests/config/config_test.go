@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
@@ -66,10 +65,6 @@ func TestConfig(t *testing.T) {
 		{"TEST-APP-15/memory_overflow", "\"memory_mb\": 128", "\"memory_mb\": 17592186044416"},
 		{"TEST-APP-15/gpu_overflow", "\"memory_mb\": 0", "\"memory_mb\": 17592186044416"},
 		{"TEST-APP-15/disk_overflow", "\"disk_mb\": 0", "\"disk_mb\": 18446744073709551616"},
-		{"TEST-APP-15/time_overflow", "\"max_wait_ms\": 1000", "\"max_wait_ms\": 9223372036855"},
-		{"TEST-APP-15/time_order", "\"max_wait_ms\": 1000", "\"max_wait_ms\": 9"},
-		{"TEST-APP-15/null", "\"enabled\": true", "\"enabled\": null"},
-		{"TEST-APP-15/missing_enabled", "\"enabled\": true,", ""},
 		{"TEST-DIR-09/duplicate_pair", "\"direct_processor\"\n      ]", "\"direct_processor\", \"direct_processor\"\n      ]"},
 		{"removed_buckets", `"app_name": "smc_demo"`, `"app_name": "smc_demo", "buckets": ["b_input"]`},
 		{"blank_trigger_bucket", `"bucket": "b_input"`, `"bucket": " "`},
@@ -96,7 +91,6 @@ func TestConfig(t *testing.T) {
 	t.Run("TEST-APP-15/exact_limits", func(t *testing.T) {
 		raw := strings.NewReplacer(
 			"\"memory_mb\": 128", "\"memory_mb\": 17592186044415",
-			"\"max_wait_ms\": 1000", "\"max_wait_ms\": 9223372036854",
 			"\"device_count\": 0", "\"device_count\": 4294967295",
 		).Replace(raw)
 		app, err := config.Parse([]byte(raw))
@@ -104,9 +98,8 @@ func TestConfig(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := app.Functions[contract.FunctionIdentity{AppName: app.Name, SOName: "producer.so", FuncName: "producer"}].Resource
-		if got.MemoryMB != math.MaxUint64/config.MiB || got.GPU.DeviceCount != math.MaxUint32 ||
-			app.Delay.MaxWait != time.Duration(9223372036854)*time.Millisecond {
-			t.Fatalf("boundaries lost precision: %+v, %+v", got, app.Delay)
+		if got.MemoryMB != math.MaxUint64/config.MiB || got.GPU.DeviceCount != math.MaxUint32 {
+			t.Fatalf("boundaries lost precision: %+v", got)
 		}
 	})
 	t.Run("reject_removed_trigger_option", func(t *testing.T) {
@@ -136,7 +129,7 @@ func FuzzConfig(f *testing.F) {
 		if (err == nil) != (app != nil) {
 			t.Fatalf("partial publication candidate: app=%+v error=%v", app, err)
 		}
-		if app != nil && (app.Name == "" || len(app.Functions) == 0 || app.Delay.MaxWait < app.Delay.RetryInterval) {
+		if app != nil && (app.Name == "" || len(app.Functions) == 0) {
 			t.Fatal("accepted invalid app shape")
 		}
 	})
@@ -166,7 +159,7 @@ func TestNetworkInterfaceName(t *testing.T) {
 		{"eth0:1", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := strings.Replace(body, `"scheduler": {`, `"scheduler": {"resource_probe":{"network_interface":"`+tc.name+`","network_limit_mbps":100},`, 1)
+			raw := strings.Replace(body, `"scheduler": {}`, `"scheduler": {"resource_probe":{"network_interface":"`+tc.name+`","network_limit_mbps":100}}`, 1)
 			_, err := config.Parse([]byte(raw))
 			if (err == nil) != tc.valid {
 				t.Fatalf("interface %q validity %t, error=%v", tc.name, tc.valid, err)

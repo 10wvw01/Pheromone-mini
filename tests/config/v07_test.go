@@ -63,7 +63,7 @@ const queueYAML = `queue:
     socket_group: pheromone
 `
 
-func TestParseV07NodeAndQueueConfigs(t *testing.T) {
+func TestParseNodeAndQueueConfigs(t *testing.T) {
 	node, err := config.ParseNodeSchedulerConfig([]byte(nodeSchedulerYAML))
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestParseV07NodeAndQueueConfigs(t *testing.T) {
 	}
 }
 
-func TestParseV07RejectsUnknownFieldsAndInvalidLease(t *testing.T) {
+func TestParseRejectsUnknownFieldsAndInvalidLease(t *testing.T) {
 	unknown := strings.Replace(nodeSchedulerYAML, "mode: EXTERNAL_MANAGED", "mode: EXTERNAL_MANAGED\n    typo: true", 1)
 	if _, err := config.ParseNodeSchedulerConfig([]byte(unknown)); err == nil {
 		t.Fatal("unknown YAML field was accepted")
@@ -193,14 +193,14 @@ func TestAppConfigDigestChangesWhenTriggerSemanticsChange(t *testing.T) {
 
 func TestDeploymentAppRejectsLegacyDelayQueue(t *testing.T) {
 	body := appJSON("app-a", "ready", false)
-	if _, err := config.ParseV07([]byte(body)); err != nil {
+	if _, err := config.Parse([]byte(body)); err != nil {
 		t.Fatal(err)
 	}
 	legacy := strings.Replace(body, `"scheduler":{`, `"scheduler":{"delay_queue":{"enabled":false,"retry_interval_ms":10,"max_wait_ms":100},`, 1)
 	if legacy == body {
 		t.Fatal("test failed to inject legacy configuration")
 	}
-	if _, err := config.ParseV07([]byte(legacy)); err == nil {
+	if _, err := config.Parse([]byte(legacy)); err == nil {
 		t.Fatal("deployment parser accepted obsolete delay_queue")
 	}
 }

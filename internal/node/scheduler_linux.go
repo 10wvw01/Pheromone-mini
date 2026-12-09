@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"sync"
@@ -27,6 +28,7 @@ type registration struct {
 
 type scheduler struct {
 	cfg        config.NodeSchedulerConfig
+	cgroup     *cgroupManager
 	bootID     string
 	digest     string
 	apps       map[string]*config.App
@@ -48,9 +50,6 @@ func Run(ctx context.Context, manifest string) error {
 		cfg.SourceSettleTimeoutMS > uint64(math.MaxInt64/time.Millisecond) {
 		return fmt.Errorf("Node monitor and source settlement intervals exceed time.Duration")
 	}
-	if cfg.Cgroup.Mode == "NODE_MANAGED" {
-		return fmt.Errorf("NODE_MANAGED requires a delegated cgroup configuration")
-	}
 	lock, err := os.OpenFile(cfg.NodeLockPath, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return err
@@ -59,6 +58,10 @@ func Run(ctx context.Context, manifest string) error {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return fmt.Errorf("acquire Node instance lock: %w", err)
 	}
+	cgroup, err := openCgroupManager(cfg.Cgroup)
+	if err != nil {
+		return err
+	}
 	configs := make([]*config.App, 0, len(cfg.AppConfigPaths))
 	apps := make(map[string]*config.App, len(cfg.AppConfigPaths))
 	for _, path := range cfg.AppConfigPaths {
@@ -66,7 +69,7 @@ func Run(ctx context.Context, manifest string) error {
 		if err != nil {
 			return err
 		}
-		app, err := config.ParseV07(data)
+		app, err := config.Parse(data)
 		if err != nil {
 			return fmt.Errorf("load app config %q: %w", path, err)
 		}
@@ -87,7 +90,7 @@ func Run(ctx context.Context, manifest string) error {
 	}
 	defer q.Close()
 	s := &scheduler{
-		cfg: cfg, bootID: bootID, digest: digest, apps: apps, queue: q,
+		cfg: cfg, cgroup: cgroup, bootID: bootID, digest: digest, apps: apps, queue: q,
 		processes: make(map[string]*registration), wake: make(chan struct{}, 1),
 	}
 	queueCtx, cancelConnect := context.WithTimeout(ctx, 2*time.Second)
@@ -155,6 +158,11 @@ func (s *scheduler) monitor(ctx context.Context) {
 		s.mu.Lock()
 		var retire []string
 		for id, entry := range s.processes {
+			if entry.state == StateDead && !process.Alive(entry.output.PID, entry.output.StartTicks) {
+				if err := s.cgroup.release(id); err != nil {
+					slog.Debug("remove exited process cgroup", "process_id", id, "error", err)
+				}
+			}
 			if entry.state != StateDead && !process.Alive(entry.output.PID, entry.output.StartTicks) {
 				entry.exited = true
 				entry.drainUntil = time.Now()

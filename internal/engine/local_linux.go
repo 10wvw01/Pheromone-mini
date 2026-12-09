@@ -27,6 +27,7 @@ type localScheduler struct {
 	cancel     context.CancelFunc
 	workers    sync.WaitGroup
 	nodeID     *ipc.RequestIdentity
+	warmOnce   sync.Once
 	source     *queue.Client
 	target     *queue.Client
 	mu         sync.Mutex
@@ -172,8 +173,21 @@ func (l *localScheduler) reportConnection(conn *ipc.Conn, req node.RegisterReque
 	if err != nil {
 		return err
 	}
+	if l.cfg.Cgroup.Mode == "NODE_MANAGED" {
+		l.warmOnce.Do(func() {
+			l.runtime.mu.Lock()
+			apps := make([]*config.App, 0, len(l.runtime.apps))
+			for _, app := range l.runtime.apps {
+				apps = append(apps, app)
+			}
+			l.runtime.mu.Unlock()
+			for _, app := range apps {
+				l.runtime.warmProbe(app)
+			}
+		})
+	}
 	l.setRegistration(conn, registration)
-	l.log.Info("Local registered", "pid", req.PID, "process_id", registration.ProcessID,
+	l.log.Info("Local registered", "process_id", registration.ProcessID,
 		"queue_id", registration.TaskOutput.QueueID, "queue_generation", registration.TaskOutput.QueueGeneration)
 	var updates <-chan resource.SnapshotUpdate
 	if probe, ok := l.runtime.router.probe.(resource.SnapshotUpdateSource); ok {

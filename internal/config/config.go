@@ -6,19 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"triggerEngine/internal/contract"
 )
 
 const MiB = 1024 * 1024
-
-// Delay 保存进程级延时策略。各应用的值必须一致，见 V0.6 §9.5 和 §14.1。
-type Delay struct {
-	Enabled       bool
-	RetryInterval time.Duration
-	MaxWait       time.Duration
-}
 
 // Domain 指定磁盘路径、网络接口及带宽上限，见 V0.6 附录 B §B.4。
 type Domain struct {
@@ -52,7 +44,6 @@ type App struct {
 	Name        string
 	Description string
 	Version     string
-	Delay       Delay
 	Domain      Domain
 	Functions   map[contract.FunctionIdentity]Function
 	Buckets     map[string][]Rule
@@ -70,17 +61,8 @@ type fileConfig struct {
 	Triggers     []trigger    `json:"triggers"`
 }
 
-// scheduler 对应附录 B §B.4 中延时队列和资源采集的配置对象。
 type scheduler struct {
-	Delay  delayConfig `json:"delay_queue"`
-	Domain Domain      `json:"resource_probe"`
-}
-
-// delayConfig 保存以毫秒表示的延时参数。Enabled 使用指针，以区分省略与显式关闭。
-type delayConfig struct {
-	Enabled         *bool  `json:"enabled"`
-	RetryIntervalMS uint64 `json:"retry_interval_ms"`
-	MaxWaitMS       uint64 `json:"max_wait_ms"`
+	Domain Domain `json:"resource_probe"`
 }
 
 // function 对应附录 B §B.4 的 functions[] 项，资源需求随各函数声明。
@@ -129,7 +111,7 @@ type primitive struct {
 	Key      *string     `json:"key_name"`
 }
 
-// Parse 按 V0.6 附录 B §B.4–B.5 校验配置，并构建 §5.5 要求的只读查询索引。
+// Parse validates application configuration and builds the function and trigger indexes.
 func Parse(data []byte) (*App, error) {
 	var raw fileConfig
 	if err := decode(data, &raw); err != nil {
@@ -138,29 +120,9 @@ func Parse(data []byte) (*App, error) {
 	if blank(raw.Name) || blank(raw.Version) || len(raw.Functions) == 0 {
 		return nil, fmt.Errorf("app_name, version, and a nonempty functions array are required")
 	}
-	if raw.Scheduler.Delay.Enabled == nil {
-		return nil, fmt.Errorf("scheduler.delay_queue.enabled is required")
-	}
-	// 按附录 B §B.5 先校验毫秒数及上下界，再换算成 Go 时长。
-	delay := raw.Scheduler.Delay
-	if delay.RetryIntervalMS == 0 || delay.MaxWaitMS < delay.RetryIntervalMS ||
-		delay.MaxWaitMS > uint64(math.MaxInt64/int64(time.Millisecond)) {
-		return nil, fmt.Errorf("scheduler.delay_queue: require 1 <= retry_interval_ms <= max_wait_ms <= 9223372036854")
-	}
-
-	return buildApp(raw, Delay{*delay.Enabled, time.Duration(delay.RetryIntervalMS) * time.Millisecond, time.Duration(delay.MaxWaitMS) * time.Millisecond})
-}
-
-// buildApp constructs the shared function and trigger indexes. During the
-// DEV-02/09 migration, only standalone legacy tests use a nonzero Delay.
-func buildApp(raw fileConfig, delay Delay) (*App, error) {
-	if blank(raw.Name) || blank(raw.Version) || len(raw.Functions) == 0 {
-		return nil, fmt.Errorf("app_name, version, and a nonempty functions array are required")
-	}
 	app := &App{
 		Name: raw.Name, Description: raw.Description, Version: raw.Version,
 		Domain:    raw.Scheduler.Domain,
-		Delay:     delay,
 		Functions: make(map[contract.FunctionIdentity]Function, len(raw.Functions)),
 		Buckets:   make(map[string][]Rule, len(raw.Triggers)),
 		Direct:    make(map[contract.FunctionIdentity][]Action),

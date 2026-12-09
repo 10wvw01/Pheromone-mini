@@ -6,12 +6,10 @@ import (
 	"errors"
 	"time"
 
-	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
 	"triggerEngine/internal/ipc"
 	"triggerEngine/internal/node"
 	"triggerEngine/internal/queue"
-	"triggerEngine/internal/resource"
 )
 
 func (l *localScheduler) flushSources() {
@@ -294,12 +292,14 @@ func (l *localScheduler) admitTarget(delivery queue.Delivery, targetID string, a
 		TaskID: task.TaskID, AppName: task.AppName, SOName: task.SOName,
 		FuncName: task.FuncName, SessionID: task.SessionID, DataAddr: task.DataAddr,
 	}
-	result.reason = l.runtime.router.admitCrossProcess(ctx, invocation, fn.FunctionInfo, app.Domain)
-	if result.reason == "" {
+	reason, _, _, _ := l.runtime.router.admit(ctx, invocation, fn.FunctionInfo, app.Domain)
+	if reason == "TASK_ACCEPTED" {
 		accepted[task.TaskID] = task
 		result.terminal = true
 		l.log.Info("Local admitted forwarded task", "task_id", task.TaskID, "session_id", task.SessionID,
 			"source_process_id", task.SourceProcessID, "target_process_id", task.TargetProcessID, "data_addr", task.DataAddr)
+	} else {
+		result.reason = reason
 	}
 	return result
 }
@@ -321,28 +321,6 @@ func (l *localScheduler) settleTarget(settlement targetSettlement) error {
 		l.log.Info("Local acknowledged forwarded task", "task_id", delivery.Task.TaskID, "delivery_id", delivery.DeliveryID)
 	}
 	return err
-}
-
-func (r *router) admitCrossProcess(ctx context.Context, task contract.TaskInvocation, fn contract.FunctionInfo, domain config.Domain) string {
-	snapshot, err := r.probe.Read(ctx, domain, fn)
-	if err != nil || ctx.Err() != nil {
-		return "RESOURCE_PROBE_FAILED"
-	}
-	dimension, err := resource.Evaluate(fn.Resource, snapshot)
-	switch {
-	case err != nil:
-		return "RESOURCE_PROBE_FAILED"
-	case dimension != "":
-		return "RESOURCE_INSUFFICIENT"
-	}
-	switch r.pool.TryEnqueue(task) {
-	case contract.EnqueueAccepted:
-		return ""
-	case contract.EnqueueNoCapacity:
-		return "POOL_NO_CAPACITY"
-	default:
-		return "POOL_ERROR"
-	}
 }
 
 func (l *localScheduler) close(ctx context.Context) error {

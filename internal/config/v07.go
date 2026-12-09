@@ -37,7 +37,11 @@ type SourcePendingConfig struct {
 }
 
 type CgroupConfig struct {
-	Mode string `yaml:"mode"`
+	Mode           string `yaml:"mode"`
+	DelegatedPath  string `yaml:"delegated_path"`
+	CPUQuotaUS     uint64 `yaml:"cpu_quota_us"`
+	CPUPeriodUS    uint64 `yaml:"cpu_period_us"`
+	MemoryMaxBytes uint64 `yaml:"memory_max_bytes"`
 }
 
 type QueueProcessConfig struct {
@@ -184,7 +188,18 @@ func (c NodeSchedulerConfig) Validate() error {
 		return errors.New("node_scheduler shutdown, source-settle and process-monitor intervals must be positive")
 	}
 	switch c.Cgroup.Mode {
-	case "EXTERNAL_MANAGED", "NODE_MANAGED":
+	case "EXTERNAL_MANAGED":
+		if c.Cgroup.DelegatedPath != "" || c.Cgroup.CPUQuotaUS != 0 || c.Cgroup.CPUPeriodUS != 0 || c.Cgroup.MemoryMaxBytes != 0 {
+			return errors.New("node_scheduler.cgroup limits and delegated_path require NODE_MANAGED")
+		}
+	case "NODE_MANAGED":
+		if !filepath.IsAbs(c.Cgroup.DelegatedPath) || filepath.Clean(c.Cgroup.DelegatedPath) != c.Cgroup.DelegatedPath {
+			return errors.New("NODE_MANAGED requires an absolute, normalized cgroup delegated_path")
+		}
+		if c.Cgroup.CPUPeriodUS < 1000 || c.Cgroup.CPUPeriodUS > 1_000_000 ||
+			(c.Cgroup.CPUQuotaUS != 0 && c.Cgroup.CPUQuotaUS < 1000) {
+			return errors.New("NODE_MANAGED requires cpu_period_us in [1000, 1000000] and cpu_quota_us zero or at least 1000")
+		}
 	default:
 		return fmt.Errorf("node_scheduler.cgroup.mode must be EXTERNAL_MANAGED or NODE_MANAGED")
 	}

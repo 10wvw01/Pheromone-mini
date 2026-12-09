@@ -21,7 +21,6 @@ import (
 	"triggerEngine/internal/engine"
 	"triggerEngine/internal/resource"
 	"triggerEngine/internal/wiring"
-	"triggerEngine/tests/testclock"
 )
 
 type poolAttempt struct {
@@ -262,23 +261,23 @@ func (l *logSink) await(t *testing.T, message, target string, occurrence int) ma
 }
 
 type harness struct {
-	t     *testing.T
-	p     *fakePool
-	sdk   mockSDK
-	probe *probeScript
-	clock *testclock.Clock
-	log   *logSink
-	r     *engine.Runtime
+	t                 *testing.T
+	p                 *fakePool
+	sdk               mockSDK
+	probe             *probeScript
+	log               *logSink
+	r                 *engine.Runtime
+	allowBackpressure bool
 }
 
-func setup(t *testing.T, queue, pending int) *harness {
+func setup(t *testing.T, queue int) *harness {
 	t.Helper()
-	h := &harness{t: t, p: newPool(queue, queue+16), clock: testclock.New(),
+	h := &harness{t: t, p: newPool(queue, queue+16),
 		sdk:   mockSDK{committed: make(map[api.DataReadyEvent]api.DataReadyEvent), objects: make(map[string]string), events: make(map[string]api.DataReadyEvent)},
 		probe: &probeScript{steps: make(map[string][]probeStep), calls: make(map[string]int)},
 		log:   &logSink{wake: make(chan struct{}, 1)},
 	}
-	h.r = engine.New(engine.Dependencies{Clock: h.clock, DelayLimit: pending, Pool: h.p, Probe: h.probe,
+	h.r = engine.New(engine.Dependencies{Pool: h.p, Probe: h.probe,
 		Logger: slog.New(slog.NewJSONHandler(h.log, &slog.HandlerOptions{Level: slog.LevelDebug}))})
 	if err := wiring.Install(h.r); err != nil {
 		t.Fatal(err)
@@ -299,9 +298,6 @@ func setup(t *testing.T, queue, pending int) *harness {
 
 func (h *harness) closeRuntime() {
 	h.r.Close()
-	if h.clock.Pending() != 0 {
-		h.t.Error("timer remained after runtime close")
-	}
 }
 
 func appBody(t *testing.T) string {
@@ -322,12 +318,9 @@ func put(t *testing.T, body string) string {
 	return file
 }
 
-func (h *harness) init(enabled bool, changes ...string) string {
+func (h *harness) init(changes ...string) string {
 	h.t.Helper()
 	body := appBody(h.t)
-	if !enabled {
-		body = strings.Replace(body, "\"enabled\":true", "\"enabled\":false", 1)
-	}
 	body = strings.NewReplacer(changes...).Replace(body)
 	path := put(h.t, body)
 	checkCode(h.t, api.TriggerInit(path), 0)
@@ -380,16 +373,6 @@ func (h *harness) count(target string, calls, accepted int) {
 	if gotCalls != calls || gotAccepted != accepted {
 		h.t.Fatalf("%s attempts=%d accepted=%d, want %d/%d", target, gotCalls, gotAccepted, calls, accepted)
 	}
-}
-
-func (h *harness) advance(delta time.Duration) {
-	h.t.Helper()
-	ctx, cancel := context.WithTimeout(h.t.Context(), 5*time.Second)
-	defer cancel()
-	if err := h.clock.WaitTimer(ctx, h.clock.Now().Add(delta)); err != nil {
-		h.t.Fatalf("missing retry timer at +%s: %v", delta, err)
-	}
-	h.clock.Advance(delta)
 }
 
 func (h *harness) checkFinalCount() {

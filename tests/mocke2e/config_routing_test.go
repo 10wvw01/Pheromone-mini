@@ -247,7 +247,7 @@ func (l *routingLane) stage(index, motif, width int, previous flowResult) flowRe
 
 func runRoutingPlan(t *testing.T, id string, plan routingPlan) {
 	graph := plan.graph
-	h := setup(t, len(graph.want)+32, 8)
+	h := setup(t, len(graph.want)+32)
 	total := flowConfigStats{}
 	totalBytes := 0
 	for _, app := range graph.apps {

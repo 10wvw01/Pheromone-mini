@@ -2,7 +2,6 @@ package engine_test
 
 import (
 	"context"
-	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,25 +13,7 @@ import (
 )
 
 func TestDeploymentConfigBarrier(t *testing.T) {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(mustReadConfig(t), &raw); err != nil {
-		t.Fatal(err)
-	}
-	var scheduler map[string]json.RawMessage
-	if err := json.Unmarshal(raw["scheduler"], &scheduler); err != nil {
-		t.Fatal(err)
-	}
-	delete(scheduler, "delay_queue")
-	schedulerJSON, err := json.Marshal(scheduler)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw["scheduler"] = schedulerJSON
-	appJSON, err := json.Marshal(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(appJSON)
+	body := string(mustReadConfig(t))
 	first := writeConfig(t, body)
 	second := writeConfig(t, strings.ReplaceAll(body, "smc_demo", "other"))
 	var enqueued int

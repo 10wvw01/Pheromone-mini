@@ -24,6 +24,7 @@ type registration struct {
 	peer       *nodePeer
 	drainUntil time.Time
 	exited     bool
+	registered bool
 }
 
 type scheduler struct {
@@ -158,12 +159,17 @@ func (s *scheduler) monitor(ctx context.Context) {
 		s.mu.Lock()
 		var retire []string
 		for id, entry := range s.processes {
-			if entry.state == StateDead && !process.Alive(entry.output.PID, entry.output.StartTicks) {
+			alive, identityErr := process.Check(entry.output.PID, entry.output.StartTicks)
+			if identityErr != nil && (entry.state == StateReady || entry.state == StateNotReady) {
+				s.setState(id, entry, StateNotReady, "PROCESS_IDENTITY_UNAVAILABLE")
+				continue
+			}
+			if entry.state == StateDead && !alive && identityErr == nil {
 				if err := s.cgroup.release(id); err != nil {
 					slog.Debug("remove exited process cgroup", "process_id", id, "error", err)
 				}
 			}
-			if entry.state != StateDead && !process.Alive(entry.output.PID, entry.output.StartTicks) {
+			if entry.state != StateDead && !alive && identityErr == nil {
 				entry.exited = true
 				entry.drainUntil = time.Now()
 				s.setState(id, entry, StateDraining, ReasonTargetExited)
@@ -205,7 +211,7 @@ func (s *scheduler) updateEligibility(id string, entry *registration, now uint64
 		return
 	}
 	switch {
-	case !s.queueReady || entry.output.QueueState != queue.QueueStateActive ||
+	case !entry.registered || !s.queueReady || entry.output.QueueState != queue.QueueStateActive ||
 		entry.output.SubscriptionState != queue.SubscriptionStateSubscribed:
 		s.setState(id, entry, StateNotReady, "OUTPUT_UNAVAILABLE")
 	case !freshReport(entry.report, now):

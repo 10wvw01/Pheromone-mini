@@ -22,12 +22,16 @@ type queueSession struct {
 	registrySequence uint64
 	held             map[string]*heldDelivery
 	roundRobin       map[contract.FunctionIdentity]string
+	writable         map[string]bool
+	journalWritable  bool
 	observed         map[string]uint64
+	nextOrder        uint64
 }
 
 type heldDelivery struct {
 	delivery  queue.Delivery
 	nextRenew time.Time
+	order     uint64
 }
 
 func (s *scheduler) attachQueue(ctx context.Context) (*queueSession, error) {
@@ -44,6 +48,7 @@ func (s *scheduler) attachQueue(ctx context.Context) (*queueSession, error) {
 	session := &queueSession{
 		conn: conn, held: make(map[string]*heldDelivery),
 		roundRobin: make(map[contract.FunctionIdentity]string), observed: make(map[string]uint64),
+		writable: make(map[string]bool), journalWritable: true,
 	}
 	err = s.queue.Call(ctx, "SUBSCRIBE", queue.SubscribeRequest{
 		QueueID: queue.TaskInputQueueID, SubscriberID: "node-input", Mode: queue.SubscriptionConsumer,
@@ -75,9 +80,11 @@ func (s *scheduler) attachQueue(ctx context.Context) (*queueSession, error) {
 		entry.output = output
 		if output.QueueState == queue.QueueStateRetired {
 			s.setState(output.OwnerProcessID, entry, StateDead, "QUEUE_RETIRED")
-		} else if !process.Alive(output.PID, output.StartTicks) || output.QueueState == queue.QueueStateRetiring {
-			entry.exited = true
+		} else if alive, err := process.Check(output.PID, output.StartTicks); (err == nil && !alive) || output.QueueState == queue.QueueStateRetiring {
+			entry.exited = err == nil && !alive
 			s.setState(output.OwnerProcessID, entry, StateDraining, ReasonTargetExited)
+		} else if err != nil {
+			s.setState(output.OwnerProcessID, entry, StateNotReady, "PROCESS_IDENTITY_UNAVAILABLE")
 		}
 	}
 	s.input = queue.QueueDescriptor{
@@ -148,6 +155,10 @@ func (s *scheduler) waitQueue(ctx context.Context, session *queueSession, tick <
 			return false, false
 		}
 		switch envelope.MessageType {
+		case queue.EventWritable:
+			session.writable[event.QueueID] = event.Writable
+		case queue.EventJournalWritable:
+			session.journalWritable = true
 		case queue.EventSubscribed, queue.EventUnsubscribed, queue.EventQueueRetired, queue.EventQueueStateChanged:
 			if envelope.QueueID != queue.TaskInputQueueID {
 				if envelope.EventSequence <= session.registrySequence {
@@ -202,6 +213,7 @@ func (s *scheduler) step(ctx context.Context, session *queueSession, needRead bo
 	for _, task := range session.held {
 		tasks = append(tasks, task)
 	}
+	sort.Slice(tasks, func(i, j int) bool { return tasks[i].order < tasks[j].order })
 	for _, task := range tasks {
 		settled, err := s.route(ctx, session, task)
 		if err != nil {
@@ -240,6 +252,7 @@ func (s *scheduler) observeOutputs(ctx context.Context, session *queueSession) e
 			return err
 		}
 		session.observed[output.QueueID] = output.QueueGeneration
+		session.writable[output.QueueID] = snap.Writable
 	}
 	return nil
 }
@@ -257,7 +270,8 @@ func (s *scheduler) receive(ctx context.Context, session *queueSession) error {
 		if err != nil {
 			return err
 		}
-		session.held[delivery.DeliveryID] = &heldDelivery{delivery: delivery, nextRenew: time.Now().Add(renewAfter(delivery))}
+		session.nextOrder++
+		session.held[delivery.DeliveryID] = &heldDelivery{delivery: delivery, order: session.nextOrder, nextRenew: time.Now().Add(renewAfter(delivery))}
 	}
 }
 
@@ -311,7 +325,8 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 	task := held.delivery.Task
 	function := contract.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName}
 	app := s.apps[task.AppName]
-	if reason := s.sourceTerminalReason(task.SourceProcessID); reason != "" {
+	reason, waitForSource := s.sourceRouteState(task.SourceProcessID)
+	if reason != "" {
 		return s.reject(ctx, held, reason)
 	}
 	if app == nil || task.TargetProcessID != "" {
@@ -331,8 +346,14 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 		}
 		held.nextRenew = time.Now().Add(renewAfter(held.delivery))
 	}
+	if waitForSource || !session.journalWritable {
+		return false, nil
+	}
 	for _, target := range s.candidates(task, fn.Resource, session.roundRobin[function]) {
 		output := target.output
+		if writable, observed := session.writable[output.QueueID]; observed && !writable {
+			continue
+		}
 		var result queue.TransferResult
 		err := s.queue.Call(ctx, "TRANSFER", queue.TransferRequest{
 			SourceQueueID: held.delivery.QueueID, SourceQueueGeneration: held.delivery.QueueGeneration,
@@ -348,10 +369,14 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 					"target_pid", output.PID, "data_addr", task.DataAddr)
 			}
 			return result.Status != queue.TransferInProgress, nil
-		case queue.IsCode(err, queue.CodeQueueFull), queue.IsCode(err, queue.CodeQueueRetired),
+		case queue.IsCode(err, queue.CodeQueueFull):
+			session.writable[output.QueueID] = false
+			continue
+		case queue.IsCode(err, queue.CodeQueueRetired),
 			queue.IsCode(err, queue.CodeQueueUnsubscribed), queue.IsCode(err, queue.CodeQueueGenerationMismatch):
 			continue
 		case queue.IsCode(err, queue.CodeTransferJournalFull):
+			session.journalWritable = false
 			return false, nil
 		default:
 			return deliveryGone(err), ignoreGone(err)
@@ -360,18 +385,20 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 	return false, nil
 }
 
-func (s *scheduler) sourceTerminalReason(id string) string {
+func (s *scheduler) sourceRouteState(id string) (reason string, waitForRegistration bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if entry := s.processes[id]; entry != nil {
-		if entry.exited {
-			return ReasonSourceExited
-		}
-		if entry.state == StateDead || (entry.state == StateDraining && !time.Now().Before(entry.drainUntil)) {
-			return ReasonUnregistered
-		}
+	entry := s.processes[id]
+	if entry == nil {
+		return ReasonInvalidTask, false
 	}
-	return ""
+	if entry.exited {
+		return ReasonSourceExited, false
+	}
+	if entry.state == StateDead || (entry.state == StateDraining && !time.Now().Before(entry.drainUntil)) {
+		return ReasonUnregistered, false
+	}
+	return "", !entry.registered
 }
 
 func (s *scheduler) reject(ctx context.Context, held *heldDelivery, reason string) (bool, error) {

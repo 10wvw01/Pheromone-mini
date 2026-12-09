@@ -162,6 +162,7 @@ func (s *scheduler) register(ctx context.Context, req RegisterRequest, peer *nod
 			return RegisterResponse{}, nodeError("PROCESS_ID_CONFLICT", "process identity is already retiring or retired")
 		}
 		entry.peer = peer
+		entry.registered = true
 		response := s.registerResponse(id, entry)
 		s.mu.Unlock()
 		return response, nil
@@ -189,7 +190,7 @@ func (s *scheduler) register(ctx context.Context, req RegisterRequest, peer *nod
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entry := &registration{output: output, state: StateNotReady, peer: peer}
+	entry := &registration{output: output, state: StateNotReady, peer: peer, registered: true}
 	s.processes[id] = entry
 	s.signal()
 	return s.registerResponse(id, entry), nil
@@ -206,7 +207,7 @@ func (s *scheduler) report(report LoadReport) (LoadResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry := s.processes[report.ProcessID]
-	if entry == nil || entry.state == StateDraining || entry.state == StateDead {
+	if entry == nil || !entry.registered || entry.state == StateDraining || entry.state == StateDead {
 		result.Status = "UNKNOWN_PROCESS"
 		return result, nil
 	}
@@ -229,6 +230,11 @@ func (s *scheduler) report(report LoadReport) (LoadResult, error) {
 	case report.Sequence < entry.report.Sequence || !freshReport(report, now):
 		result.Status = "STALE"
 	default:
+		if entry.report.Sequence == 0 {
+			slog.Info("Node received initial resource snapshot", "process_id", report.ProcessID, "pid", entry.output.PID,
+				"cpu_domains", report.CPUResourceDomainIDs, "memory_domains", report.MemoryResourceDomainIDs,
+				"cgroup_path", report.CgroupPath, "cgroup_version", report.CgroupVersion)
+		}
 		entry.report = report
 		result.Status = "ACCEPTED"
 		s.updateEligibility(report.ProcessID, entry, now)

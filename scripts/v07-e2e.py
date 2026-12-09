@@ -13,7 +13,7 @@ import time
 import uuid
 
 
-def configure(root, run, delegated_path, ack_cut, recovery=False):
+def configure(root, run, delegated_path, short_lease, recovery=False, source_expired=False, advanced=False):
     group = grp.getgrgid(os.getgid()).gr_name
     for name in ("queue.yaml", "node_scheduler.yaml"):
         text = (root / "config" / name).read_text()
@@ -31,13 +31,20 @@ def configure(root, run, delegated_path, ack_cut, recovery=False):
             text = text.replace("mode: EXTERNAL_MANAGED", managed)
         if recovery and name == "node_scheduler.yaml":
             text = text.replace("max_tasks: 128", "max_tasks: 3")
-        if ack_cut and name == "queue.yaml":
+        if source_expired and name == "queue.yaml":
+            text = text.replace("request_result_retention_ms: 30000", "request_result_retention_ms: 1800")
+        if short_lease and name == "queue.yaml":
             text = text.replace("lease_duration_ms: 3000", "lease_duration_ms: 600")
             text = text.replace("renew_interval_ms: 500", "renew_interval_ms: 150")
         (run / name).write_text(text)
     app = json.loads((root / "config" / "app.json").read_text())
     for fn in app["functions"]:
-        fn["resource"]["cpu_cores"] = 0.01
+        fn["resource"]["cpu_cores"] = 0.02
+    if advanced:
+        app["functions"].append({"so_name": "unavailable.so", "func_name": "unavailable",
+                                 "resource": {"cpu_cores": 1000000, "memory_mb": 8}})
+        app["triggers"].append({"bucket": "blocked", "trigger_name": "blocked",
+                                "primitive_type": "IMMEDIATE", "primitive": {"function": "unavailable"}})
     if recovery:
         for fn in ("normalize", "validate", "enrich"):
             app["triggers"].append({"bucket": "fan", "trigger_name": "fan-" + fn,
@@ -51,6 +58,8 @@ class Deployment:
         self.delegated_path = delegated_path
         self.env = dict(os.environ, PHEROMONE_NODE_CONFIG=str(run / "node_scheduler.yaml"))
         self.processes = []
+        self.raw_id = uuid.uuid4().hex
+        self.raw_sequence = 0
 
     def start(self, role, name, *args, env=None, input_file=None):
         with (self.run / f"{name}.log").open("w") as log:
@@ -73,7 +82,14 @@ class Deployment:
         raise RuntimeError(f"timed out waiting for {description}")
 
     def socket(self, name):
-        self.wait(lambda: (self.run / name).is_socket(), name)
+        def accepts_connection():
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                try:
+                    conn.connect(str(self.run / name))
+                    return True
+                except OSError:
+                    return False
+        self.wait(accepts_connection, name)
 
     def record(self, name, message, after=0, **fields):
         path = self.run / f"{name}.log"
@@ -116,13 +132,12 @@ class Deployment:
         child.stdin.write(json.dumps(request) + "\n")
         child.stdin.flush()
 
-    def raw_queue_write(self, task):
-        client = uuid.uuid4().hex
+    def raw_queue_request(self, method, payload):
+        self.raw_sequence += 1
         request = {
-            "protocol_version": 1, "client_instance_id": client, "request_sequence": 1,
+            "protocol_version": 1, "client_instance_id": self.raw_id, "request_sequence": self.raw_sequence,
             "request_created_monotonic_raw_ns": time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW),
-            "request_id": client + ":1", "message_type": "TRY_WRITE",
-            "payload": {"queue_id": "pq://v1/task-input", "queue_generation": 1, "task": task},
+            "request_id": f"{self.raw_id}:{self.raw_sequence}", "message_type": method, "payload": payload,
         }
         wire = json.dumps(request).encode()
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
@@ -132,7 +147,12 @@ class Deployment:
             with conn.makefile("rb") as response:
                 size = struct.unpack(">I", response.read(4))[0]
                 result = json.loads(response.read(size))
-        assert result["success"] and not result["payload"]["duplicate"], result
+        assert result["success"], result
+        return result["payload"]
+
+    def raw_queue_write(self, task):
+        result = self.raw_queue_request("TRY_WRITE", {"queue_id": "pq://v1/task-input", "queue_generation": 1, "task": task})
+        assert result["accepted"] and not result["duplicate"], result
 
     def measure(self, a, b, samples):
         before = {proc.pid: process_usage(proc.pid) for proc in self.processes if proc.poll() is None}
@@ -209,6 +229,12 @@ class Deployment:
                         child_cgroup = self.delegated_path / ("pheromone-" + record["process_id"])
                         if child_cgroup.exists():
                             child_cgroup.rmdir()
+        protocol_log = self.run / "node-contract.json"
+        if self.delegated_path and protocol_log.exists():
+            record = json.loads(protocol_log.read_text())
+            leaf = self.delegated_path / ("pheromone-" + record["process_id"])
+            if leaf.exists():
+                leaf.rmdir()
         for name in names:
             (pathlib.Path("/dev/shm") / name.lstrip("/")).unlink(missing_ok=True)
 
@@ -233,9 +259,17 @@ def main():
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--check-socket-acl", action="store_true")
     parser.add_argument("--node-contract", action="store_true")
+    parser.add_argument("--source-expired", action="store_true")
+    parser.add_argument("--advanced", action="store_true")
+    parser.add_argument("--historical-source", action="store_true")
+    parser.add_argument("--target-resource-cut", action="store_true")
     args = parser.parse_args()
     run = args.run.absolute()
-    configure(pathlib.Path.cwd(), run, args.delegated_path, args.ack_cut, args.recovery)
+    assert sum((args.ack_cut, args.source_expired, args.target_resource_cut)) <= 1
+    assert not (args.ack_cut and args.advanced)
+    assert not args.target_resource_cut or (args.delegated_path and not args.historical_source)
+    configure(pathlib.Path.cwd(), run, args.delegated_path, args.ack_cut or args.advanced or args.historical_source,
+              args.recovery, args.source_expired, args.advanced)
     d = Deployment(run, args.delegated_path)
     def shutdown(_signum, _frame):
         raise KeyboardInterrupt
@@ -245,12 +279,17 @@ def main():
         (run / "supervisor.json").write_text(json.dumps({"pid": os.getpid(), "start_ticks": stat[19]}))
     print(f"Evidence directory {run}", flush=True)
     try:
-        if args.ack_cut:
-            marker = run / "before-ack"
-            queue = d.start("queue-fault-test", "queue", "-test.run=^TestQueueTransferHelper$", env={
-                "PHEROMONE_CUT_QUEUE_YAML": str(run / "queue.yaml"),
-                "PHEROMONE_CUT_BEFORE_ACK": "1", "PHEROMONE_CUT_MARKER": str(marker),
-            })
+        if args.ack_cut or args.source_expired or args.target_resource_cut:
+            method = "ACK" if args.ack_cut else "TRY_WRITE" if args.source_expired else "RECEIVE"
+            marker = run / "request-cut"
+            release = run / "request-release"
+            fault_env = {"PHEROMONE_CUT_QUEUE_YAML": str(run / "queue.yaml"),
+                         "PHEROMONE_CUT_BEFORE_METHOD": method, "PHEROMONE_CUT_MARKER": str(marker)}
+            if args.target_resource_cut:
+                armed = run / "request-armed"
+                fault_env.update(PHEROMONE_CUT_QUEUE_PREFIX="pq://v1/task-output/",
+                                 PHEROMONE_CUT_RELEASE=str(release), PHEROMONE_CUT_ARMED=str(armed))
+            queue = d.start("queue-fault-test", "queue", "-test.run=^TestQueueTransferHelper$", env=fault_env)
         else:
             queue = d.start("queue-process", "queue", "--config", str(run / "queue.yaml"))
         d.socket("queue.sock")
@@ -264,9 +303,45 @@ def main():
                 assert denied.returncode != 0 and "PermissionError" in denied.stderr, denied
                 print(f"OS denied nobody access to {name}", flush=True)
         a = d.business("business-a", 0, serve=args.serve)
-        b = d.business("business-b", 16, serve=args.serve)
+        if args.advanced:
+            d.submit(a, "no-candidate", [97])
+            d.record("business-a", "business input accepted", session_id="no-candidate")
+            time.sleep(1.4)
+        if args.historical_source:
+            existing = d.record("business-a", "Local registered")
+            a_offset = (run / "business-a.log").stat().st_size
+            d.submit(a, "historical-source", [137])
+            d.record("business-a", "business input accepted", session_id="historical-source")
+            time.sleep(.1)
+            a.send_signal(signal.SIGSTOP)
+            try:
+                assert d.stop(node, kill=True) == -signal.SIGKILL
+                node = d.start("node-scheduler", "node-historical-restart")
+                d.socket("node.sock")
+                b = d.business("business-b", 16, serve=args.serve)
+                time.sleep(1.2)
+                assert "historical-source" not in (run / "business-b.log").read_text()
+            finally:
+                a.send_signal(signal.SIGCONT)
+            rejoined = d.record("business-a", "Local registered", after=a_offset)
+            assert rejoined["process_id"] == existing["process_id"] and rejoined["queue_generation"] == existing["queue_generation"]
+            historical = d.record("business-b", "business task executed", session_id="historical-source")
+            assert historical["sum"] == 137
+            print(json.dumps({"chain": "historical-source", "execution": historical, "source_process_id": rejoined["process_id"]}), flush=True)
+        else:
+            b = d.business("business-b", 16, serve=args.serve)
+        if args.advanced:
+            recovered = d.record("business-b", "business task executed", session_id="no-candidate")
+            assert recovered["sum"] == 97
+            node_log = run / "node.log"
+            route = d.wait(lambda: next((line for line in node_log.read_text().splitlines()
+                                        if recovered["task_id"] in line and "source_attempt=1" in line), None),
+                           "1.4s Input wait while retaining original lease")
+            print(json.dumps({"chain": "no-candidate-renewal", "route": route}), flush=True)
         if args.node_contract:
-            subprocess.run(["python3", "scripts/v07-node-check.py", str(run)], check=True)
+            result = subprocess.run(["python3", "scripts/v07-node-check.py", str(run)], check=True, capture_output=True, text=True)
+            (run / "node-contract.json").write_text(result.stdout)
+            print(result.stdout, end="", flush=True)
         if args.serve:
             print(f"Running. Submit JSON lines to {run}/business-a.in or {run}/business-b.in", flush=True)
             while all(p.poll() is None for p in d.processes):
@@ -303,6 +378,37 @@ def main():
             d.record("business-b", "Local acknowledged forwarded task", after=late_offset, task_id=executed["task_id"])
             assert reaccepted["values"] == executed["values"], reaccepted
             print(json.dumps({"chain": "active-task-id-reclaimed", "task_id": executed["task_id"]}), flush=True)
+        if args.target_resource_cut:
+            armed.touch()
+            d.submit(a, "target-constraint-change", [53])
+            d.wait(marker.exists, "Transfer committed and target Receive paused")
+            target = d.record("business-b", "Local registered")["process_id"]
+            cpu_max = args.delegated_path / ("pheromone-" + target) / "cpu.max"
+            prior_quota = cpu_max.read_text()
+            try:
+                cpu_max.write_text("1000 100000")
+                time.sleep(.3)
+                release.touch()
+                rejection = d.wait(lambda: next((line for line in (run / "queue.log").read_text().splitlines()
+                                                if target in line and "reason_code=RESOURCE_INSUFFICIENT" in line), None),
+                                   "target rejected based on changed cgroup CPU quota")
+                assert "target-constraint-change" not in (run / "business-b.log").read_text()
+                print(json.dumps({"chain": "target-constraint-change", "queue_log": rejection}), flush=True)
+            finally:
+                cpu_max.write_text(prior_quota)
+                release.touch()
+            time.sleep(.3)
+        if args.source_expired:
+            d.submit(a, "source-expired", [112])
+            d.wait(marker.exists, "Queue stopped before TryWrite")
+            original = marker.read_text()
+            assert d.stop(queue, kill=True) == -signal.SIGKILL
+            time.sleep(1.9)
+            queue = d.start("queue-process", "queue-after-try-write-cut", "--config", str(run / "queue.yaml"))
+            outcome = d.record("business-a", "SUBMIT_OUTCOME_UNKNOWN", request_id=original)
+            assert "REQUEST_EXPIRED" in outcome["error"], outcome
+            assert "source-expired" not in (run / "business-b.log").read_text()
+            print(json.dumps({"chain": "source-expired", "outcome": outcome}), flush=True)
         d.forwarded(a, "business-b", "cross-process", [11, 21, 34])
         if args.samples:
             d.measure(a, b, args.samples)
@@ -341,6 +447,56 @@ def main():
             assert replacement["process_id"] != local_id
             assert replacement["queue_generation"] > d.record("business-b", "Local registered")["queue_generation"]
             d.forwarded(a, "business-b-restarted", "business-restart", [13, 17])
+        if args.advanced:
+            c = d.business("business-c", 16)
+            d.submit(a, "three-candidates", [41, 59])
+            def executed_by_target():
+                for target in ("business-b", "business-c"):
+                    for line in (run / f"{target}.log").read_text().splitlines():
+                        if '"msg":"business task executed"' in line and '"session_id":"three-candidates"' in line:
+                            return json.loads(line)
+                return None
+            third = d.wait(executed_by_target, "forward with three independently registered business processes")
+            assert third["pid"] in (b.pid, c.pid) and third["sum"] == 100
+            print(json.dumps({"chain": "three-business-processes", "execution": third}), flush=True)
+            assert d.stop(c, kill=True) == -signal.SIGKILL
+            assert d.stop(b, kill=True) == -signal.SIGKILL
+            rejector = d.business("business-b-rejector", 0)
+            rejector_id = d.record("business-b-rejector", "Local registered")["process_id"]
+            d.submit(a, "target-rejects", [19])
+            rejected = d.wait(lambda: next((line for line in (run / "queue.log").read_text().splitlines()
+                                           if rejector_id in line and "reason_code=POOL_NO_CAPACITY" in line), None),
+                              "formal Local target rejected after second admission")
+            assert rejector.poll() is None
+            print(json.dumps({"chain": "target-rejects", "queue_log": rejected}), flush=True)
+            source = d.record("business-a", "Local registered")["process_id"]
+            d.submit(a, "source-normal-unregister", [181], bucket="blocked")
+            d.record("business-a", "business input accepted", session_id="source-normal-unregister")
+            assert d.stop(a) == 0
+            settled = d.wait(lambda: next((line for line in (run / "queue.log").read_text().splitlines()
+                                          if "reason_code=SOURCE_PROCESS_UNREGISTERED" in line), None),
+                             "bounded settlement of normal source unregister")
+            print(json.dumps({"chain": "source-normal-unregister", "source_process_id": source, "queue_log": settled}), flush=True)
+            crashed_source = d.business("business-a-crashed", 0)
+            d.submit(crashed_source, "source-exits-with-accepted-input", [191], bucket="blocked")
+            d.record("business-a-crashed", "business input accepted", session_id="source-exits-with-accepted-input")
+            assert d.stop(crashed_source, kill=True) == -signal.SIGKILL
+            settled = d.wait(lambda: next((line for line in (run / "queue.log").read_text().splitlines()
+                                          if "reason_code=SOURCE_PROCESS_EXITED" in line), None),
+                             "terminal outcome for dead source")
+            print(json.dumps({"chain": "source-exits-with-accepted-input", "queue_log": settled}), flush=True)
+            lost_source = d.business("business-a-lost-pending", 0)
+            lost_id = d.record("business-a-lost-pending", "Local registered")["process_id"]
+            assert d.stop(queue, kill=True) == -signal.SIGKILL
+            d.submit(lost_source, "source-lost-memory-pending", [211])
+            d.record("business-a-lost-pending", "business input accepted", session_id="source-lost-memory-pending")
+            assert d.stop(lost_source, kill=True) == -signal.SIGKILL
+            queue = d.start("queue-process", "queue-after-source-exit", "--config", str(run / "queue.yaml"))
+            d.socket("queue.sock")
+            d.wait(lambda: any(out["owner_process_id"] == lost_id and out["queue_state"] == "RETIRED"
+                               for out in d.raw_queue_request("LIST_TASK_OUTPUTS", {})), "dead source Output retirement")
+            assert "source-lost-memory-pending" not in (run / "business-b-rejector.log").read_text()
+            print(json.dumps({"chain": "source-lost-memory-pending", "source_process_id": lost_id}), flush=True)
         print("Four-process E2E passed", flush=True)
     except KeyboardInterrupt:
         if not args.serve:

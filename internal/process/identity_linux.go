@@ -74,3 +74,17 @@ func Check(pid int, ticks uint64) (bool, error) {
 	}
 	return start == ticks, nil
 }
+
+func ParseID(boot, id string) (pid int, ticks uint64, ok bool) {
+	suffix, found := strings.CutPrefix(id, boot+"-")
+	if !found {
+		return 0, 0, false
+	}
+	pidText, ticksText, found := strings.Cut(suffix, "-")
+	if !found {
+		return 0, 0, false
+	}
+	pid, pidErr := strconv.Atoi(pidText)
+	ticks, ticksErr := strconv.ParseUint(ticksText, 10, 64)
+	return pid, ticks, pidErr == nil && ticksErr == nil && pid > 0 && ticks > 0 && ID(boot, pid, ticks) == id
+}

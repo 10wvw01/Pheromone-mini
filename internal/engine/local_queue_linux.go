@@ -58,6 +58,7 @@ func (l *localScheduler) flushSources() {
 
 func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescriptor, snap queue.SubscriptionSnapshot) *queue.WriteRequest {
 	defer l.setSourceWritable(false)
+	var ledgerBlocked *queue.WriteRequest
 
 	for {
 		l.setSourceWritable(snap.Writable)
@@ -67,14 +68,17 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 			item = l.pending[0]
 		}
 		l.mu.Unlock()
-		if item.size != 0 && snap.Writable && snap.AvailableSlots > 0 && snap.AvailableBytes >= item.size {
+		if item.size != 0 && ledgerBlocked == nil && snap.Writable && snap.AvailableSlots > 0 && snap.AvailableBytes >= item.size {
 			req := queue.WriteRequest{QueueID: input.QueueID, QueueGeneration: input.QueueGeneration, Task: item.task}
 			err := l.writeSource(req)
-			if queue.IsCode(err, queue.CodeQueueProcessUnavailable) || queue.IsCode(err, queue.CodeRequestLedgerFull) {
+			if queue.IsCode(err, queue.CodeQueueProcessUnavailable) {
 				l.completeSourceAttempt(req.Task.TaskID, nil)
 				return &req
 			}
-			if queue.IsCode(err, queue.CodeQueueFull) {
+			if queue.IsCode(err, queue.CodeRequestLedgerFull) {
+				l.completeSourceAttempt(req.Task.TaskID, nil)
+				ledgerBlocked = &req
+			} else if queue.IsCode(err, queue.CodeQueueFull) {
 				l.completeSourceAttempt(req.Task.TaskID, nil)
 				snap.Writable = false
 			} else {
@@ -92,28 +96,31 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 		}
 		select {
 		case <-l.ctx.Done():
-			return nil
+			return ledgerBlocked
 		case <-conn.Done():
-			return nil
+			return ledgerBlocked
 		case <-l.sourceWake:
 			if updated := l.infoSnapshot(); updated.TaskInput.QueueGeneration != input.QueueGeneration {
-				return nil
+				return ledgerBlocked
 			}
 		case envelope, ok := <-conn.Events():
 			if !ok {
-				return nil
+				return ledgerBlocked
 			}
 			if envelope.QueueID != input.QueueID || envelope.QueueGeneration != input.QueueGeneration ||
 				envelope.EventSequence <= snap.EventSequence {
 				continue
 			}
 			if envelope.MessageType == queue.EventQueueStateChanged {
-				return nil
+				return ledgerBlocked
+			}
+			if envelope.MessageType == queue.EventRequestLedgerWritable {
+				ledgerBlocked = nil
 			}
 			if envelope.MessageType == queue.EventWritable {
 				var event queue.QueueEvent
 				if err := json.Unmarshal(envelope.Payload, &event); err != nil {
-					return nil
+					return ledgerBlocked
 				}
 				snap.EventSequence, snap.Writable = event.EventSequence, event.Writable
 				snap.AvailableSlots, snap.AvailableBytes = event.AvailableSlots, event.AvailableBytes

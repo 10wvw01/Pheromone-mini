@@ -167,9 +167,12 @@ func (s *scheduler) monitor(ctx context.Context) {
 			if entry.state == StateDead && !alive && identityErr == nil {
 				if err := s.cgroup.release(id); err != nil {
 					slog.Debug("remove exited process cgroup", "process_id", id, "error", err)
+				} else {
+					delete(s.processes, id)
 				}
+				continue
 			}
-			if entry.state != StateDead && !alive && identityErr == nil {
+			if entry.state != StateDead && entry.state != StateDraining && !alive && identityErr == nil {
 				entry.exited = true
 				entry.drainUntil = time.Now()
 				s.setState(id, entry, StateDraining, ReasonTargetExited)

@@ -10,7 +10,7 @@ for role in queue-process node-scheduler business-process; do
   go build -o "$run_dir/$role" "./cmd/$role"
 done
 for option in "$@"; do
-  if [[ $option == --ack-cut ]]; then
+  if [[ $option == --ack-cut || $option == --source-expired || $option == --target-resource-cut ]]; then
     go test -c -o "$run_dir/queue-fault-test" ./internal/queue
     break
   fi

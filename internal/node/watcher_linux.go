@@ -366,7 +366,8 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 				session.roundRobin[function] = output.OwnerProcessID
 				slog.Info("Node transferred task", "task_id", task.TaskID, "session_id", task.SessionID,
 					"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID,
-					"target_pid", output.PID, "data_addr", task.DataAddr)
+					"target_pid", output.PID, "data_addr", task.DataAddr,
+					"source_delivery_id", held.delivery.DeliveryID, "source_attempt", held.delivery.Attempt)
 			}
 			return result.Status != queue.TransferInProgress, nil
 		case queue.IsCode(err, queue.CodeQueueFull):
@@ -390,6 +391,11 @@ func (s *scheduler) sourceRouteState(id string) (reason string, waitForRegistrat
 	defer s.mu.Unlock()
 	entry := s.processes[id]
 	if entry == nil {
+		if pid, startTicks, ok := process.ParseID(s.bootID, id); ok {
+			if alive, err := process.Check(pid, startTicks); err == nil && !alive {
+				return ReasonSourceExited, false
+			}
+		}
 		return ReasonInvalidTask, false
 	}
 	if entry.exited {

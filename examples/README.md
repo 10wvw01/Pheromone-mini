@@ -6,7 +6,7 @@
 go run ./examples
 ```
 
-程序先调用真实的 `api.TriggerInit` 注册三个 App，再由示例 SDK 调用真实的 `api.EventTriggerNotify`。Mock Pool 逐项出队，消费任务携带的批数据地址。示例校验主流水 10 个任务及 1 个兜底任务的顺序、五字段入队契约、各 App 的最终结果，以及 BY_NAME 优先、IMMEDIATE 兜底和 DIRECT 优先的行为。任何校验失败都会以非零状态退出，成功时最后一行是 `E2E passed`。
+程序先调用真实的 `api.TriggerInit` 注册三个 App，再由示例 SDK 调用真实的 `api.EventTriggerNotify`。Mock Pool 逐项出队，消费任务携带的批数据地址。示例校验主流水 10 个任务及 1 个兜底任务的顺序、六字段入队契约、各 App 的最终结果，以及 BY_NAME 优先、IMMEDIATE 兜底和 DIRECT 优先的行为。任何校验失败都会以非零状态退出，成功时最后一行是 `E2E passed`。
 
 ## 三个 App 的调用链
 
@@ -35,16 +35,16 @@ go run ./examples
 | `Bucket` | 本次写入的 Bucket 名 |
 | `Key` | 批数据的业务 Key，BY_NAME 按原值匹配 |
 | `SessionID` | 本次业务会话，沿任务链透传 |
-| `DataAddr` | 非空地址，指向本次提交的整批数据入口 |
+| `DataAddr` | 由 Data SDK 维护的非空不透明字符串 token |
 
 外部 Actor 产出时传 `api.FunctionIdentity{}`。函数产出时，SDK 从 Pool 提供的当前执行上下文取 `AppName / SOName / FuncName`。SDK 保证 `DataAddr` 及整批数据在相关任务排队、重试和执行期间有效。
 
 ## 下游接口与示例消费
 
-`api.TaskPool.TryEnqueue(task api.TaskInvocation) api.EnqueueResult` 按值接收 `AppName / FuncName / SOName / DataAddr / SessionID`。返回 `EnqueueAccepted` 表示已接收，`EnqueueNoCapacity` 表示暂时无容量，`EnqueueError` 表示 Pool 错误。Pool 借用批地址，数据由 SDK 管理。
+`api.TaskPool.TryEnqueue(task api.TaskInvocation) api.EnqueueResult` 按值接收 `TaskID / AppName / FuncName / SOName / DataAddr / SessionID`。返回 `EnqueueAccepted` 表示已接收，`EnqueueNoCapacity` 表示暂时无容量，`EnqueueError` 表示 Pool 错误。Pool 借用批地址，数据由 SDK 管理。
 
 - [upstream.go](upstream.go) 展示上游接入。初始化及提交数据时，分别调用 `api.TriggerInit` 和 `api.EventTriggerNotify`。
 - 仓库根目录的 [mockpool](../mockpool/pool.go) 提供进程内唯一的有界、非阻塞队列。三个 App 共用这个队列。
 - [main.go](main.go) 从单例 Pool 出队，模拟执行和 `send_object`。该调用把输出和来源函数标识交给 Data SDK，SDK 保存整批数据后调用 `EventTriggerNotify`。
 
-上游调用两个公共 API 即可启动场景。Trigger 通过默认下游入口入队，示例调用 Mock Pool 的 `TryDequeue` 模拟下游消费。完整接口契约见 [正式设计](../docs/DESIGN.md)。
+上游调用两个公共 API 即可启动场景。Trigger 通过默认下游入口入队，示例调用 Mock Pool 的 `TryDequeue` 模拟下游消费。完整接口契约见 [V0.7.0 设计](../docs/V0.7.0-design.md)。

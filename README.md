@@ -1,41 +1,63 @@
-# Pheromone-mini
+# Pheromone-mini V0.7.0
 
-单节点、单进程内的数据驱动任务调度与 Trigger 预研，使用 Go 实现。
+Pheromone-mini 在一个 Linux 节点上做数据驱动调度。业务进程内的 Local Scheduler 匹配 DIRECT、BY_NAME 和 IMMEDIATE。资源与 Pool 容量允许时，任务直接在本进程入池。需要跨进程调度时，Node Scheduler 从 Task Input 领取任务，选择其他 READY 进程，由 Queue Process 将任务转入目标 Task Output。目标 Local 再次执行真实资源准入，入池后确认队列消息。
 
-正式版本为 **v0.6**。本模块负责配置初始化、App Registry、DIRECT Dependency、Immediate / ByName Event Trigger、Task Builder 和 Task Router；上游通过两个 API 初始化配置和通知数据事件，下游 Task Coroutine Pool 只提供 TryEnqueue。
+| 角色 | 入口 | 实现 |
+| --- | --- | --- |
+| Queue Process | `cmd/queue-process` | `internal/queue`，负责 POSIX SHM、UDS、租约、请求结果和 Transfer Journal |
+| Node Scheduler | `cmd/node-scheduler` | `internal/node`，负责进程注册、资源状态和目标路由 |
+| Business Process | `cmd/business-process` | `internal/engine`，嵌入 Local Scheduler，Demo 接入 Mock Data SDK 和 Pool |
 
-## 设计与示例
+## 构建和运行
 
-- [正式设计文档](docs/DESIGN.md)
-- [可运行的 E2E 示例与接口说明](examples/README.md)
-
-## 功能范围
-
-- 实现语言为 Go。
-- 上游只调用 TriggerInit(appJSONPath) 和 EventTriggerNotify(event, source) 两个 API。
-- 每份 app.json 配置一个 App。启动时按文件逐份调用 TriggerInit，所有 App 注册成功后再发送通知。
-- TriggerInit 读取用户编写的 app.json；functions[] 内嵌每个 Function 的 so_name、func_name 和完整 Resource（CPU / Memory / GPU / Disk / Network）；Task Router 必查 CPU / Memory，按需检查 GPU / Disk / Network。
-- SDK 按 app_name + bucket + key 绑定一批数据，整批提交后调用 EventTriggerNotify。事件包含 AppName、Bucket、Key、SessionID 和指向整批数据入口的 DataAddr。
-- Bucket 规则直接取自各 App 的 triggers[].bucket。不同 App 可使用同名 Bucket。没有匹配规则时，有效通知成功返回且不生成任务。旧配置请移除顶层 buckets 和 trigger_option。
-- 函数来源标识包含 AppName、SOName、FuncName。Pool 的 TryEnqueue 按值接收 AppName、FuncName、SOName、DataAddr、SessionID，Router 在内部使用函数资源配置。
-- Task Router 在 TryEnqueue 前检查 CPU / Memory；资源不足或探测 / 计算失败不调用 TryEnqueue，记录日志后按延时调度配置暂存重试或终止；延时重试也必查资源。
-- 数据有效性、Session 任务完成判定和回收由 Data SDK 管控；进程内唯一 Pool 由下游实现管理。
-- Pool 负责队列消费、协程调度和 Function 加载执行；本模块不规定 Go Plugin、cgo 或 native SO Loader 的具体实现。
-- 不实现 Rerun、resource.timeout_ms、wake_one、跨进程和跨节点调度。
-
-## 构建和接入
-
-在 Linux 使用 Go 1.24.13 执行：
+需要 Linux、Go 1.24.13。辅助脚本使用 Bash 和 Python 3。
 
 ```sh
-go build ./...
-go test -count=1 ./...
-go vet ./...
-go test -race -count=1 ./...
+scripts/v07.sh build /tmp/pheromone-bin
+scripts/v07.sh e2e
+scripts/v07.sh recovery
 ```
 
-V0.7 仅支持 Linux；不提供非 Linux 资源探测或 IPC 兼容层。
+E2E 启动 Queue、Node、业务 A、业务 B 四个独立进程。A 的 Mock Pool 返回 NoCapacity，B 通过原始 DataAddr 从共享测试目录读取数据。脚本在 `/tmp/pheromone-v07.*` 保存部署配置、进程日志和 `evidence.log`，退出时回收本次 Socket 和 SHM。
 
-上游从 `triggerEngine/api` 调用 `TriggerInit` 和 `EventTriggerNotify`。同一进程内的各 App 共用一个下游 Pool，由下游管理。当前绑定到根目录 `mockpool`；真实 Pool 接入时替换 `internal/engine/pool.go` 的入队适配。Router 默认通过运行平台的资源接口完成准入。
+```sh
+scripts/v07.sh start
+# 从上一步输出取得 RUN_DIR，在另一终端提交测试数据。
+printf '%s\n' '{"app_name":"ingest","bucket":"input","key":"ready","session_id":"demo","values":[11,21,34]}' > "$RUN_DIR/business-a.in"
+scripts/v07.sh stop "$RUN_DIR"
+```
 
-测试代码、辅助包和测试数据统一放在 `tests/` 目录。全量测试包含 100 个复杂 `app.json` 配置路由场景（`TestComplexConfigRouting`）和 100 个复杂流程场景（`TestComplexDataDriven`）。
+`scripts/v07.sh recovery` 验证 ACK 前崩溃、租约重投、Node 与 Queue 重启、业务进程替换和来源 Pending 背压。性能测量使用 `scripts/v07.sh e2e --samples 100 --burst 600`。单进程接入示例可运行 `go run ./examples`。
+
+## 部署与 API
+
+- [queue.yaml](config/queue.yaml) 配置容量、租约、IPC 与 SHM。Queue 根据 `PHEROMONE_NODE_CONFIG` 加载部署清单，并在开放 Socket 前校验 Control SHM 的 ABI 和 App 摘要。
+- [node_scheduler.yaml](config/node_scheduler.yaml) 由 Queue、Node 和业务进程共享。先启动 Queue，再启动 Node，最后启动业务进程。对每份 App 文件调用 `TriggerInit`，清单中的 App 全部通过初始化屏障后即可发送事件。
+- `EventTriggerNotify` 接收不透明字符串 DataAddr。TaskPool 接收含 TaskID 的六字段任务。数据存储和读取由 Data SDK 完成。
+- `1006 NODE_NOT_READY` 表示跨进程提交所需的 Node 注册暂不可用。`1007 PENDING_QUEUE_FULL` 表示来源待写容量耗尽。一次事件已成功接收的 action 保留，调用方可用错误中的 TaskID 诊断首个失败 action。
+- `EXTERNAL_MANAGED` 使用部署环境既有 cgroup。`NODE_MANAGED` 使用具备 CPU 与内存控制器权限的 cgroup v2 委派目录，并在业务进程首次进入 Pool 前完成归组。配置字段见下方样例。
+
+```yaml
+cgroup:
+  mode: NODE_MANAGED
+  delegated_path: /sys/fs/cgroup/pheromone-delegated
+  cpu_period_us: 100000
+  cpu_quota_us: 200000
+  memory_max_bytes: 536870912
+```
+
+在委派目录有权限时，可以执行 `scripts/v07.sh e2e --delegated-path "$CGROUP_DIR"`。QAT 的 Socket 权限用例需要能以另一个 UID 启动连接方，`scripts/v07.sh qat` 使用 `runuser -u nobody` 执行该用例。
+
+## 设计与验收
+
+- [V0.7.0 总体设计](docs/V0.7.0-design.md)
+- [Queue 契约](docs/V0.7.0-Queue-Process-Interface-Contract.md)
+- [Node 与 Queue 联合契约](docs/V0.7.0-Node-Queue-Integration-Contract.md)
+- [进程 IPC 参考](docs/V0.7.0-Process-IPC-API-Reference.md)
+- [Linux 验收报告与复现矩阵](docs/V0.7.0-acceptance.md)
+- [实施进度](docs/V0.7.0-implementation-progress.md)
+- [V0.6 历史设计](docs/DESIGN.md)
+
+### SHM 兼容性
+
+当前发布布局为 ABI 2。已有 ABI 1 开发期对象须由运维保存证据后显式清理，或者为 ABI 2 配置全新的 Control SHM 名称。使用相同名称遇到布局或摘要不一致时，Queue 启动会失败并保留已有对象。

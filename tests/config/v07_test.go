@@ -220,3 +220,52 @@ func TestLoadNodeManifestResolvesRelativeAppPaths(t *testing.T) {
 		t.Fatalf("relative app path not resolved: %q", cfg.AppConfigPaths[0])
 	}
 }
+
+func TestV07DeploymentSamplesLoad(t *testing.T) {
+	root := filepath.Join("..", "..", "config")
+	node, err := config.LoadNodeSchedulerConfig(filepath.Join(root, "node_scheduler.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, err := config.LoadQueueProcessConfig(filepath.Join(root, "queue.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.ValidateNodeQueueConfig(node, queue); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.AppConfigDigest(node.AppConfigPaths); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestV07RejectsCollidingPathsAndZeroSocketMode(t *testing.T) {
+	for _, invalid := range []string{
+		strings.Replace(nodeSchedulerYAML, "/run/pheromone/node.lock", "/run/pheromone/./node.sock", 1),
+		strings.Replace(nodeSchedulerYAML, "0660", "0000", 1),
+	} {
+		if _, err := config.ParseNodeSchedulerConfig([]byte(invalid)); err == nil {
+			t.Fatalf("accepted invalid Node configuration:\n%s", invalid)
+		}
+	}
+	for _, invalid := range []string{
+		strings.Replace(queueYAML, "/run/pheromone/queue.lock", "/run/pheromone/./queue.sock", 1),
+		strings.Replace(queueYAML, "0660", "0000", 1),
+	} {
+		if _, err := config.ParseQueueProcessConfig([]byte(invalid)); err == nil {
+			t.Fatalf("accepted invalid Queue configuration:\n%s", invalid)
+		}
+	}
+	node, err := config.ParseNodeSchedulerConfig([]byte(nodeSchedulerYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue, err := config.ParseQueueProcessConfig([]byte(queueYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue.Instance.LockPath = "/run/pheromone/./node.lock"
+	if err := config.ValidateNodeQueueConfig(node, queue); err == nil {
+		t.Fatal("accepted shared Node and Queue lock path")
+	}
+}

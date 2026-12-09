@@ -38,7 +38,8 @@ func (p *Peer) SendEvent(event EventEnvelope) error {
 	if event.ProtocolVersion == 0 {
 		event.ProtocolVersion = ProtocolVersion
 	}
-	if event.ProtocolVersion != ProtocolVersion || !validEventType(p.protocol, event.MessageType) || event.EventID == "" || event.EventSequence == 0 || !objectPayload(event.Payload) {
+	if event.ProtocolVersion != ProtocolVersion || !validEventType(p.protocol, event.MessageType) || event.EventID == "" || event.EventSequence == 0 || !objectPayload(event.Payload) ||
+		(p.protocol == NodeProtocol && (event.QueueID != "" || event.QueueGeneration != 0)) {
 		return fmt.Errorf("%w: invalid event envelope", ErrInvalidEnvelope)
 	}
 	body, err := json.Marshal(event)
@@ -48,6 +49,8 @@ func (p *Peer) SendEvent(event EventEnvelope) error {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	if err := WriteFrame(p.conn, body, p.maxFrame); err != nil {
+		// A failed write may have placed part of the frame on the stream.
+		_ = p.conn.Close()
 		return fmt.Errorf("ipc: send event: %w", err)
 	}
 	return nil
@@ -89,7 +92,22 @@ func ServeConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFra
 		}
 		request, err := decodeRequest(protocol, body)
 		if err != nil {
-			serveErr = err
+			var rpcErr *RPCError
+			if errors.As(err, &rpcErr) {
+				response := ResponseEnvelope{
+					ProtocolVersion: ProtocolVersion,
+					RequestID:       request.RequestID,
+					MessageType:     "RESPONSE",
+					ErrorCode:       rpcErr.Code,
+					ErrorMessage:    rpcErr.Message,
+				}
+				serveErr = peer.sendResponse(response)
+				if serveErr == nil {
+					continue
+				}
+			} else {
+				serveErr = err
+			}
 			break
 		}
 		wg.Add(1)
@@ -117,15 +135,7 @@ func ServeConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFra
 					response.ErrorMessage = callErr.Error()
 				}
 			}
-			frame, marshalErr := json.Marshal(response)
-			if marshalErr != nil {
-				_ = conn.Close()
-				return
-			}
-			writeMu.Lock()
-			writeErr := WriteFrame(conn, frame, peer.maxFrame)
-			writeMu.Unlock()
-			if writeErr != nil {
+			if err := peer.sendResponse(response); err != nil {
 				_ = conn.Close()
 			}
 		}(request)
@@ -143,6 +153,16 @@ func ServeConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFra
 	return serveErr
 }
 
+func (p *Peer) sendResponse(response ResponseEnvelope) error {
+	frame, err := json.Marshal(response)
+	if err != nil {
+		return err
+	}
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	return WriteFrame(p.conn, frame, p.maxFrame)
+}
+
 func decodeRequest(protocol ProtocolKind, body []byte) (IncomingRequest, error) {
 	switch protocol {
 	case NodeProtocol:
@@ -150,28 +170,45 @@ func decodeRequest(protocol ProtocolKind, body []byte) (IncomingRequest, error) 
 		if err := decodeEnvelope(body, &req, "protocol_version", "client_instance_id", "request_sequence", "request_id", "message_type", "payload"); err != nil {
 			return IncomingRequest{}, fmt.Errorf("ipc: decode Node request: %w", err)
 		}
+		version := req.ProtocolVersion
+		req.ProtocolVersion = ProtocolVersion
 		if err := ValidateNodeRequest(req); err != nil {
 			return IncomingRequest{}, err
 		}
-		return IncomingRequest{
+		return checkRequestVersion(version, IncomingRequest{
 			Protocol: NodeProtocol, ClientInstanceID: req.ClientInstanceID,
 			RequestSequence: req.RequestSequence, RequestID: req.RequestID,
 			MessageType: req.MessageType, Payload: req.Payload,
-		}, nil
+		})
 	case QueueProtocol:
 		var req QueueRequestEnvelope
 		if err := decodeEnvelope(body, &req, "protocol_version", "client_instance_id", "request_sequence", "request_created_monotonic_raw_ns", "request_id", "message_type", "payload"); err != nil {
 			return IncomingRequest{}, fmt.Errorf("ipc: decode Queue request: %w", err)
 		}
+		version := req.ProtocolVersion
+		req.ProtocolVersion = ProtocolVersion
 		if err := ValidateQueueRequest(req); err != nil {
 			return IncomingRequest{}, err
 		}
-		return IncomingRequest{
+		return checkRequestVersion(version, IncomingRequest{
 			Protocol: QueueProtocol, ClientInstanceID: req.ClientInstanceID,
 			RequestSequence: req.RequestSequence, RequestCreatedMonotonicRawNS: req.RequestCreatedMonotonicRawNS,
 			RequestID: req.RequestID, MessageType: req.MessageType, Payload: req.Payload,
-		}, nil
+		})
 	default:
 		return IncomingRequest{}, ErrProtocolMismatch
 	}
+}
+
+func checkRequestVersion(version uint16, req IncomingRequest) (IncomingRequest, error) {
+	if version == 0 {
+		return IncomingRequest{}, fmt.Errorf("%w: missing or zero protocol_version", ErrInvalidEnvelope)
+	}
+	if version != ProtocolVersion {
+		return req, &RPCError{
+			Code:    "PROTOCOL_VERSION_UNSUPPORTED",
+			Message: fmt.Sprintf("unsupported protocol version %d", version),
+		}
+	}
+	return req, nil
 }

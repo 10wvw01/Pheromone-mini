@@ -53,7 +53,7 @@ func TestConfig(t *testing.T) {
 		{"TEST-APP-10/trigger", "\"function\": \"producer\"", "\"function\": \"unknown\""},
 		{"TEST-APP-10/direct", "\"direct_source\"\n      ],", "\"unknown\"\n      ],"},
 		{"TEST-APP-11/parent", "producer.so", "../producer.so"},
-		{"TEST-APP-11/windows", "producer.so", "root\\\\producer.so"},
+		{"TEST-APP-11/backslash", "producer.so", "root\\\\producer.so"},
 		{"TEST-APP-12/zero_cpu", "\"cpu_cores\": 1", "\"cpu_cores\": 0"},
 		{"TEST-APP-12/cpu_overflow", "\"cpu_cores\": 1", "\"cpu_cores\": 1e500"},
 		{"TEST-APP-12/zero_memory", "\"memory_mb\": 128", "\"memory_mb\": 0"},

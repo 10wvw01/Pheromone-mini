@@ -162,7 +162,10 @@ func (c NodeSchedulerConfig) Validate() error {
 			return fmt.Errorf("node_scheduler.%s must be an absolute path", name)
 		}
 	}
-	if c.NodeSocketPath == c.QueueSocketPath || c.NodeLockPath == c.NodeSocketPath || c.NodeLockPath == c.QueueSocketPath {
+	nodeSocket := filepath.Clean(c.NodeSocketPath)
+	queueSocket := filepath.Clean(c.QueueSocketPath)
+	nodeLock := filepath.Clean(c.NodeLockPath)
+	if nodeSocket == queueSocket || nodeLock == nodeSocket || nodeLock == queueSocket {
 		return errors.New("node_scheduler lock and socket paths must be distinct")
 	}
 	if strings.TrimSpace(c.SocketGroup) == "" {
@@ -265,7 +268,7 @@ func (c QueueProcessConfig) Validate() error {
 		return errors.New("queue.idempotency max_request_sequence_window must exceed max_outstanding_requests_per_client")
 	}
 	if c.IPC.SocketPath == "" || !filepath.IsAbs(c.IPC.SocketPath) ||
-		c.IPC.SocketPath == c.Instance.LockPath || strings.TrimSpace(c.IPC.SocketGroup) == "" {
+		filepath.Clean(c.IPC.SocketPath) == filepath.Clean(c.Instance.LockPath) || strings.TrimSpace(c.IPC.SocketGroup) == "" {
 		return errors.New("queue.ipc socket_path must be absolute and socket_group must not be empty")
 	}
 	if _, err := parseSocketMode(c.IPC.SocketDirMode); err != nil {
@@ -307,8 +310,15 @@ func ValidateNodeQueueConfig(node NodeSchedulerConfig, queue QueueProcessConfig)
 	if err := queue.Validate(); err != nil {
 		return err
 	}
-	if node.QueueSocketPath != queue.IPC.SocketPath {
+	if filepath.Clean(node.QueueSocketPath) != filepath.Clean(queue.IPC.SocketPath) {
 		return errors.New("node_scheduler.queue_socket_path must match queue.ipc.socket_path")
+	}
+	nodePaths := []string{filepath.Clean(node.NodeLockPath), filepath.Clean(node.NodeSocketPath)}
+	queueLock := filepath.Clean(queue.Instance.LockPath)
+	for _, nodePath := range nodePaths {
+		if nodePath == queueLock {
+			return errors.New("queue lock path must differ from Node lock and socket paths")
+		}
 	}
 	if node.SourcePending.MaxBytes < queue.Message.MaxPayloadBytes {
 		return errors.New("node_scheduler.source_pending.max_bytes must hold at least one maximum-size ForwardTask payload")
@@ -321,8 +331,8 @@ func parseSocketMode(value string) (os.FileMode, error) {
 		return 0, errors.New("mode must be a three- or four-digit octal string")
 	}
 	n, err := strconv.ParseUint(value, 8, 32)
-	if err != nil || n > 0777 {
-		return 0, errors.New("mode must be an octal permission value no greater than 0777")
+	if err != nil || n == 0 || n > 0777 {
+		return 0, errors.New("mode must be an octal permission value from 0001 through 0777")
 	}
 	return os.FileMode(n), nil
 }

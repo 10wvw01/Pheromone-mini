@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -116,5 +118,110 @@ func TestEventBufferOverflowDisconnects(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("event overflow was not detected")
+	}
+}
+
+func TestOversizeRequestLeavesConnectionUsable(t *testing.T) {
+	clientSide, serverSide := net.Pipe()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	go func() {
+		_ = ServeConn(ctx, serverSide, NodeProtocol, 512, func(context.Context, *Peer, IncomingRequest) (any, error) {
+			return nil, nil
+		})
+	}()
+	client, err := NewConn(clientSide, NodeProtocol, 512)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	identity, err := NewRequestIdentity(NodeProtocol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oversize, err := identity.NewNodeRequest("REGISTER_PROCESS", map[string]string{"value": strings.Repeat("x", 512)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CallNode(ctx, oversize, nil); !errors.Is(err, ErrFrameTooBig) {
+		t.Fatalf("oversize request error = %v", err)
+	}
+	valid, err := identity.NewNodeRequest("REGISTER_PROCESS", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CallNode(ctx, valid, nil); err != nil {
+		t.Fatalf("valid call after oversize request: %v", err)
+	}
+}
+
+func TestPreviousCallCleanupPreservesReplay(t *testing.T) {
+	previous := make(chan callResult, 1)
+	replay := make(chan callResult, 1)
+	client := &Conn{pending: map[string]chan callResult{"test:1": replay}}
+	client.removePending("test:1", previous)
+	if client.pending["test:1"] != replay {
+		t.Fatal("cleanup removed the newer call")
+	}
+}
+
+func TestQueueResponseTimeoutReplaysOriginalEnvelope(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	identity, err := NewRequestIdentity(QueueProtocol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := identity.NewQueueRequest("TRY_WRITE", map[string]string{"task_id": "task-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientSide, serverSide := net.Pipe()
+	received := make(chan IncomingRequest, 2)
+	release := make(chan struct{})
+	var calls atomic.Int32
+	go func() {
+		_ = ServeConn(ctx, serverSide, QueueProtocol, 1024, func(ctx context.Context, _ *Peer, got IncomingRequest) (any, error) {
+			attempt := calls.Add(1)
+			received <- got
+			if attempt == 1 {
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return map[string]bool{"accepted": true}, nil
+		})
+	}()
+	client, err := NewConn(clientSide, QueueProtocol, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	timeout, stop := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer stop()
+	if err := client.CallQueue(timeout, req, nil); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waiting for first response: %v", err)
+	}
+	var response struct {
+		Accepted bool `json:"accepted"`
+	}
+	if err := client.CallQueue(ctx, req, &response); err != nil || !response.Accepted {
+		t.Fatalf("replay result: %+v, %v", response, err)
+	}
+	close(release)
+	for range 2 {
+		select {
+		case got := <-received:
+			if got.RequestID != req.RequestID || got.ClientInstanceID != req.ClientInstanceID ||
+				got.RequestSequence != req.RequestSequence || got.MessageType != req.MessageType ||
+				got.RequestCreatedMonotonicRawNS != req.RequestCreatedMonotonicRawNS || string(got.Payload) != string(req.Payload) {
+				t.Fatalf("request changed on replay: %+v", got)
+			}
+		case <-ctx.Done():
+			t.Fatal("request was not received")
+		}
 	}
 }

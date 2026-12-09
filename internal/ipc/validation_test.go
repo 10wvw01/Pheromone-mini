@@ -1,10 +1,13 @@
 package ipc
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStrictRequestEnvelope(t *testing.T) {
@@ -50,5 +53,69 @@ func TestStrictRequestEnvelope(t *testing.T) {
 	}
 	if _, err := decodeRequest(QueueProtocol, body); !errors.Is(err, ErrInvalidEnvelope) {
 		t.Fatalf("Node envelope accepted on Queue socket: %v", err)
+	}
+}
+
+func TestUnsupportedVersionReturnsRPCError(t *testing.T) {
+	for _, protocol := range []ProtocolKind{NodeProtocol, QueueProtocol} {
+		t.Run(string(protocol), func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if err := client.SetDeadline(time.Now().Add(time.Second)); err != nil {
+				t.Fatal(err)
+			}
+			handlerCalled := make(chan struct{}, 1)
+			serverDone := make(chan error, 1)
+			go func() {
+				serverDone <- ServeConn(ctx, server, protocol, 1024, func(context.Context, *Peer, IncomingRequest) (any, error) {
+					handlerCalled <- struct{}{}
+					return nil, nil
+				})
+			}()
+
+			fields := map[string]any{
+				"protocol_version":   ProtocolVersion + 1,
+				"client_instance_id": "test",
+				"request_sequence":   1,
+				"request_id":         "test:1",
+				"message_type":       "REGISTER_PROCESS",
+				"payload":            map[string]string{},
+			}
+			if protocol == QueueProtocol {
+				fields["message_type"] = "LIST_TASK_OUTPUTS"
+				fields["request_created_monotonic_raw_ns"] = 1
+			}
+			body, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := WriteFrame(client, body, 1024); err != nil {
+				t.Fatal(err)
+			}
+			reply, err := ReadFrame(client, 1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var response ResponseEnvelope
+			if err := json.Unmarshal(reply, &response); err != nil {
+				t.Fatal(err)
+			}
+			if response.RequestID != "test:1" || response.Success || response.ErrorCode != "PROTOCOL_VERSION_UNSUPPORTED" {
+				t.Fatalf("unexpected response: %+v", response)
+			}
+			if err := client.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-serverDone; err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-handlerCalled:
+				t.Fatal("unsupported request reached handler")
+			default:
+			}
+		})
 	}
 }

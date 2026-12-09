@@ -90,6 +90,9 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	if ctx == nil {
 		return errors.New("ipc: nil call context")
 	}
+	if uint64(len(body)) > uint64(c.maxFrame) {
+		return fmt.Errorf("%w: got %d bytes, maximum %d", ErrFrameTooBig, len(body), c.maxFrame)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -106,19 +109,17 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	}
 	c.pending[requestID] = ch
 	c.mu.Unlock()
+	defer c.removePending(requestID, ch)
 
 	select {
 	case c.writeGate <- struct{}{}:
 	case <-ctx.Done():
-		c.removePending(requestID)
 		return ctx.Err()
 	case <-c.done:
-		c.removePending(requestID)
 		return c.Err()
 	}
 	if err := ctx.Err(); err != nil {
 		<-c.writeGate
-		c.removePending(requestID)
 		return err
 	}
 	// A cancelled partial write cannot safely share the stream with later frames.
@@ -127,7 +128,6 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	stopWrite()
 	<-c.writeGate
 	if err != nil {
-		c.removePending(requestID)
 		c.fail(err)
 		return fmt.Errorf("ipc: send request %s: %w", requestID, err)
 	}
@@ -148,10 +148,8 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 		}
 		return nil
 	case <-ctx.Done():
-		c.removePending(requestID)
 		return ctx.Err()
 	case <-c.done:
-		c.removePending(requestID)
 		if err := c.Err(); err != nil {
 			return err
 		}
@@ -159,10 +157,14 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	}
 }
 
-func (c *Conn) removePending(requestID string) {
+func (c *Conn) removePending(requestID string, call chan callResult) {
 	c.mu.Lock()
-	delete(c.pending, requestID)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	// The reader can complete this call before the caller observes cancellation.
+	// Cleanup must leave a newer replay of the same RequestID in place.
+	if c.pending[requestID] == call {
+		delete(c.pending, requestID)
+	}
 }
 
 func (c *Conn) readLoop() {

@@ -196,18 +196,31 @@ func (l *requestLedger) expireClients(now uint64) bool {
 	released := false
 	for i := 0; i < l.layout.clients; i++ {
 		client := l.data[i*l.layout.clientSize : (i+1)*l.layout.clientSize]
-		last := binary.LittleEndian.Uint64(client[16:24])
-		if loadState(client) != ledgerClientActive || now <= last || now-last <= l.layout.retentionNS {
+		if loadState(client) != ledgerClientActive {
 			continue
 		}
+		last := binary.LittleEndian.Uint64(client[16:24])
+		pending := false
 		for i := 0; i < l.layout.entries; i++ {
-			if loadState(l.record(client, i)) == ledgerReserved ||
-				loadState(l.record(client, i)) == ledgerPrepared {
-				client = nil
-				break
+			row := l.record(client, i)
+			switch loadState(row) {
+			case ledgerPrepared:
+				pending = true
+			case ledgerReserved:
+				created := binary.LittleEndian.Uint64(row[16:24])
+				if now <= created || now-created <= l.layout.retentionNS {
+					pending = true
+					continue
+				}
+				response := ledgerResponse{ErrorCode: CodeRequestExpired, ErrorMessage: "unresolved request expired"}
+				if err := l.resolve(ledgerTicket{client: client, row: row}, response); err != nil {
+					pending = true
+					continue
+				}
+				released = true
 			}
 		}
-		if client != nil {
+		if !pending && now > last && now-last > l.layout.retentionNS {
 			storeState(client, 0)
 			released = true
 		}

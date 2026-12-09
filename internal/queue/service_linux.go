@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"triggerEngine/internal/ipc"
+	"triggerEngine/internal/process"
 )
 
 type queueService struct {
@@ -29,7 +30,7 @@ func Run(ctx context.Context, path string) error {
 	if cfg.Idempotency.MaxClientInstances >= uint64(int(^uint(0)>>1)) {
 		return queueError(CodeInvalidArgument, "Queue Registry capacity overflows")
 	}
-	storage, err := openQueueStorage(cfg, identity, int(cfg.Idempotency.MaxClientInstances)+1)
+	storage, err := openQueueStorageChecked(cfg, identity, int(cfg.Idempotency.MaxClientInstances)+1, process.Check)
 	if err != nil {
 		return err
 	}
@@ -150,6 +151,9 @@ func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (
 	if cached != nil {
 		return s.replay(peer, req.MessageType, cached, now)
 	}
+	if s.storage.beforeRequest != nil {
+		s.storage.beforeRequest(req.MessageType)
+	}
 	result, err := s.dispatch(peer, req, ticket, now)
 	var qerr *Error
 	if loadState(ticket.row) == ledgerPrepared || (errors.As(err, &qerr) && qerr.Code == CodeQueueRecoveryFailed) {
@@ -177,9 +181,12 @@ func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (
 	if err != nil {
 		return nil, queueRPCError(err)
 	}
-	if err := s.reclaim(); err != nil {
-		s.fault = err
-		return nil, queueRPCError(err)
+	switch req.MessageType {
+	case "ACK", "REJECT", "RETIRE_TASK_OUTPUT", "TRANSFER":
+		if err := s.reclaim(); err != nil {
+			s.fault = err
+			return nil, queueRPCError(err)
+		}
 	}
 	return result, nil
 }

@@ -2,11 +2,14 @@ package process
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
 )
+
+var ErrExited = errors.New("process has exited")
 
 func BootID() (string, error) {
 	data, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
@@ -39,8 +42,11 @@ func StartTicks(pid int) (uint64, error) {
 		return 0, fmt.Errorf("invalid /proc/%d/stat comm", pid)
 	}
 	fields := strings.Fields(string(data[end+1:]))
-	if len(fields) <= 19 || fields[0] == "Z" || fields[0] == "X" || fields[0] == "x" {
-		return 0, fmt.Errorf("process %d has exited or has unreadable start ticks", pid)
+	if len(fields) <= 19 {
+		return 0, fmt.Errorf("invalid /proc/%d/stat fields", pid)
+	}
+	if fields[0] == "Z" || fields[0] == "X" || fields[0] == "x" {
+		return 0, ErrExited
 	}
 	start, err := strconv.ParseUint(fields[19], 10, 64)
 	if err != nil || start == 0 {
@@ -54,6 +60,17 @@ func ID(boot string, pid int, ticks uint64) string {
 }
 
 func Alive(pid int, ticks uint64) bool {
+	alive, err := Check(pid, ticks)
+	return err == nil && alive
+}
+
+func Check(pid int, ticks uint64) (bool, error) {
 	start, err := StartTicks(pid)
-	return err == nil && start == ticks
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrExited) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return start == ticks, nil
 }

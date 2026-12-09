@@ -13,18 +13,27 @@ import (
 )
 
 type queueStorage struct {
-	mu       sync.Mutex
-	cfg      config.QueueProcessConfig
-	identity controlIdentity
-	instance *queueInstance
-	registry *registryMemory
-	journal  *transferJournal
-	ledger   *requestLedger
-	input    *laneMemory
-	outputs  map[string]*laneMemory
+	mu                sync.Mutex
+	cfg               config.QueueProcessConfig
+	identity          controlIdentity
+	instance          *queueInstance
+	registry          *registryMemory
+	journal           *transferJournal
+	ledger            *requestLedger
+	input             *laneMemory
+	outputs           map[string]*laneMemory
+	afterJournalState func(uint32)
+	beforeRequest     func(string)
+	checkProcess      func(int, uint64) (bool, error)
 }
 
 func openQueueStorage(cfg config.QueueProcessConfig, identity controlIdentity, registrySlots int) (*queueStorage, error) {
+	return openQueueStorageChecked(cfg, identity, registrySlots, nil)
+}
+
+func openQueueStorageChecked(cfg config.QueueProcessConfig, identity controlIdentity, registrySlots int,
+	checkProcess func(int, uint64) (bool, error),
+) (*queueStorage, error) {
 	layout, input, err := taskInputStorage(cfg)
 	if err != nil {
 		return nil, err
@@ -49,7 +58,9 @@ func openQueueStorage(cfg config.QueueProcessConfig, identity controlIdentity, r
 	if err != nil {
 		return nil, err
 	}
-	storage := &queueStorage{cfg: cfg, identity: identity, instance: instance, outputs: make(map[string]*laneMemory)}
+	storage := &queueStorage{
+		cfg: cfg, identity: identity, instance: instance, outputs: make(map[string]*laneMemory), checkProcess: checkProcess,
+	}
 	if err := storage.openInput(layout, input, registryEnd); err != nil {
 		return nil, errors.Join(err, storage.close())
 	}

@@ -116,11 +116,8 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		if err != nil {
 			return nil, err
 		}
-		sub, err := subscriptions.consumer(TaskInputQueueID, "", peer)
-		if err != nil {
-			return nil, err
-		}
-		result, err := storage.transfer(input, sub.id, subscriptions.hasConsumer(input.TargetQueueID), now)
+		sub, _ := subscriptions.consumer(TaskInputQueueID, "", peer)
+		result, err := storage.transferCommitted(input, sub.id, subscriptions.hasConsumer(input.TargetQueueID), now, ticket)
 		if err == nil {
 			if lane := storage.outputs[input.TargetQueueID]; result.Status == TransferCommitted && lane != nil {
 				subscriptions.publish(lane, input.TargetQueueID, EventReadable)

@@ -254,8 +254,9 @@ const (
 )
 
 type Error struct {
-	Code    string
-	Message string
+	Code      string
+	Message   string
+	RequestID string
 }
 
 func (e *Error) Error() string {

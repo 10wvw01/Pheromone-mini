@@ -92,6 +92,7 @@ func (c *Client) Resume(ctx context.Context) error {
 }
 
 func (c *Client) call(ctx context.Context, conn *ipc.Conn, result any) error {
+	requestID := c.pending.RequestID
 	err := conn.CallQueue(ctx, *c.pending, result)
 	var remote *ipc.RemoteError
 	switch {
@@ -102,7 +103,7 @@ func (c *Client) call(ctx context.Context, conn *ipc.Conn, result any) error {
 		if remote.Code != CodeRequestLedgerFull {
 			c.pending = nil
 		}
-		return &Error{Code: remote.Code, Message: remote.Message}
+		return &Error{Code: remote.Code, Message: remote.Message, RequestID: requestID}
 	case errors.Is(err, ipc.ErrFrameTooBig) || errors.Is(err, ipc.ErrInvalidEnvelope):
 		c.pending = nil
 		// The server never admitted this sequence. A fresh identity avoids

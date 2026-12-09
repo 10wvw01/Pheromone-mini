@@ -8,6 +8,10 @@ import (
 )
 
 func (s *queueStorage) transfer(req TransferRequest, sourceSubscription string, targetSubscribed bool, now uint64) (TransferResult, error) {
+	return s.transferCommitted(req, sourceSubscription, targetSubscribed, now, ledgerTicket{})
+}
+
+func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription string, targetSubscribed bool, now uint64, ticket ledgerTicket) (TransferResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -32,6 +36,9 @@ func (s *queueStorage) transfer(req TransferRequest, sourceSubscription string, 
 		}
 		return s.resumeTransfer(existing, record)
 	}
+	if sourceSubscription == "" {
+		return TransferResult{}, queueError(CodeSubscriptionRequired, "Task Input requires a CONSUMER subscription")
+	}
 	source, err := s.input.deliverySlot(req.SourceDeliveryID)
 	if err != nil {
 		return TransferResult{}, err
@@ -51,6 +58,9 @@ func (s *queueStorage) transfer(req TransferRequest, sourceSubscription string, 
 	}
 	if !targetSubscribed {
 		return TransferResult{}, queueError(CodeQueueUnsubscribed, "target has no CONSUMER")
+	}
+	if s.ownerExited(req.TargetQueueID) {
+		return TransferResult{}, queueError(CodeQueueRetired, "target process has exited")
 	}
 	idx, seq, err := nextOutputSlot(lane)
 	if err != nil {
@@ -73,7 +83,13 @@ func (s *queueStorage) transfer(req TransferRequest, sourceSubscription string, 
 	}
 	// Publish the recoverable intent before mutating the selected destination
 	// slot. No other writer can reserve it while the storage lock is held.
+	if ticket.row != nil {
+		if err := s.ledger.bindTransfer(ticket, &record); err != nil {
+			return TransferResult{}, err
+		}
+	}
 	writeTransferRecord(free, record)
+	s.journalStage(journalPrepared)
 	return s.resumeTransfer(free, record)
 }
 
@@ -160,6 +176,10 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "Transfer Journal target slot sequence differs")
 	}
 	laneActiveNow := loadState(lane.data[laneStateOffset:]) == laneActive
+	if laneActiveNow && s.ownerExited(result.TargetQueueID) {
+		storeState(lane.data[laneStateOffset:], laneRetiring)
+		laneActiveNow = false
+	}
 	if state <= journalDestStaged && !laneActiveNow {
 		if (sourceState != SlotLeased && sourceState != SlotRejected) || (targetState != SlotFree && targetState != SlotWriting) {
 			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during Transfer abort")
@@ -182,6 +202,7 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 			return TransferResult{}, err
 		}
 		storeState(row, journalDestStaged)
+		s.journalStage(journalDestStaged)
 		state, targetState = journalDestStaged, SlotWriting
 	}
 	storedID, storedPayload, err := checkSlotPayload(target)
@@ -189,11 +210,17 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 		crc32.Checksum(storedPayload, controlChecksumTable) != record.targetPayloadChecksum {
 		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "staged Transfer destination failed payload validation")
 	}
+	if state == journalDestStaged && laneActiveNow && s.ownerExited(result.TargetQueueID) {
+		storeState(lane.data[laneStateOffset:], laneRetiring)
+		storeState(row, journalAborting)
+		return finishTransferAbort(row, source, target, result)
+	}
 	if state == journalDestStaged {
 		if sourceState != SlotLeased || targetState != SlotWriting {
 			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during DEST_STAGED")
 		}
 		storeState(row, journalCommitted)
+		s.journalStage(journalCommitted)
 		state = journalCommitted
 	}
 	if state == journalCommitted {
@@ -202,6 +229,7 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 		}
 		commitSettlement(source, SlotAcked, "")
 		storeState(row, journalSourceAcked)
+		s.journalStage(journalSourceAcked)
 		sourceState = SlotAcked
 	}
 	if sourceState != SlotAcked {
@@ -229,6 +257,7 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 	}
 	binary.LittleEndian.PutUint64(lane.data[64:72], max(record.targetSequence, binary.LittleEndian.Uint64(lane.data[64:72])))
 	storeState(row, journalPublished)
+	s.journalStage(journalPublished)
 	result.Status = TransferCommitted
 	return result, nil
 }
@@ -274,9 +303,38 @@ func (s *queueStorage) recoverTransfers() error {
 		if err != nil {
 			return err
 		}
-		if _, err := s.resumeTransfer(row, record); err != nil {
+		result, err := s.resumeTransfer(row, record)
+		if err != nil {
+			return err
+		}
+		if err := s.ledger.resolveTransfer(record, result); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *queueStorage) journalStage(state uint32) {
+	if s.afterJournalState != nil {
+		s.afterJournalState(state)
+	}
+}
+
+// The Node owns normal liveness monitoring. When Queue is recovering a
+// logged target, a confirmed PID exit also prevents committing to a dead lane
+// before Node can reconnect and send Retire. An unreadable /proc is inconclusive.
+func (s *queueStorage) ownerExited(queueID string) bool {
+	if s.checkProcess == nil {
+		return false
+	}
+	records, err := s.registry.read()
+	if err != nil {
+		return false
+	}
+	record, exists := records[queueID]
+	if !exists {
+		return false
+	}
+	alive, err := s.checkProcess(int(record.pid), record.startTicks)
+	return err == nil && !alive
 }

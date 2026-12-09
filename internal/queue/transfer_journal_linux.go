@@ -19,7 +19,7 @@ const (
 	journalAborting
 )
 
-const journalRecordSize = 272
+const journalRecordSize = 328
 
 type transferJournal struct {
 	data []byte
@@ -33,6 +33,10 @@ type transferRecord struct {
 	targetIndex           uint32
 	targetPayloadLength   uint32
 	targetPayloadChecksum uint32
+	requestClientIndex    uint32
+	requestRecordIndex    uint32
+	requestSequence       uint64
+	requestFingerprint    [32]byte
 }
 
 func (j *transferJournal) find(sourceDeliveryID string) (existing []byte, free []byte, err error) {
@@ -69,7 +73,11 @@ func writeTransferRecord(row []byte, record transferRecord) {
 	binary.LittleEndian.PutUint32(row[36:40], uint32(len(record.sourceDeliveryID)))
 	binary.LittleEndian.PutUint32(row[40:44], uint32(len(record.targetProcessID)))
 	copy(row[48:144], record.sourceDeliveryID)
-	copy(row[144:], record.targetProcessID)
+	copy(row[144:272], record.targetProcessID)
+	binary.LittleEndian.PutUint32(row[272:276], record.requestClientIndex)
+	binary.LittleEndian.PutUint32(row[276:280], record.requestRecordIndex)
+	binary.LittleEndian.PutUint64(row[280:288], record.requestSequence)
+	copy(row[288:320], record.requestFingerprint[:])
 	binary.LittleEndian.PutUint32(row[4:8], crc32.Checksum(row[8:], controlChecksumTable))
 	storeState(row, journalPrepared)
 }
@@ -88,6 +96,10 @@ func readTransferRecord(row []byte) (transferRecord, error) {
 		targetGeneration: binary.LittleEndian.Uint64(row[8:16]), targetSequence: binary.LittleEndian.Uint64(row[16:24]),
 		targetIndex: binary.LittleEndian.Uint32(row[24:28]), targetPayloadLength: binary.LittleEndian.Uint32(row[28:32]),
 		targetPayloadChecksum: binary.LittleEndian.Uint32(row[32:36]),
+		requestClientIndex:    binary.LittleEndian.Uint32(row[272:276]),
+		requestRecordIndex:    binary.LittleEndian.Uint32(row[276:280]),
+		requestSequence:       binary.LittleEndian.Uint64(row[280:288]),
+		requestFingerprint:    [32]byte(row[288:320]),
 	}
 	if record.targetGeneration == 0 || record.targetSequence == 0 || record.targetPayloadLength == 0 ||
 		!utf8.ValidString(record.targetProcessID) || strings.ContainsAny(record.targetProcessID, "/\x00") {

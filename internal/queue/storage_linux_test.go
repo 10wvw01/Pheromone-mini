@@ -195,3 +195,29 @@ func TestQueueStorageReopensRegisteredOutput(t *testing.T) {
 		t.Fatalf("changed output capacity = %v", err)
 	}
 }
+
+func TestQueueRecoveryDiscardsOrphanWritingSlot(t *testing.T) {
+	cfg := testStorageConfig(t, "orphan")
+	storage, err := openQueueStorage(cfg, controlIdentity{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer storage.close()
+	if err := storage.input.stageSlot(0, 1, "epoch:1", []byte("unpublished")); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := storage.input.slot(0)
+	row[slotHeaderSize] ^= 1
+	if err := storage.close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openQueueStorage(cfg, controlIdentity{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	row, _ = reopened.input.slot(0)
+	if state := loadState(row); state != SlotFree {
+		t.Fatalf("corrupt unpublished slot state = %d", state)
+	}
+}

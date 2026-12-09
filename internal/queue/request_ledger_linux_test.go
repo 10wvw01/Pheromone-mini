@@ -91,3 +91,38 @@ func TestRequestLedgerPersistsResultsAndWatermark(t *testing.T) {
 	_, _, err = ledger.admit(secondReq, late)
 	assertCode(err, CodeRequestExpired)
 }
+
+func TestRequestLedgerFullDoesNotConsumeRequestID(t *testing.T) {
+	layout := requestLedgerLayout{
+		clients: 1, entries: 1, clientSize: ledgerClientHeader + 512, recordSize: 512, retentionNS: 100, outstanding: 1, window: 2,
+	}
+	data := make([]byte, layout.clientSize)
+	ledger, err := openRequestLedger(data, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestA := ipc.IncomingRequest{
+		ClientInstanceID: "a", RequestSequence: 1, RequestCreatedMonotonicRawNS: 1, MessageType: "TRY_WRITE", Payload: []byte("{}"),
+	}
+	requestB := requestA
+	requestB.ClientInstanceID = "b"
+	requestB.RequestCreatedMonotonicRawNS = 90
+	a, _, err := ledger.admit(requestA, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ledger.resolve(a, ledgerResponse{Payload: []byte("{}")}); err != nil {
+		t.Fatal(err)
+	}
+	checkQueueCode(t, func() error {
+		_, _, err := ledger.admit(requestB, 90)
+		return err
+	}(), CodeRequestLedgerFull)
+	if !ledger.expireClients(102) {
+		t.Fatal("expired client did not release capacity")
+	}
+	b, result, err := ledger.admit(requestB, 102)
+	if err != nil || result != nil || b.row == nil {
+		t.Fatalf("original unadmitted request could not enter Ledger = %+v, %v", result, err)
+	}
+}

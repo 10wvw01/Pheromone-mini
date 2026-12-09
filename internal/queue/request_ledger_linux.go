@@ -340,3 +340,50 @@ func openRequestLedger(region []byte, layout requestLedgerLayout) (*requestLedge
 	}
 	return ledger, nil
 }
+
+func (l *requestLedger) bindTransfer(ticket ledgerTicket, record *transferRecord) error {
+	for i := 0; i < l.layout.clients; i++ {
+		client := l.data[i*l.layout.clientSize : (i+1)*l.layout.clientSize]
+		if &client[0] != &ticket.client[0] {
+			continue
+		}
+		for j := 0; j < l.layout.entries; j++ {
+			if &l.record(client, j)[0] != &ticket.row[0] {
+				continue
+			}
+			if uint64(i) >= math.MaxUint32 || uint64(j) > math.MaxUint32 {
+				return queueError(CodeQueueRecoveryFailed, "Transfer Request Ledger index exceeds ABI")
+			}
+			record.requestClientIndex = uint32(i) + 1
+			record.requestRecordIndex = uint32(j)
+			record.requestSequence = binary.LittleEndian.Uint64(ticket.row[8:16])
+			record.requestFingerprint = [32]byte(ticket.row[24:56])
+			return nil
+		}
+	}
+	return queueError(CodeQueueRecoveryFailed, "Transfer Request Ledger ticket is missing")
+}
+
+func (l *requestLedger) resolveTransfer(record transferRecord, result TransferResult) error {
+	if record.requestClientIndex == 0 {
+		return nil
+	}
+	i, j := uint64(record.requestClientIndex-1), uint64(record.requestRecordIndex)
+	if i >= uint64(l.layout.clients) || j >= uint64(l.layout.entries) || record.requestSequence == 0 {
+		return queueError(CodeQueueRecoveryFailed, "invalid Transfer Request Ledger reference")
+	}
+	client := l.data[int(i)*l.layout.clientSize : (int(i)+1)*l.layout.clientSize]
+	if loadState(client) != ledgerClientActive {
+		return nil
+	}
+	row := l.record(client, int(j))
+	if loadState(row) != ledgerReserved || binary.LittleEndian.Uint64(row[8:16]) != record.requestSequence ||
+		[32]byte(row[24:56]) != record.requestFingerprint {
+		return nil
+	}
+	payload, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return l.resolve(ledgerTicket{client: client, row: row}, ledgerResponse{Payload: payload})
+}

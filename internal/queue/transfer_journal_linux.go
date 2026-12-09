@@ -1,0 +1,97 @@
+package queue
+
+import (
+	"encoding/binary"
+	"hash/crc32"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	journalFree = iota
+	journalWriting
+	journalPrepared
+	journalDestStaged
+	journalCommitted
+	journalSourceAcked
+	journalAborted
+	journalPublished
+	journalAborting
+)
+
+const journalRecordSize = 272
+
+type transferJournal struct {
+	data []byte
+}
+
+type transferRecord struct {
+	sourceDeliveryID      string
+	targetProcessID       string
+	targetGeneration      uint64
+	targetSequence        uint64
+	targetIndex           uint32
+	targetPayloadLength   uint32
+	targetPayloadChecksum uint32
+}
+
+func (j *transferJournal) find(sourceDeliveryID string) (existing []byte, free []byte, err error) {
+	for offset := 0; offset < len(j.data); offset += journalRecordSize {
+		row := j.data[offset : offset+journalRecordSize]
+		switch loadState(row) {
+		case journalFree:
+			if free == nil {
+				free = row
+			}
+		case journalWriting:
+			return nil, nil, queueError(CodeQueueRecoveryFailed, "unresolved Transfer Journal write")
+		default:
+			record, err := readTransferRecord(row)
+			if err != nil {
+				return nil, nil, err
+			}
+			if record.sourceDeliveryID == sourceDeliveryID {
+				existing = row
+			}
+		}
+	}
+	return existing, free, nil
+}
+
+func writeTransferRecord(row []byte, record transferRecord) {
+	storeState(row, journalWriting)
+	clear(row[4:])
+	binary.LittleEndian.PutUint64(row[8:16], record.targetGeneration)
+	binary.LittleEndian.PutUint64(row[16:24], record.targetSequence)
+	binary.LittleEndian.PutUint32(row[24:28], record.targetIndex)
+	binary.LittleEndian.PutUint32(row[28:32], record.targetPayloadLength)
+	binary.LittleEndian.PutUint32(row[32:36], record.targetPayloadChecksum)
+	binary.LittleEndian.PutUint32(row[36:40], uint32(len(record.sourceDeliveryID)))
+	binary.LittleEndian.PutUint32(row[40:44], uint32(len(record.targetProcessID)))
+	copy(row[48:144], record.sourceDeliveryID)
+	copy(row[144:], record.targetProcessID)
+	binary.LittleEndian.PutUint32(row[4:8], crc32.Checksum(row[8:], controlChecksumTable))
+	storeState(row, journalPrepared)
+}
+
+func readTransferRecord(row []byte) (transferRecord, error) {
+	state := loadState(row)
+	sourceLen := binary.LittleEndian.Uint32(row[36:40])
+	targetLen := binary.LittleEndian.Uint32(row[40:44])
+	if state < journalPrepared || state > journalAborting || sourceLen == 0 || sourceLen > 96 ||
+		targetLen == 0 || targetLen > 128 ||
+		binary.LittleEndian.Uint32(row[4:8]) != crc32.Checksum(row[8:], controlChecksumTable) {
+		return transferRecord{}, queueError(CodeQueueRecoveryFailed, "invalid Transfer Journal state, lengths or checksum")
+	}
+	record := transferRecord{
+		sourceDeliveryID: string(row[48 : 48+sourceLen]), targetProcessID: string(row[144 : 144+targetLen]),
+		targetGeneration: binary.LittleEndian.Uint64(row[8:16]), targetSequence: binary.LittleEndian.Uint64(row[16:24]),
+		targetIndex: binary.LittleEndian.Uint32(row[24:28]), targetPayloadLength: binary.LittleEndian.Uint32(row[28:32]),
+		targetPayloadChecksum: binary.LittleEndian.Uint32(row[32:36]),
+	}
+	if record.targetGeneration == 0 || record.targetSequence == 0 || record.targetPayloadLength == 0 ||
+		!utf8.ValidString(record.targetProcessID) || strings.ContainsAny(record.targetProcessID, "/\x00") {
+		return transferRecord{}, queueError(CodeQueueRecoveryFailed, "invalid Transfer Journal target")
+	}
+	return record, nil
+}

@@ -1,0 +1,282 @@
+package queue
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"hash/crc32"
+	"math"
+)
+
+func (s *queueStorage) transfer(req TransferRequest, sourceSubscription string, targetSubscribed bool, now uint64) (TransferResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if req.SourceQueueID != TaskInputQueueID || req.TargetQueueID != outputQueuePrefix+req.TargetProcessID ||
+		req.TargetProcessID == "" || req.TargetQueueGeneration == 0 {
+		return TransferResult{}, queueError(CodeInvalidArgument, "Transfer requires a Task Input source and its target's Task Output")
+	}
+	if req.SourceQueueGeneration != s.input.layout.generation {
+		return TransferResult{}, queueError(CodeQueueGenerationMismatch, "source Queue Generation differs")
+	}
+	existing, free, err := s.journal.find(req.SourceDeliveryID)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	if existing != nil {
+		record, err := readTransferRecord(existing)
+		if err != nil {
+			return TransferResult{}, err
+		}
+		if record.targetGeneration != req.TargetQueueGeneration || record.targetProcessID != req.TargetProcessID {
+			return TransferResult{}, queueError(CodeTransferIDConflict, "Transfer already fixed a different target")
+		}
+		return s.resumeTransfer(existing, record)
+	}
+	source, err := s.input.deliverySlot(req.SourceDeliveryID)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	if err := checkLease(source, sourceSubscription, now); err != nil {
+		return TransferResult{}, err
+	}
+	lane := s.outputs[req.TargetQueueID]
+	if lane == nil {
+		return TransferResult{}, queueError(CodeQueueNotFound, "target Task Output is not mapped")
+	}
+	if lane.layout.generation != req.TargetQueueGeneration {
+		return TransferResult{}, queueError(CodeQueueGenerationMismatch, "target Queue Generation differs")
+	}
+	if loadState(lane.data[laneStateOffset:]) != laneActive {
+		return TransferResult{}, queueError(CodeQueueRetired, "target Task Output is not ACTIVE")
+	}
+	if !targetSubscribed {
+		return TransferResult{}, queueError(CodeQueueUnsubscribed, "target has no CONSUMER")
+	}
+	idx, seq, err := nextOutputSlot(lane)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	if free == nil {
+		return TransferResult{}, queueError(CodeTransferJournalFull, "Transfer Journal has no free record")
+	}
+	_, payload, err := transferPayload(source, req.TargetProcessID)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	if uint64(len(payload)) > uint64(lane.layout.payload) {
+		return TransferResult{}, queueError(CodeMessageTooLarge, "target payload exceeds slot capacity")
+	}
+	record := transferRecord{
+		sourceDeliveryID: req.SourceDeliveryID, targetProcessID: req.TargetProcessID, targetGeneration: req.TargetQueueGeneration,
+		targetSequence: seq, targetIndex: idx, targetPayloadLength: uint32(len(payload)),
+		targetPayloadChecksum: crc32.Checksum(payload, controlChecksumTable),
+	}
+	// Publish the recoverable intent before mutating the selected destination
+	// slot. No other writer can reserve it while the storage lock is held.
+	writeTransferRecord(free, record)
+	return s.resumeTransfer(free, record)
+}
+
+func nextOutputSlot(lane *laneMemory) (uint32, uint64, error) {
+	free := lane.layout.capacity
+	sequence := binary.LittleEndian.Uint64(lane.data[64:72])
+	for index := uint32(0); index < lane.layout.capacity; index++ {
+		row, _ := lane.slot(index)
+		switch loadState(row) {
+		case SlotFree:
+			if free == lane.layout.capacity {
+				free = index
+			}
+		case SlotWriting:
+			return 0, 0, queueError(CodeQueueRecoveryFailed, "Task Output contains an unresolved WRITING slot")
+		default:
+			sequence = max(sequence, binary.LittleEndian.Uint64(row[slotSequenceOffset:]))
+		}
+	}
+	if free == lane.layout.capacity {
+		return 0, 0, queueError(CodeQueueFull, "target Task Output has no free slot")
+	}
+	if sequence == math.MaxUint64 {
+		return 0, 0, queueError(CodeQueueRecoveryFailed, "Task Output sequence exhausted")
+	}
+	return free, sequence + 1, nil
+}
+
+func transferPayload(source []byte, targetProcessID string) (string, []byte, error) {
+	taskID, payload, err := checkSlotPayload(source)
+	if err != nil {
+		return "", nil, err
+	}
+	var task ForwardTask
+	if err := json.Unmarshal(payload, &task); err != nil || task.TaskID != taskID || task.TargetProcessID != "" {
+		return "", nil, queueError(CodeQueueRecoveryFailed, "invalid source ForwardTask")
+	}
+	task.TargetProcessID = targetProcessID
+	encoded, err := json.Marshal(task)
+	return taskID, encoded, err
+}
+
+func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (TransferResult, error) {
+	source, err := s.input.deliverySlot(record.sourceDeliveryID)
+	if err != nil {
+		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid Transfer Journal source: %v", err)
+	}
+	taskID, payload, err := transferPayload(source, record.targetProcessID)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	if uint64(len(payload)) != uint64(record.targetPayloadLength) ||
+		crc32.Checksum(payload, controlChecksumTable) != record.targetPayloadChecksum {
+		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "Transfer Journal payload reference differs")
+	}
+	result := TransferResult{
+		TransferID: TaskInputQueueID + "#" + record.sourceDeliveryID,
+		TaskID:     taskID, SourceQueueID: TaskInputQueueID, SourceDeliveryID: record.sourceDeliveryID,
+		TargetQueueID: outputQueuePrefix + record.targetProcessID, TargetQueueGeneration: record.targetGeneration,
+	}
+	state := loadState(row)
+	if state == journalPublished || state == journalAborted {
+		wantSource := SlotAcked
+		result.Status = TransferCommitted
+		if state == journalAborted {
+			wantSource, result.Status = SlotRejected, TransferAborted
+		}
+		if loadState(source) != wantSource {
+			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "terminal Transfer Journal has an unsettled source")
+		}
+		return result, nil
+	}
+	lane := s.outputs[result.TargetQueueID]
+	if lane == nil || lane.layout.generation != record.targetGeneration {
+		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "Transfer Journal target is missing or has changed generation")
+	}
+	target, err := lane.slot(record.targetIndex)
+	if err != nil {
+		return TransferResult{}, err
+	}
+	targetState, sourceState := loadState(target), loadState(source)
+	if state != journalPrepared && state != journalAborting && (targetState == SlotFree ||
+		binary.LittleEndian.Uint64(target[slotSequenceOffset:]) != record.targetSequence) {
+		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "Transfer Journal target slot sequence differs")
+	}
+	laneActiveNow := loadState(lane.data[laneStateOffset:]) == laneActive
+	if state <= journalDestStaged && !laneActiveNow {
+		if (sourceState != SlotLeased && sourceState != SlotRejected) || (targetState != SlotFree && targetState != SlotWriting) {
+			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during Transfer abort")
+		}
+		// Persist the abort decision before freeing the reservation. Recovery
+		// repeats settlement for this intermediate state.
+		storeState(row, journalAborting)
+		return finishTransferAbort(row, source, target, result)
+	}
+	if state == journalAborting {
+		return finishTransferAbort(row, source, target, result)
+	}
+	if state == journalPrepared {
+		if sourceState != SlotLeased || (targetState != SlotFree && targetState != SlotWriting) {
+			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during PREPARED")
+		}
+		// A partial WRITING slot is unpublished and belongs to this intent.
+		storeState(target, SlotFree)
+		if err := lane.stageSlot(record.targetIndex, record.targetSequence, taskID, payload); err != nil {
+			return TransferResult{}, err
+		}
+		storeState(row, journalDestStaged)
+		state, targetState = journalDestStaged, SlotWriting
+	}
+	storedID, storedPayload, err := checkSlotPayload(target)
+	if err != nil || storedID != taskID || uint64(len(storedPayload)) != uint64(record.targetPayloadLength) ||
+		crc32.Checksum(storedPayload, controlChecksumTable) != record.targetPayloadChecksum {
+		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "staged Transfer destination failed payload validation")
+	}
+	if state == journalDestStaged {
+		if sourceState != SlotLeased || targetState != SlotWriting {
+			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during DEST_STAGED")
+		}
+		storeState(row, journalCommitted)
+		state = journalCommitted
+	}
+	if state == journalCommitted {
+		if (sourceState != SlotLeased && sourceState != SlotAcked) || targetState != SlotWriting {
+			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during COMMITTED")
+		}
+		commitSettlement(source, SlotAcked, "")
+		storeState(row, journalSourceAcked)
+		sourceState = SlotAcked
+	}
+	if sourceState != SlotAcked {
+		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "SOURCE_ACKED Transfer has an unsettled source")
+	}
+	switch targetState {
+	case SlotWriting:
+		if laneActiveNow {
+			if err := lane.publishSlot(record.targetIndex); err != nil {
+				return TransferResult{}, err
+			}
+		} else {
+			commitSettlement(target, SlotRejected, "TARGET_PROCESS_EXITED")
+		}
+	case SlotReady:
+		if !laneActiveNow {
+			commitSettlement(target, SlotRejected, "TARGET_PROCESS_EXITED")
+		}
+	case SlotRejected:
+		if laneActiveNow {
+			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "ACTIVE Task Output rejected an unpublished Transfer")
+		}
+	default:
+		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid target state during SOURCE_ACKED")
+	}
+	binary.LittleEndian.PutUint64(lane.data[64:72], max(record.targetSequence, binary.LittleEndian.Uint64(lane.data[64:72])))
+	storeState(row, journalPublished)
+	result.Status = TransferCommitted
+	return result, nil
+}
+
+func finishTransferAbort(row, source, target []byte, result TransferResult) (TransferResult, error) {
+	if (loadState(source) != SlotLeased && loadState(source) != SlotRejected) ||
+		(loadState(target) != SlotFree && loadState(target) != SlotWriting) {
+		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during Transfer abort")
+	}
+	commitSettlement(source, SlotRejected, "TARGET_PROCESS_EXITED")
+	storeState(target, SlotFree)
+	storeState(row, journalAborted)
+	result.Status = TransferAborted
+	return result, nil
+}
+
+func (s *queueStorage) recoverTransfers() error {
+	seen := make(map[string]struct{})
+	for offset := 0; offset < len(s.journal.data); offset += journalRecordSize {
+		row := s.journal.data[offset : offset+journalRecordSize]
+		switch loadState(row) {
+		case journalFree:
+			continue
+		case journalWriting:
+			storeState(row, journalFree)
+			continue
+		}
+		record, err := readTransferRecord(row)
+		if err != nil {
+			return err
+		}
+		if _, duplicate := seen[record.sourceDeliveryID]; duplicate {
+			return queueError(CodeQueueRecoveryFailed, "duplicate source DeliveryID in Transfer Journal")
+		}
+		seen[record.sourceDeliveryID] = struct{}{}
+	}
+	for offset := 0; offset < len(s.journal.data); offset += journalRecordSize {
+		row := s.journal.data[offset : offset+journalRecordSize]
+		if loadState(row) == journalFree {
+			continue
+		}
+		record, err := readTransferRecord(row)
+		if err != nil {
+			return err
+		}
+		if _, err := s.resumeTransfer(row, record); err != nil {
+			return err
+		}
+	}
+	return nil
+}

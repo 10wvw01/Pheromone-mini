@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"triggerEngine/internal/config"
+	"triggerEngine/internal/ipc"
 )
 
 type queueStorage struct {
@@ -17,6 +18,7 @@ type queueStorage struct {
 	identity controlIdentity
 	instance *queueInstance
 	registry *registryMemory
+	journal  *transferJournal
 	input    *laneMemory
 	outputs  map[string]*laneMemory
 }
@@ -29,15 +31,27 @@ func openQueueStorage(cfg config.QueueProcessConfig, identity controlIdentity, r
 	if registrySlots < 1 || registrySlots > (math.MaxInt-controlHeaderSize)/registryRecordSize {
 		return nil, queueError(CodeQueueRecoveryFailed, "invalid Queue Registry capacity")
 	}
-	instance, err := openQueueInstance(cfg.Instance, identity, controlHeaderSize+registrySlots*registryRecordSize)
+	registryEnd := controlHeaderSize + registrySlots*registryRecordSize
+	if cfg.TransferJournal.CapacityRecords > uint64((math.MaxInt-registryEnd)/journalRecordSize) {
+		return nil, queueError(CodeQueueRecoveryFailed, "invalid Transfer Journal capacity")
+	}
+	controlSize := registryEnd + int(cfg.TransferJournal.CapacityRecords)*journalRecordSize
+	instance, err := openQueueInstance(cfg.Instance, identity, controlSize)
 	if err != nil {
 		return nil, err
 	}
 	storage := &queueStorage{cfg: cfg, identity: identity, instance: instance, outputs: make(map[string]*laneMemory)}
-	if err := storage.openInput(layout, input); err != nil {
+	if err := storage.openInput(layout, input, registryEnd); err != nil {
 		return nil, errors.Join(err, storage.close())
 	}
 	if err := storage.openOutputs(); err != nil {
+		return nil, errors.Join(err, storage.close())
+	}
+	storage.journal = &transferJournal{data: instance.control.data[registryEnd:]}
+	if err := storage.recoverTransfers(); err != nil {
+		return nil, errors.Join(err, storage.close())
+	}
+	if err := storage.recoverLanes(); err != nil {
 		return nil, errors.Join(err, storage.close())
 	}
 	return storage, nil
@@ -109,8 +123,8 @@ func taskInputStorage(cfg config.QueueProcessConfig) (laneLayout, registryRecord
 	return layout, registryRecord{kind: layout.kind, generation: layout.generation, capacity: layout.capacity, shmName: name}, nil
 }
 
-func (s *queueStorage) openInput(layout laneLayout, input registryRecord) error {
-	registry, err := openRegistryMemory(s.instance.control.data[controlHeaderSize:])
+func (s *queueStorage) openInput(layout laneLayout, input registryRecord, registryEnd int) error {
+	registry, err := openRegistryMemory(s.instance.control.data[controlHeaderSize:registryEnd])
 	if err != nil {
 		return err
 	}
@@ -208,4 +222,38 @@ func (s *queueStorage) close() error {
 		return err
 	}
 	return s.instance.close()
+}
+
+// Transfer recovery must run first. It consumes all referenced WRITING slots
+// before the remaining unpublished writes are discarded.
+func (s *queueStorage) recoverLanes() error {
+	now, err := ipc.MonotonicNowNS()
+	if err != nil {
+		return err
+	}
+	recoverLane(s.input, now)
+	records, err := s.registry.read()
+	if err != nil {
+		return err
+	}
+	for id, lane := range s.outputs {
+		recoverLane(lane, now)
+		if loadState(lane.data[laneStateOffset:]) != laneActive {
+			if err := s.finalizeRetiringOutput(records[id]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func recoverLane(lane *laneMemory, now uint64) {
+	for index := uint32(0); index < lane.layout.capacity; index++ {
+		slot, _ := lane.slot(index)
+		if loadState(slot) == SlotWriting {
+			storeState(slot, SlotFree)
+		} else {
+			expireLease(slot, now)
+		}
+	}
 }

@@ -156,7 +156,7 @@ func (s *queueStorage) listTaskOutputs() ([]QueueDescriptor, error) {
 // service must settle the Journal and terminate pending deliveries between them.
 func (s *queueStorage) beginOutputRetirement(req RetireTaskOutputRequest) (registryRecord, error) {
 	id := outputQueuePrefix + req.ProcessID
-	if req.QueueID != id || req.ProcessID == "" || strings.ContainsAny(req.ProcessID, "/\x00") || req.QueueGeneration == 0 {
+	if req.QueueID != id || req.ProcessID == "" || strings.ContainsAny(req.ProcessID, "/\x00") || req.QueueGeneration == 0 || req.ReasonCode == "" {
 		return registryRecord{}, queueError(CodeInvalidArgument, "invalid Task Output retirement identity")
 	}
 	records, err := s.registry.read()
@@ -217,4 +217,36 @@ func unlinkIfPresent(name string) error {
 		return nil
 	}
 	return err
+}
+
+func (s *queueStorage) retireTaskOutput(req RetireTaskOutputRequest) (QueueDescriptor, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entry, err := s.beginOutputRetirement(req)
+	if err != nil {
+		return QueueDescriptor{}, err
+	}
+	// Transfers share this lock. A previously interrupted internal operation
+	// might still own a reservation, so settle all references before unlink.
+	if err := s.recoverTransfers(); err != nil {
+		return QueueDescriptor{}, err
+	}
+	if err := s.finalizeRetiringOutput(entry); err != nil {
+		return QueueDescriptor{}, err
+	}
+	return s.descriptor(entry, QueueStateRetired), nil
+}
+
+func (s *queueStorage) finalizeRetiringOutput(entry registryRecord) error {
+	if lane := s.outputs[entry.queueID()]; lane != nil {
+		for index := uint32(0); index < lane.layout.capacity; index++ {
+			slot, _ := lane.slot(index)
+			switch loadState(slot) {
+			case SlotReady, SlotLeased:
+				commitSettlement(slot, SlotRejected, "TARGET_PROCESS_EXITED")
+			}
+		}
+	}
+	return s.finishOutputRetirement(entry)
 }

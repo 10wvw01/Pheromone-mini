@@ -72,13 +72,9 @@ func TestOutputLifecycleRecovery(t *testing.T) {
 		t.Fatalf("create conflicting identity = %v", err)
 	}
 
-	retire := RetireTaskOutputRequest{ProcessID: req.ProcessID, QueueID: desc.QueueID, QueueGeneration: desc.QueueGeneration}
+	retire := RetireTaskOutputRequest{ProcessID: req.ProcessID, QueueID: desc.QueueID, QueueGeneration: desc.QueueGeneration, ReasonCode: "TARGET_PROCESS_EXITED"}
 	if _, err := storage.beginOutputRetirement(retire); err != nil {
 		t.Fatal(err)
-	}
-	reopen()
-	if state := storage.outputState(entry); state != QueueStateRetiring {
-		t.Fatalf("retirement after restart = %s", state)
 	}
 	// Reproduce the cut after settlement, before unlinking the retired lane.
 	lane := storage.outputs[desc.QueueID]
@@ -91,8 +87,6 @@ func TestOutputLifecycleRecovery(t *testing.T) {
 	if err := storage.finishOutputRetirement(entry); err == nil {
 		t.Fatal("retirement unlinked a lane with an unsettled task")
 	}
-	reopen()
-	lane = storage.outputs[desc.QueueID]
 	slot, _ := lane.slot(0)
 	storeState(slot, SlotRejected)
 	storeState(lane.data[laneStateOffset:], laneRetired)

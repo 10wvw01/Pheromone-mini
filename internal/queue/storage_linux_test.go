@@ -2,6 +2,7 @@ package queue
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"os"
@@ -23,7 +24,7 @@ func testStorageConfig(t *testing.T, suffix string) config.QueueProcessConfig {
 	})
 	return config.QueueProcessConfig{
 		Instance: config.QueueInstanceConfig{
-			LockPath: filepath.Join(t.TempDir(), "queue.lock"), ControlSHMName: name + "_control", ABIVersion: 1,
+			LockPath: filepath.Join(t.TempDir(), "queue.lock"), ControlSHMName: name + "_control", ABIVersion: controlABIVersion,
 		},
 		TaskInput: config.QueueLaneConfig{CapacitySlots: 2},
 		Message:   config.QueueMessageConfig{MaxPayloadBytes: 256},
@@ -78,6 +79,7 @@ func TestQueueStorageReopensRegisteredInput(t *testing.T) {
 func TestQueueStorageCompletesInterruptedInputPublication(t *testing.T) {
 	cfg := testStorageConfig(t, "init")
 	identity := controlIdentity{bootID: [16]byte{1}, configDigest: [32]byte{2}}
+	identity.layoutDigest = storageLayoutDigest(cfg, 1)
 	instance, err := openQueueInstance(cfg.Instance, identity, controlHeaderSize+registryRecordSize)
 	if err != nil {
 		t.Fatal(err)
@@ -219,5 +221,42 @@ func TestQueueRecoveryDiscardsOrphanWritingSlot(t *testing.T) {
 	row, _ = reopened.input.slot(0)
 	if state := loadState(row); state != SlotFree {
 		t.Fatalf("corrupt unpublished slot state = %d", state)
+	}
+}
+
+func TestQueueRecoveryRejectsOldABIAndChangedPolicy(t *testing.T) {
+	cfg := testStorageConfig(t, "old-abi")
+	cfg.TaskInput.LeaseDurationMS = 1000
+	identity := controlIdentity{}
+	storage, err := openQueueStorage(cfg, identity, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.close(); err != nil {
+		t.Fatal(err)
+	}
+	changed := cfg
+	changed.TaskInput.LeaseDurationMS++
+	if _, err := openQueueStorage(changed, identity, 1); !IsCode(err, CodeQueueRecoveryFailed) {
+		t.Fatalf("different storage policy accepted without size change: %v", err)
+	}
+	storage, err = openQueueStorage(cfg, identity, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary.LittleEndian.PutUint32(storage.instance.control.data[8:12], 1)
+	if err := storage.close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openQueueStorage(cfg, identity, 1); !IsCode(err, CodeQueueRecoveryFailed) {
+		t.Fatalf("v1 Control SHM accepted: %v", err)
+	}
+	path, err := sharedMemoryPath(cfg.Instance.ControlSHMName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) < controlHeaderSize || binary.LittleEndian.Uint32(raw[8:12]) != 1 {
+		t.Fatalf("incompatible Control SHM was overwritten: %v", err)
 	}
 }

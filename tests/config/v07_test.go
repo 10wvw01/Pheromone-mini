@@ -34,7 +34,7 @@ const queueYAML = `queue:
   instance:
     lock_path: /run/pheromone/queue.lock
     control_shm_name: /pheromone_q_v1_control
-    abi_version: 1
+    abi_version: 2
   task_input:
     capacity_slots: 128
     max_inflight: 16

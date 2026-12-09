@@ -152,7 +152,7 @@ func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (
 		return s.replay(peer, req.MessageType, cached, now)
 	}
 	if s.storage.beforeRequest != nil {
-		s.storage.beforeRequest(req.MessageType)
+		s.storage.beforeRequest(req)
 	}
 	result, err := s.dispatch(peer, req, ticket, now)
 	var qerr *Error

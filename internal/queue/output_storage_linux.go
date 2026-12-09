@@ -2,6 +2,7 @@ package queue
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -9,6 +10,9 @@ import (
 	"os"
 	"sort"
 	"strings"
+
+	"triggerEngine/internal/ipc"
+	"triggerEngine/internal/process"
 )
 
 func (s *queueStorage) outputLayout(entry registryRecord) laneLayout {
@@ -59,7 +63,16 @@ func (s *queueStorage) createTaskOutput(req CreateTaskOutputRequest) (QueueDescr
 		}
 		return s.descriptor(existing, s.outputState(existing)), nil
 	}
-	var generation uint64
+	if s.checkProcess != nil {
+		if req.ProcessID != process.ID(identity.NodeBootID, req.PID, req.StartTicks) {
+			return QueueDescriptor{}, queueError(CodeProcessIDConflict, "noncanonical ProcessID")
+		}
+		alive, err := s.checkProcess(req.PID, req.StartTicks)
+		if err != nil || !alive {
+			return QueueDescriptor{}, queueError(CodeProcessIDConflict, "Task Output owner is not a verified live process")
+		}
+	}
+	generation := binary.LittleEndian.Uint64(s.input.data[72:80])
 	for _, existing := range records {
 		generation = max(generation, existing.generation)
 	}
@@ -72,9 +85,17 @@ func (s *queueStorage) createTaskOutput(req CreateTaskOutputRequest) (QueueDescr
 	if _, _, err := s.outputLayout(entry).sizes(); err != nil {
 		return QueueDescriptor{}, queueError(CodeInvalidArgument, "%v", err)
 	}
-	if err := s.registry.store(entry, registryCreating); err != nil {
+	if err := s.registry.store(entry, registryCreating); IsCode(err, CodeQueueFull) {
+		if err := s.reclaimRetiredRegistry(records); err != nil {
+			return QueueDescriptor{}, err
+		}
+		if err := s.registry.store(entry, registryCreating); err != nil {
+			return QueueDescriptor{}, err
+		}
+	} else if err != nil {
 		return QueueDescriptor{}, err
 	}
+	storeUint64(s.input.data[72:80], entry.generation)
 	lane, err := s.publishOutput(entry, s.registry.row(entry))
 	if err != nil {
 		return QueueDescriptor{}, err
@@ -206,6 +227,11 @@ func (s *queueStorage) unlinkOutput(entry registryRecord, row []byte) error {
 	if err := unlinkIfPresent(entry.shmName); err != nil {
 		return err
 	}
+	now, err := ipc.MonotonicRawNowNS()
+	if err != nil {
+		return err
+	}
+	storeUint64(row[registryRetiredAt:], now)
 	storeState(row, registryRetired)
 	return nil
 }

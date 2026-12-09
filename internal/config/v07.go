@@ -16,6 +16,8 @@ import (
 
 const maxIPCEnvelopeOverheadBytes uint64 = 512
 
+const QueueABIVersion = 2
+
 type NodeSchedulerConfig struct {
 	AppConfigPaths           []string            `yaml:"app_config_paths"`
 	NodeLockPath             string              `yaml:"node_lock_path"`
@@ -247,8 +249,8 @@ func (c QueueProcessConfig) Validate() error {
 		strings.TrimPrefix(c.Instance.ControlSHMName, "/") == "" {
 		return errors.New("queue.instance.control_shm_name must be a POSIX SHM name such as /pheromone_q_v1_control")
 	}
-	if c.Instance.ABIVersion != 1 {
-		return fmt.Errorf("queue.instance.abi_version must be 1, got %d", c.Instance.ABIVersion)
+	if c.Instance.ABIVersion != QueueABIVersion {
+		return fmt.Errorf("queue.instance.abi_version must be %d, got %d", QueueABIVersion, c.Instance.ABIVersion)
 	}
 	if err := validateQueueLane("task_input", c.TaskInput); err != nil {
 		return err

@@ -193,3 +193,9 @@ func storeState(word []byte, state uint32) {
 	binary.LittleEndian.PutUint32(encoded[:], state)
 	atomic.StoreUint32((*uint32)(unsafe.Pointer(&word[0])), binary.NativeEndian.Uint32(encoded[:]))
 }
+
+func storeUint64(word []byte, value uint64) {
+	var encoded [8]byte
+	binary.LittleEndian.PutUint64(encoded[:], value)
+	atomic.StoreUint64((*uint64)(unsafe.Pointer(&word[0])), binary.NativeEndian.Uint64(encoded[:]))
+}

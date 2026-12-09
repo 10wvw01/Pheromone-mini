@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -82,7 +83,7 @@ func TestTransferSIGKILLRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			callService(t, ctx, source, "CREATE_TASK_OUTPUT", CreateTaskOutputRequest{
-				ProcessID: "crash-target", PID: targetPID, StartTicks: start, NodeBootID: zero.NodeBootID, ConfigDigest: zero.ConfigDigest,
+				ProcessID: process.ID(zero.NodeBootID, targetPID, start), PID: targetPID, StartTicks: start, NodeBootID: zero.NodeBootID, ConfigDigest: zero.ConfigDigest,
 			}, &output)
 			t.Cleanup(func() { _ = unlinkIfPresent(outputSHMName(cfg.Instance.ControlSHMName, output.OwnerProcessID)) })
 			var input, observed SubscriptionSnapshot
@@ -239,16 +240,43 @@ func TestQueueTransferHelper(t *testing.T) {
 			}
 		}
 	}
-	if os.Getenv("PHEROMONE_CUT_BEFORE_ACK") == "1" {
-		storage.beforeRequest = func(method string) {
-			if method == "ACK" {
-				if err := os.WriteFile(os.Getenv("PHEROMONE_CUT_MARKER"), []byte("before ACK"), 0600); err != nil {
-					panic(err)
+	if method := os.Getenv("PHEROMONE_CUT_BEFORE_METHOD"); method != "" {
+		storage.beforeRequest = func(req ipc.IncomingRequest) {
+			if req.MessageType != method {
+				return
+			}
+			if armed := os.Getenv("PHEROMONE_CUT_ARMED"); armed != "" {
+				if _, err := os.Stat(armed); err != nil {
+					return
 				}
-				<-t.Context().Done()
+			}
+			if prefix := os.Getenv("PHEROMONE_CUT_QUEUE_PREFIX"); prefix != "" {
+				var target struct {
+					QueueID string `json:"queue_id"`
+				}
+				if json.Unmarshal(req.Payload, &target) != nil || !strings.HasPrefix(target.QueueID, prefix) {
+					return
+				}
+			}
+			if err := os.WriteFile(os.Getenv("PHEROMONE_CUT_MARKER"), []byte(req.RequestID), 0600); err != nil {
+				panic(err)
+			}
+			release := os.Getenv("PHEROMONE_CUT_RELEASE")
+			for {
+				if release != "" {
+					if _, err := os.Stat(release); err == nil {
+						return
+					}
+				}
+				select {
+				case <-t.Context().Done():
+					return
+				case <-time.After(10 * time.Millisecond):
+				}
 			}
 		}
 	}
+
 	listener, err := ipc.ListenUnix(cfg.IPC.SocketPath, 0700, 0600)
 	if err != nil {
 		t.Fatal(err)

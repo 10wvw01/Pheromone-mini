@@ -1,6 +1,8 @@
 package queue
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -23,7 +25,7 @@ type queueStorage struct {
 	input             *laneMemory
 	outputs           map[string]*laneMemory
 	afterJournalState func(uint32)
-	beforeRequest     func(string)
+	beforeRequest     func(ipc.IncomingRequest)
 	checkProcess      func(int, uint64) (bool, error)
 }
 
@@ -54,6 +56,7 @@ func openQueueStorageChecked(cfg config.QueueProcessConfig, identity controlIden
 	if ledgerSize > math.MaxInt-journalEnd {
 		return nil, queueError(CodeQueueRecoveryFailed, "Control SHM size overflows")
 	}
+	identity.layoutDigest = storageLayoutDigest(cfg, registrySlots)
 	instance, err := openQueueInstance(cfg.Instance, identity, journalEnd+ledgerSize)
 	if err != nil {
 		return nil, err
@@ -283,4 +286,21 @@ func recoverLane(lane *laneMemory, now uint64) {
 			expireLease(slot, now)
 		}
 	}
+}
+
+// Storage parameters are distinct from the application's ConfigDigest.
+// Include values that affect offsets or the interpretation of live records.
+func storageLayoutDigest(cfg config.QueueProcessConfig, registrySlots int) [32]byte {
+	var data []byte
+	for _, value := range []uint64{
+		uint64(registrySlots),
+		cfg.TaskInput.CapacitySlots, cfg.TaskInput.MaxInflight, cfg.TaskInput.LeaseDurationMS,
+		cfg.TaskOutput.CapacitySlotsPerProcess, cfg.TaskOutput.MaxInflightPerProcess, cfg.TaskOutput.LeaseDurationMS,
+		cfg.Message.MaxPayloadBytes, cfg.Message.MaxFrameBytes, cfg.TransferJournal.CapacityRecords,
+		cfg.Idempotency.RequestResultCacheEntriesPerClient, cfg.Idempotency.RequestResultRetentionMS,
+		cfg.Idempotency.MaxOutstandingRequestsPerClient, cfg.Idempotency.MaxRequestSequenceWindow, cfg.Idempotency.MaxClientInstances,
+	} {
+		data = binary.LittleEndian.AppendUint64(data, value)
+	}
+	return sha256.Sum256(data)
 }

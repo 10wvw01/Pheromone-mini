@@ -4,13 +4,15 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
+
+	"triggerEngine/internal/config"
 )
 
 const (
 	controlMagic          = "PHERQCTL"
-	controlABIVersion     = 1
-	controlHeaderSize     = 88
-	controlChecksumOffset = 80
+	controlABIVersion     = config.QueueABIVersion
+	controlHeaderSize     = 120
+	controlChecksumOffset = 112
 )
 
 var controlChecksumTable = crc32.MakeTable(crc32.Castagnoli)
@@ -18,10 +20,11 @@ var controlChecksumTable = crc32.MakeTable(crc32.Castagnoli)
 type controlIdentity struct {
 	bootID       [16]byte
 	configDigest [32]byte
+	layoutDigest [32]byte
 }
 
 // All fields occupy fixed offsets. The final four bytes are reserved and
-// remain zero in ABI v1. No Go values are placed in mapped storage.
+// remain zero in ABI v2. No Go values are placed in mapped storage.
 func writeControlHeader(region []byte, identity controlIdentity, generation uint64) error {
 	if len(region) < controlHeaderSize || generation == 0 {
 		return queueError(CodeQueueRecoveryFailed, "invalid Control SHM size or generation")
@@ -35,7 +38,8 @@ func writeControlHeader(region []byte, identity controlIdentity, generation uint
 	binary.LittleEndian.PutUint64(header[24:32], generation)
 	copy(header[32:48], identity.bootID[:])
 	copy(header[48:80], identity.configDigest[:])
-	binary.LittleEndian.PutUint32(header[80:84], crc32.Checksum(header[:controlChecksumOffset], controlChecksumTable))
+	copy(header[80:112], identity.layoutDigest[:])
+	binary.LittleEndian.PutUint32(header[112:116], crc32.Checksum(header[:controlChecksumOffset], controlChecksumTable))
 	return nil
 }
 
@@ -50,12 +54,15 @@ func readControlHeader(region []byte, identity controlIdentity) (uint64, error) 
 		return 0, queueError(CodeQueueRecoveryFailed, "Control SHM magic, ABI or header size mismatch")
 	}
 	if binary.LittleEndian.Uint64(header[16:24]) != uint64(len(region)) ||
-		binary.LittleEndian.Uint32(header[80:84]) != crc32.Checksum(header[:controlChecksumOffset], controlChecksumTable) ||
-		binary.LittleEndian.Uint32(header[84:88]) != 0 {
+		binary.LittleEndian.Uint32(header[112:116]) != crc32.Checksum(header[:controlChecksumOffset], controlChecksumTable) ||
+		binary.LittleEndian.Uint32(header[116:120]) != 0 {
 		return 0, queueError(CodeQueueRecoveryFailed, "Control SHM length or checksum mismatch")
 	}
 	if !bytes.Equal(header[32:48], identity.bootID[:]) || !bytes.Equal(header[48:80], identity.configDigest[:]) {
 		return 0, queueError(CodeQueueRecoveryFailed, "Control SHM boot ID or configuration digest mismatch")
+	}
+	if !bytes.Equal(header[80:112], identity.layoutDigest[:]) {
+		return 0, queueError(CodeQueueRecoveryFailed, "Control SHM Queue layout or storage policy mismatch")
 	}
 	generation := binary.LittleEndian.Uint64(header[24:32])
 	if generation == 0 {

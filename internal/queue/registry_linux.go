@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	registryRecordSize = 432
+	registryRecordSize = 440
+	registryRetiredAt  = 432
 	registryFree       = 0
 	registryWriting    = 1
 	registryPublished  = 2
@@ -145,8 +146,8 @@ func (r *registryMemory) store(entry registryRecord, state uint32) error {
 		binary.LittleEndian.PutUint32(row[36:40], uint32(len(entry.processID)))
 		binary.LittleEndian.PutUint32(row[40:44], uint32(len(entry.shmName)))
 		copy(row[48:176], entry.processID)
-		copy(row[176:], entry.shmName)
-		binary.LittleEndian.PutUint32(row[4:8], crc32.Checksum(row[8:], controlChecksumTable))
+		copy(row[176:registryRetiredAt], entry.shmName)
+		binary.LittleEndian.PutUint32(row[4:8], crc32.Checksum(row[8:registryRetiredAt], controlChecksumTable))
 		storeState(row, state)
 		return nil
 	}
@@ -157,7 +158,7 @@ func decodeRegistryRecord(row []byte) (registryRecord, error) {
 	processLen := binary.LittleEndian.Uint32(row[36:40])
 	shmLen := binary.LittleEndian.Uint32(row[40:44])
 	if processLen > 128 || shmLen > 256 ||
-		binary.LittleEndian.Uint32(row[4:8]) != crc32.Checksum(row[8:], controlChecksumTable) {
+		binary.LittleEndian.Uint32(row[4:8]) != crc32.Checksum(row[8:registryRetiredAt], controlChecksumTable) {
 		return registryRecord{}, queueError(CodeQueueRecoveryFailed, "invalid Queue Registry lengths or checksum")
 	}
 	entry := registryRecord{

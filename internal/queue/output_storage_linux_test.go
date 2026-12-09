@@ -3,7 +3,12 @@ package queue
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"testing"
+	"time"
+
+	"triggerEngine/internal/config"
+	"triggerEngine/internal/process"
 )
 
 func TestOutputLifecycleRecovery(t *testing.T) {
@@ -113,5 +118,79 @@ func TestOutputLifecycleRecovery(t *testing.T) {
 	outputs, err := storage.listTaskOutputs()
 	if err != nil || len(outputs) != 1 || outputs[0] != desc {
 		t.Fatalf("retired registry snapshot = %+v, %v", outputs, err)
+	}
+}
+
+func TestRetiredRegistryReusesCapacityWithoutReusingGeneration(t *testing.T) {
+	cfg := testStorageConfig(t, "output-recycle")
+	cfg.TaskOutput.CapacitySlotsPerProcess = 1
+	cfg.Message.MaxFrameBytes = 4096
+	cfg.Idempotency = config.IdempotencyConfig{
+		MaxClientInstances: 1, RequestResultCacheEntriesPerClient: 2, RequestResultRetentionMS: 20,
+		MaxOutstandingRequestsPerClient: 1, MaxRequestSequenceWindow: 2,
+	}
+	identity := controlIdentity{}
+	storage, err := openQueueStorageChecked(cfg, identity, 2, process.Check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = storage.close() })
+	checkIdentity := func(pid int) CreateTaskOutputRequest {
+		t.Helper()
+		ticks, err := process.StartTicks(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		identity := storage.descriptor(registryRecord{}, "")
+		req := CreateTaskOutputRequest{PID: pid, StartTicks: ticks,
+			NodeBootID: identity.NodeBootID, ConfigDigest: identity.ConfigDigest,
+			ProcessID: process.ID(identity.NodeBootID, pid, ticks)}
+		t.Cleanup(func() { _ = unlinkIfPresent(outputSHMName(cfg.Instance.ControlSHMName, req.ProcessID)) })
+		return req
+	}
+	child := exec.CommandContext(t.Context(), "sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if child.ProcessState == nil {
+			_ = child.Process.Kill()
+			_ = child.Wait()
+		}
+	})
+	first := checkIdentity(child.Process.Pid)
+	created, err := storage.createTaskOutput(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retire := RetireTaskOutputRequest{
+		ProcessID: first.ProcessID, QueueID: created.QueueID, QueueGeneration: created.QueueGeneration, ReasonCode: "TARGET_PROCESS_EXITED",
+	}
+	if _, err := storage.retireTaskOutput(retire); err != nil {
+		t.Fatal(err)
+	}
+	// The legitimate owner remains alive. Retention alone must not make it possible to reuse its identity.
+	second := checkIdentity(os.Getpid())
+	time.Sleep(25 * time.Millisecond)
+	if _, err := storage.createTaskOutput(second); !IsCode(err, CodeQueueFull) {
+		t.Fatalf("recycled a tombstone while the old owner was alive: %v", err)
+	}
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = child.Wait()
+	if err := storage.close(); err != nil {
+		t.Fatal(err)
+	}
+	storage, err = openQueueStorageChecked(cfg, identity, 2, process.Check)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := storage.createTaskOutput(second)
+	if err != nil || replacement.QueueGeneration <= created.QueueGeneration {
+		t.Fatalf("replacement = %+v, %v", replacement, err)
+	}
+	if _, err := storage.createTaskOutput(first); !IsCode(err, CodeProcessIDConflict) {
+		t.Fatalf("accepted a retired ProcessID after tombstone reclamation: %v", err)
 	}
 }

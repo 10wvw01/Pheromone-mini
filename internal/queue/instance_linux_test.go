@@ -34,7 +34,7 @@ func TestQueueDeploymentIdentity(t *testing.T) {
 func TestControlSharedMemorySurvivesInstanceClose(t *testing.T) {
 	name := fmt.Sprintf("/pheromone-control-test-%d", os.Getpid())
 	cfg := config.QueueInstanceConfig{
-		LockPath: filepath.Join(t.TempDir(), "queue.lock"), ControlSHMName: name, ABIVersion: 1,
+		LockPath: filepath.Join(t.TempDir(), "queue.lock"), ControlSHMName: name, ABIVersion: controlABIVersion,
 	}
 	identity := controlIdentity{bootID: [16]byte{1}, configDigest: [32]byte{2}}
 	const size = 4096

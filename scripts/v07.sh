@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+  build)
+    out=$2
+    mkdir -p "$out"
+    for role in queue-process node-scheduler business-process; do
+      go build -o "$out/$role" "./cmd/$role"
+    done
+    ;;
+  qat|nq)
+    action=$1
+    shift
+    if [[ $action == qat ]]; then
+      go test -race ./internal/queue ./internal/ipc -count=1
+      exec scripts/v07-e2e.sh --ack-cut --recovery --check-socket-acl "$@"
+    fi
+    go test -race ./internal/node ./internal/queue ./tests/config ./tests/engine -count=1
+    exec scripts/v07-e2e.sh --ack-cut --recovery --node-contract "$@"
+    ;;
+  start|e2e|recovery)
+    action=$1
+    shift
+    case "$action" in
+      start) exec scripts/v07-e2e.sh --serve "$@" ;;
+      e2e) exec scripts/v07-e2e.sh "$@" ;;
+      recovery) exec scripts/v07-e2e.sh --ack-cut --recovery "$@" ;;
+    esac
+    ;;
+  stop)
+    python3 - "$2" <<'PY'
+import json
+import os
+import pathlib
+import signal
+import sys
+import time
+
+run = pathlib.Path(sys.argv[1]).resolve()
+marker = run / "supervisor.json"
+if not marker.exists():
+    raise SystemExit("no running deployment supervisor in " + str(run))
+supervisor = json.loads(marker.read_text())
+pid = supervisor["pid"]
+proc = pathlib.Path(f"/proc/{pid}")
+stat = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+args = (proc / "cmdline").read_bytes().split(b"\0")
+if stat[19] != supervisor["start_ticks"] or os.fsencode(run) not in args or b"--serve" not in args:
+    raise SystemExit("deployment supervisor identity no longer matches")
+os.kill(pid, signal.SIGTERM)
+deadline = time.monotonic() + 30
+while marker.exists() and time.monotonic() < deadline:
+    time.sleep(0.05)
+if marker.exists():
+    raise SystemExit("deployment cleanup did not complete")
+PY
+    ;;
+  *)
+    echo 'Usage: scripts/v07.sh build OUTPUT_DIR | start | qat | nq | e2e | recovery | stop RUN_DIR' >&2
+    exit 2
+    ;;
+esac

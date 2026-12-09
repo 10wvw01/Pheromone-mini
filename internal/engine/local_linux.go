@@ -20,29 +20,31 @@ import (
 )
 
 type localScheduler struct {
-	cfg        config.NodeSchedulerConfig
-	runtime    *Runtime
-	log        *slog.Logger
-	ctx        context.Context
-	cancel     context.CancelFunc
-	workers    sync.WaitGroup
-	nodeID     *ipc.RequestIdentity
-	warmOnce   sync.Once
-	source     *queue.Client
-	target     *queue.Client
-	mu         sync.Mutex
-	nodeConn   *ipc.Conn
-	info       node.RegisterResponse
-	pending    []sourceItem
-	bytes      uint64
-	sourceWake chan struct{}
-	targetWake chan struct{}
-	drained    chan struct{}
+	cfg            config.NodeSchedulerConfig
+	runtime        *Runtime
+	log            *slog.Logger
+	ctx            context.Context
+	cancel         context.CancelFunc
+	workers        sync.WaitGroup
+	nodeID         *ipc.RequestIdentity
+	warmOnce       sync.Once
+	source         *queue.Client
+	target         *queue.Client
+	mu             sync.Mutex
+	nodeConn       *ipc.Conn
+	info           node.RegisterResponse
+	pending        []sourceItem
+	bytes          uint64
+	sourceWake     chan struct{}
+	sourceWritable bool
+	targetWake     chan struct{}
+	drained        chan struct{}
 }
 
 type sourceItem struct {
-	task queue.ForwardTask
-	size uint64
+	task        queue.ForwardTask
+	size        uint64
+	firstResult chan error
 }
 
 func newLocalScheduler(cfg config.NodeSchedulerConfig, runtime *Runtime, log *slog.Logger) (*localScheduler, error) {
@@ -90,12 +92,13 @@ func (l *localScheduler) start(digest string) {
 
 func (l *localScheduler) forward(task contract.TaskInvocation) error {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.nodeConn == nil || l.info.ProcessID == "" {
+		l.mu.Unlock()
 		return apiError(contract.ErrNodeNotReady, "NODE_NOT_READY task_id=%s", task.TaskID)
 	}
 	select {
 	case <-l.nodeConn.Done():
+		l.mu.Unlock()
 		return apiError(contract.ErrNodeNotReady, "NODE_NOT_READY task_id=%s", task.TaskID)
 	default:
 	}
@@ -105,16 +108,33 @@ func (l *localScheduler) forward(task contract.TaskInvocation) error {
 	}
 	payload, err := json.Marshal(forward)
 	if err != nil {
+		l.mu.Unlock()
 		return apiError(contract.ErrInternal, "%v", err)
 	}
 	size := uint64(len(payload))
 	if uint64(len(l.pending)) >= l.cfg.SourcePending.MaxTasks || size > l.cfg.SourcePending.MaxBytes-l.bytes {
+		l.mu.Unlock()
 		return apiError(contract.ErrPendingQueueFull, "PENDING_QUEUE_FULL task_id=%s", task.TaskID)
 	}
-	l.pending = append(l.pending, sourceItem{task: forward, size: size})
+	item := sourceItem{task: forward, size: size}
+	if len(l.pending) == 0 && l.sourceWritable {
+		// Reserve capacity until the first TryWrite confirms acceptance.
+		// QUEUE_FULL and unknown outcomes retain this same FIFO entry.
+		item.firstResult = make(chan error, 1)
+	}
+	l.pending = append(l.pending, item)
 	l.bytes += size
+	l.mu.Unlock()
 	wake(l.sourceWake)
-	return nil
+	if item.firstResult == nil {
+		return nil
+	}
+	select {
+	case err := <-item.firstResult:
+		return err
+	case <-l.runtime.router.ctx.Done():
+		return nil
+	}
 }
 
 func (l *localScheduler) infoSnapshot() node.RegisterResponse {

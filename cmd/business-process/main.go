@@ -16,6 +16,7 @@ import (
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
 	"triggerEngine/internal/engine"
+	"triggerEngine/internal/ipc"
 	"triggerEngine/internal/wiring"
 	"triggerEngine/testsupport/mockdatasdk"
 )
@@ -102,7 +103,8 @@ func execute(ctx context.Context, store *mockdatasdk.Store, tasks <-chan contrac
 			for _, value := range values {
 				sum += value
 			}
-			logger.Info("business task executed", "task_id", task.TaskID, "app_name", task.AppName, "so_name", task.SOName,
+			completed, _ := ipc.MonotonicRawNowNS()
+			logger.Info("business task executed", "completed_monotonic_raw_ns", completed, "task_id", task.TaskID, "app_name", task.AppName, "so_name", task.SOName,
 				"func_name", task.FuncName, "session_id", task.SessionID, "data_addr", task.DataAddr, "values", values, "sum", sum)
 		}
 	}

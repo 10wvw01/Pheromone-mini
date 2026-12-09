@@ -9,4 +9,10 @@ run_dir=$(mktemp -d /tmp/pheromone-v07.XXXXXX)
 for role in queue-process node-scheduler business-process; do
   go build -o "$run_dir/$role" "./cmd/$role"
 done
-python3 scripts/v07-e2e.py "$run_dir" "$@"
+for option in "$@"; do
+  if [[ $option == --ack-cut ]]; then
+    go test -c -o "$run_dir/queue-fault-test" ./internal/queue
+    break
+  fi
+done
+python3 scripts/v07-e2e.py "$run_dir" "$@" | tee "$run_dir/evidence.log"

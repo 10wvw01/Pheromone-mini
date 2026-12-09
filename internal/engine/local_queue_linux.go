@@ -57,7 +57,10 @@ func (l *localScheduler) flushSources() {
 }
 
 func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescriptor, snap queue.SubscriptionSnapshot) *queue.WriteRequest {
+	defer l.setSourceWritable(false)
+
 	for {
+		l.setSourceWritable(snap.Writable)
 		l.mu.Lock()
 		var item sourceItem
 		if len(l.pending) != 0 {
@@ -68,9 +71,11 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 			req := queue.WriteRequest{QueueID: input.QueueID, QueueGeneration: input.QueueGeneration, Task: item.task}
 			err := l.writeSource(req)
 			if queue.IsCode(err, queue.CodeQueueProcessUnavailable) || queue.IsCode(err, queue.CodeRequestLedgerFull) {
+				l.completeSourceAttempt(req.Task.TaskID, nil)
 				return &req
 			}
 			if queue.IsCode(err, queue.CodeQueueFull) {
+				l.completeSourceAttempt(req.Task.TaskID, nil)
 				snap.Writable = false
 			} else {
 				l.finishSource(req, err)
@@ -82,6 +87,8 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 				}
 				continue
 			}
+		} else if item.firstResult != nil {
+			l.completeSourceAttempt(item.task.TaskID, nil)
 		}
 		select {
 		case <-l.ctx.Done():
@@ -115,6 +122,30 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 	}
 }
 
+func (l *localScheduler) setSourceWritable(writable bool) {
+	l.mu.Lock()
+	l.sourceWritable = writable
+	if !writable && len(l.pending) != 0 {
+		completeSourceItem(&l.pending[0], nil)
+	}
+	l.mu.Unlock()
+}
+
+func (l *localScheduler) completeSourceAttempt(taskID string, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.pending) != 0 && l.pending[0].task.TaskID == taskID {
+		completeSourceItem(&l.pending[0], err)
+	}
+}
+
+func completeSourceItem(item *sourceItem, err error) {
+	if item.firstResult != nil {
+		item.firstResult <- err
+		item.firstResult = nil
+	}
+}
+
 func (l *localScheduler) writeSource(req queue.WriteRequest) error {
 	ctx, cancel := context.WithTimeout(l.ctx, 500*time.Millisecond)
 	defer cancel()
@@ -127,12 +158,26 @@ func (l *localScheduler) finishSource(req queue.WriteRequest, err error) {
 		return
 	}
 	if err != nil {
-		l.log.Error("Source Pending task write failed", "task_id", req.Task.TaskID, "source_process_id", req.Task.SourceProcessID, "error", err)
+		message := "Source Pending task write failed"
+		if queue.IsCode(err, queue.CodeRequestExpired) {
+			message = "SUBMIT_OUTCOME_UNKNOWN"
+		}
+		var rpc *queue.Error
+		requestID := ""
+		if errors.As(err, &rpc) {
+			requestID = rpc.RequestID
+		}
+		l.log.Error(message, "task_id", req.Task.TaskID, "source_process_id", req.Task.SourceProcessID, "request_id", requestID, "error", err)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.pending) == 0 || l.pending[0].task.TaskID != req.Task.TaskID {
 		return
+	}
+	if err != nil && !queue.IsCode(err, queue.CodeRequestExpired) {
+		completeSourceItem(&l.pending[0], apiError(contract.ErrInternal, "TryWrite task_id=%s: %v", req.Task.TaskID, err))
+	} else {
+		completeSourceItem(&l.pending[0], nil)
 	}
 	l.bytes -= l.pending[0].size
 	l.pending[0] = sourceItem{}
@@ -269,6 +314,8 @@ func (l *localScheduler) admitTarget(delivery queue.Delivery, targetID string, a
 			result.reason = node.ReasonInvalidTask
 		} else {
 			result.terminal = true
+			l.log.Info("Local suppressed duplicate task admission", "task_id", task.TaskID, "delivery_id", delivery.DeliveryID,
+				"attempt", delivery.Attempt)
 		}
 		return result
 	}
@@ -330,12 +377,35 @@ func (l *localScheduler) close(ctx context.Context) error {
 		_ = l.source.Close()
 		_ = l.target.Close()
 	}()
+
+	flush := ctx
+	if deadline, ok := ctx.Deadline(); ok {
+		reserve := min(250*time.Millisecond, max(0, time.Until(deadline)/4))
+		var cancel context.CancelFunc
+		flush, cancel = context.WithDeadline(ctx, deadline.Add(-reserve))
+		defer cancel()
+	}
+	flushErr := l.waitForSourceDrain(flush)
+	l.mu.Lock()
+	conn, info := l.nodeConn, l.info
+	l.mu.Unlock()
+	if conn == nil || info.ProcessID == "" {
+		return flushErr
+	}
+	var result node.UnregisterResponse
+	err := l.callNode(ctx, conn, "UNREGISTER_PROCESS", node.UnregisterRequest{
+		ProcessID: info.ProcessID, ReasonCode: node.ReasonNormalShutdown,
+	}, &result)
+	return errors.Join(flushErr, err)
+}
+
+func (l *localScheduler) waitForSourceDrain(ctx context.Context) error {
 	for {
 		l.mu.Lock()
 		count := len(l.pending)
 		l.mu.Unlock()
 		if count == 0 {
-			break
+			return nil
 		}
 		wake(l.sourceWake)
 		select {
@@ -345,16 +415,4 @@ func (l *localScheduler) close(ctx context.Context) error {
 		case <-l.drained:
 		}
 	}
-	l.mu.Lock()
-	conn, info := l.nodeConn, l.info
-	l.mu.Unlock()
-	if conn != nil && info.ProcessID != "" {
-		var result node.UnregisterResponse
-		if err := l.callNode(ctx, conn, "UNREGISTER_PROCESS", node.UnregisterRequest{
-			ProcessID: info.ProcessID, ReasonCode: node.ReasonNormalShutdown,
-		}, &result); err != nil && !errors.Is(err, context.Canceled) {
-			return err
-		}
-	}
-	return nil
 }

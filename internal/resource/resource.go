@@ -51,8 +51,23 @@ type Snapshot struct {
 	NetworkAvailable                         float64
 	SampleTime                               time.Time
 	Source                                   string
+	CPUResourceDomainIDs                     []string
+	MemoryResourceDomainIDs                  []string
+	CgroupVersion                            int
+	CgroupPath                               string
+	sampledAtMonotonicRawNS                  uint64
 	network                                  networkWindow
 	networkLimit                             uint64
+}
+
+type SnapshotUpdate struct {
+	Sequence                uint64
+	SampledAtMonotonicRawNS uint64
+	Snapshot                Snapshot
+}
+
+type SnapshotUpdateSource interface {
+	SubscribeSnapshotUpdates(context.Context) (<-chan SnapshotUpdate, error)
 }
 
 // Probe 按 V0.6 §14.1 为任务提供资源快照，调用方负责判断是否满足需求。

@@ -14,7 +14,8 @@ import (
 
 // hierarchy 保存一个资源控制器从当前进程到可见挂载根的路径。参见 V0.6 工程实现设计 §14.2。
 type hierarchy struct {
-	version int
+	version   int
+	groupPath string
 	// 路径从进程所在控制组依次排列到挂载根目录。
 	paths         []string
 	accounting    []string
@@ -198,7 +199,7 @@ func locate(mounts []mount, group, controller string, version int) (hierarchy, e
 	if selected.point == "" {
 		return hierarchy{}, ReadFailure(fmt.Errorf("cgroup v%d %s membership has no visible mount", version, controller))
 	}
-	h := hierarchy{version: version, mountedAtRoot: selected.root == "/", noPrefix: hasMountOption(selected.options, "noprefix")}
+	h := hierarchy{version: version, groupPath: group, mountedAtRoot: selected.root == "/", noPrefix: hasMountOption(selected.options, "noprefix")}
 	// 将每层控制组路径映射到当前进程可见的挂载目录。
 	for current := group; ; current = path.Dir(current) {
 		h.paths = append(h.paths, path.Join(selected.point, strings.TrimPrefix(current, selected.root)))
@@ -311,7 +312,11 @@ func (l *Linux) readCPUGroup(h hierarchy, samples map[string]cpuSample) error {
 		if err != nil {
 			return err
 		}
-		samples[dir] = cpuSample{limit: limit, ns: ns}
+		entry := cpuSample{limit: limit, ns: ns}
+		if limit != 0 {
+			entry.domainID = l.cgroupDomain("cpu", dir, h.version)
+		}
+		samples[dir] = entry
 	}
 	return nil
 }
@@ -422,6 +427,12 @@ func (l *Linux) readMemoryGroup(h hierarchy, s *baseSample) error {
 		if !unlimited {
 			s.memoryLimit = min(s.memoryLimit, limit)
 			free := limit - min(limit, usage)
+			if free < s.memoryAvail {
+				s.memoryDomains = s.memoryDomains[:0]
+			}
+			if free <= s.memoryAvail {
+				s.memoryDomains = append(s.memoryDomains, l.cgroupDomain("memory", dir, h.version))
+			}
 			if free < s.memoryAvail {
 				s.memoryAvail, s.memoryUsed = free, usage
 			}

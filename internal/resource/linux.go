@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/bits"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,9 +30,11 @@ type Linux struct {
 	read  func(string) ([]byte, error)
 	disk  func(string) (uint64, uint64, error)
 
-	base    sampleCache[Snapshot]
-	mu      sync.Mutex
-	network map[string]*sampleCache[networkWindow]
+	base     sampleCache[Snapshot]
+	mu       sync.Mutex
+	network  map[string]*sampleCache[networkWindow]
+	bootOnce sync.Once
+	bootID   string
 }
 
 // NewLinux 使用 Linux 系统接口创建资源采集器。
@@ -48,6 +51,29 @@ func NewLinuxWithSystemReaders(clock timing.Clock, gpu GPU, read func(string) ([
 		disk = statDisk
 	}
 	return &Linux{clock: clock, gpu: gpu, read: read, disk: disk, network: make(map[string]*sampleCache[networkWindow])}
+}
+
+// SubscribeSnapshotUpdates observes only successful CPU and memory cache
+// refreshes. A slow reporter always receives the latest available version.
+func (l *Linux) SubscribeSnapshotUpdates(ctx context.Context) (<-chan SnapshotUpdate, error) {
+	if ctx == nil {
+		return nil, fmt.Errorf("nil snapshot subscription context")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	updates := make(chan SnapshotUpdate, 1)
+	l.base.observe(ctx, l.clock, func(snapshot Snapshot, sequence uint64) {
+		snapshot.CPUResourceDomainIDs = slices.Clone(snapshot.CPUResourceDomainIDs)
+		snapshot.MemoryResourceDomainIDs = slices.Clone(snapshot.MemoryResourceDomainIDs)
+		update := SnapshotUpdate{Sequence: sequence, SampledAtMonotonicRawNS: snapshot.sampledAtMonotonicRawNS, Snapshot: snapshot}
+		select {
+		case <-updates:
+		default:
+		}
+		updates <- update
+	}, func() { close(updates) })
+	return updates, nil
 }
 
 // Read 按 V0.6 §14.1 采集必查的 CPU、内存和任务声明的可选资源，并复核样本时效。
@@ -141,6 +167,8 @@ func (l *Linux) Read(ctx context.Context, domain config.Domain, fn contract.Func
 		}
 	}
 	s.Devices, s.DiskAvailable = devices, diskAvailable
+	s.CPUResourceDomainIDs = slices.Clone(s.CPUResourceDomainIDs)
+	s.MemoryResourceDomainIDs = slices.Clone(s.MemoryResourceDomainIDs)
 	if network.elapsed > 0 {
 		s.network, s.networkLimit = network, domain.NetworkLimitMbps
 		s.NetworkAvailable = math.Max(0, float64(domain.NetworkLimitMbps)-float64(network.bytes)*8000/float64(network.elapsed))

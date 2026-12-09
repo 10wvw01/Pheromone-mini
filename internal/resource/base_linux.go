@@ -4,12 +4,17 @@ package resource
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+
+	"triggerEngine/internal/ipc"
 )
 
 // cpuSample 保存某个资源约束域的核数上限和累计 CPU 纳秒数，供 V0.6 §14.2 的双采样计算使用。
@@ -17,7 +22,8 @@ type cpuSample struct {
 	limit float64
 	ns    uint64
 	// online 仅用于系统采样，记录进程可用的在线 CPU 编号。
-	online []uint32
+	online   []uint32
+	domainID string
 }
 
 // baseSample 保存一次未经差值计算的 CPU 累计量及内存数据。
@@ -25,6 +31,10 @@ type baseSample struct {
 	cpus                                 map[string]cpuSample
 	memoryLimit, memoryUsed, memoryAvail uint64
 	source                               string
+	memoryDomains                        []string
+	cgroupVersion                        int
+	cgroupPath                           string
+	sampledAtMonotonicRawNS              uint64
 }
 
 // sampleBase 按 V0.6 §14.2 分别计算每个约束域的可用核数，取其中最小值，并使用最新的内存样本。
@@ -38,14 +48,16 @@ func (l *Linux) sampleBase(ctx context.Context) (Snapshot, time.Time, error) {
 
 func baseSnapshot(a, b baseSample, elapsed time.Duration, at time.Time) (Snapshot, time.Time, error) {
 	s := Snapshot{CPULimit: math.Inf(1), CPUAvailable: math.Inf(1), SampleTime: at, Source: b.source,
-		MemoryLimit: b.memoryLimit, MemoryUsed: b.memoryUsed, MemoryAvailable: b.memoryAvail}
+		MemoryLimit: b.memoryLimit, MemoryUsed: b.memoryUsed, MemoryAvailable: b.memoryAvail,
+		MemoryResourceDomainIDs: b.memoryDomains, CgroupVersion: b.cgroupVersion, CgroupPath: b.cgroupPath,
+		sampledAtMonotonicRawNS: b.sampledAtMonotonicRawNS}
 	if len(a.cpus) != len(b.cpus) || len(b.cpus) == 0 {
 		return Snapshot{}, at, ComputeFailure(fmt.Errorf("CPU resource domains changed during sampling"))
 	}
 	// 按 §14.2 对各约束域分别计算限额减使用量，再比较各域的可用核数。
 	for id, end := range b.cpus {
 		start, ok := a.cpus[id]
-		if !ok || end.ns < start.ns || end.limit != start.limit || end.limit < 0 || !finite(end.limit) || !slices.Equal(start.online, end.online) {
+		if !ok || end.ns < start.ns || end.limit != start.limit || end.domainID != start.domainID || end.limit < 0 || !finite(end.limit) || !slices.Equal(start.online, end.online) {
 			return Snapshot{}, at, ComputeFailure(fmt.Errorf("CPU counter, limit or online set changed incompatibly in %s", id))
 		}
 		if end.limit == 0 {
@@ -54,10 +66,20 @@ func baseSnapshot(a, b baseSample, elapsed time.Duration, at time.Time) (Snapsho
 		used := float64(end.ns-start.ns) / float64(elapsed)
 		available := max(0, end.limit-used)
 		s.CPULimit = min(s.CPULimit, end.limit)
+		if available < s.CPUAvailable {
+			s.CPUResourceDomainIDs = s.CPUResourceDomainIDs[:0]
+		}
+		if available <= s.CPUAvailable {
+			s.CPUResourceDomainIDs = append(s.CPUResourceDomainIDs, end.domainID)
+		}
 		if available < s.CPUAvailable || (available == s.CPUAvailable && used < s.CPUUsed) {
 			s.CPUAvailable, s.CPUUsed = available, used
 		}
 	}
+	slices.Sort(s.CPUResourceDomainIDs)
+	s.CPUResourceDomainIDs = slices.Compact(s.CPUResourceDomainIDs)
+	slices.Sort(s.MemoryResourceDomainIDs)
+	s.MemoryResourceDomainIDs = slices.Compact(s.MemoryResourceDomainIDs)
 	return s, at, nil
 }
 
@@ -70,6 +92,7 @@ func (l *Linux) readBase(includeMemory bool) (baseSample, error) {
 			return baseSample{}, err
 		}
 		s.memoryLimit, s.memoryUsed, s.memoryAvail = total, total-avail, avail
+		s.memoryDomains = []string{l.bootDomain("memory:host")}
 	}
 	cpu, memory, cpuset, err := l.groups()
 	if err != nil {
@@ -84,6 +107,7 @@ func (l *Linux) readBase(includeMemory bool) (baseSample, error) {
 		return baseSample{}, err
 	}
 	// 以当前 Linux 实例的系统统计为起点，再逐层纳入控制组限制。
+	host.domainID = l.cpuHostDomain(host.online)
 	s.cpus = map[string]cpuSample{"host/affinity": host}
 	if err := l.readCPUGroup(cpu, s.cpus); err != nil {
 		return baseSample{}, err
@@ -104,6 +128,16 @@ func (l *Linux) readBase(includeMemory bool) (baseSample, error) {
 	}
 	if err := l.readMemoryGroup(memory, &s); err != nil {
 		return baseSample{}, err
+	}
+	for _, group := range []hierarchy{cpu, memory, cpuset} {
+		if group.version != 0 {
+			s.cgroupVersion, s.cgroupPath = group.version, group.groupPath
+			break
+		}
+	}
+	s.sampledAtMonotonicRawNS, err = ipc.MonotonicRawNowNS()
+	if err != nil {
+		return baseSample{}, ReadFailure(fmt.Errorf("read CLOCK_MONOTONIC_RAW: %w", err))
 	}
 	return s, nil
 }
@@ -275,4 +309,45 @@ func (l *Linux) hostCPU(allowed []cpuList) (cpuSample, error) {
 		return cpuSample{}, ComputeFailure(fmt.Errorf("no online CPU in process affinity and cpuset"))
 	}
 	return sample, nil
+}
+
+const unknownDomain = "UNKNOWN"
+
+func (l *Linux) bootDomain(prefix string) string {
+	l.bootOnce.Do(func() {
+		if data, err := l.read("/proc/sys/kernel/random/boot_id"); err == nil {
+			l.bootID = strings.TrimSpace(string(data))
+		}
+	})
+	if l.bootID == "" {
+		return unknownDomain
+	}
+	return prefix + ":" + l.bootID
+}
+
+func (l *Linux) cpuHostDomain(online []uint32) string {
+	id := l.bootDomain("cpu:host")
+	if id == unknownDomain {
+		return id
+	}
+	slices.Sort(online)
+	cpus := make([]byte, 0, 4*len(online))
+	for _, cpu := range online {
+		cpus = binary.LittleEndian.AppendUint32(cpus, cpu)
+	}
+	return fmt.Sprintf("%s:%x", id, sha256.Sum256(cpus))
+}
+
+func (l *Linux) cgroupDomain(resourceType, directory string, version int) string {
+	id := l.bootDomain(resourceType)
+	if id == unknownDomain {
+		return id
+	}
+	var st syscall.Stat_t
+	if err := syscall.Stat(directory, &st); err != nil || st.Ino == 0 {
+		return unknownDomain
+	}
+	// Kernel device and inode distinguish the hierarchy and group across
+	// alternate mount paths and namespace-relative cgroup paths.
+	return fmt.Sprintf("%s:v%d:%d:%d", id, version, st.Dev, st.Ino)
 }

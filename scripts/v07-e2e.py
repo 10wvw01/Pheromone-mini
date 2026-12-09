@@ -179,6 +179,50 @@ class Deployment:
             print(json.dumps({"pid": pid, "benchmark_cpu_s": cpu - cpu_before,
                               "rss_before_bytes": rss_before, "rss_after_bytes": rss}), flush=True)
 
+    def measure_burst(self, source, count):
+        result_log = self.run / "business-b.log"
+        offset = result_log.stat().st_size
+        wave_size = 12
+        captured = {}
+        begin = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
+        for start in range(0, count, wave_size):
+            end = min(start + wave_size, count)
+            sessions = [f"burst-{i}" for i in range(start, end)]
+            for i, session in zip(range(start, end), sessions):
+                self.submit(source, session, [i, 5])
+
+            def collect():
+                nonlocal offset
+                with result_log.open("rb") as log:
+                    log.seek(offset)
+                    for line in log:
+                        if not line.endswith(b"\n"):
+                            break
+                        offset += len(line)
+                        record = json.loads(line)
+                        session = record.get("session_id", "")
+                        if record["msg"] == "business task executed" and session.startswith("burst-"):
+                            assert session not in captured, record
+                            captured[session] = record
+                return all(session in captured for session in sessions)
+
+            self.wait(collect, f"burst completion to {end}")
+        end = max(record["completed_monotonic_raw_ns"] for record in captured.values())
+        for i in range(count):
+            assert captured[f"burst-{i}"]["sum"] == i + 5
+        task_ids = {record["task_id"] for record in captured.values()}
+        assert len(task_ids) == count
+
+        def all_acked():
+            acks = {record.get("task_id") for line in result_log.read_text().splitlines()
+                    if (record := json.loads(line))["msg"] == "Local acknowledged forwarded task"}
+            return task_ids.issubset(acks)
+
+        self.wait(all_acked, "ACK of every burst task")
+        print(json.dumps({"benchmark": "cross-process-windowed", "samples": count, "window": wave_size,
+                          "execution_tasks_per_sec": count / ((end - begin) / 1e9),
+                          "unique_task_ids": len(task_ids), "acknowledged": count}), flush=True)
+
     def forwarded(self, source, target_name, session, values):
         begin = time.monotonic_ns()
         self.submit(source, session, values)
@@ -256,6 +300,7 @@ def main():
     parser.add_argument("--ack-cut", action="store_true")
     parser.add_argument("--delegated-path", type=pathlib.Path)
     parser.add_argument("--samples", type=int, default=0)
+    parser.add_argument("--burst", type=int, default=0)
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--check-socket-acl", action="store_true")
     parser.add_argument("--node-contract", action="store_true")
@@ -412,6 +457,8 @@ def main():
         d.forwarded(a, "business-b", "cross-process", [11, 21, 34])
         if args.samples:
             d.measure(a, b, args.samples)
+        if args.burst:
+            d.measure_burst(a, args.burst)
         if args.recovery:
             a_offset = (run / "business-a.log").stat().st_size
             b_offset = (run / "business-b.log").stat().st_size

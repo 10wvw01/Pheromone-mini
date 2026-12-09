@@ -233,7 +233,8 @@ func (s *scheduler) report(report LoadReport) (LoadResult, error) {
 		if entry.report.Sequence == 0 {
 			slog.Info("Node received initial resource snapshot", "process_id", report.ProcessID, "pid", entry.output.PID,
 				"cpu_domains", report.CPUResourceDomainIDs, "memory_domains", report.MemoryResourceDomainIDs,
-				"cgroup_path", report.CgroupPath, "cgroup_version", report.CgroupVersion)
+				"cgroup_path", report.CgroupPath, "cgroup_version", report.CgroupVersion,
+				"report_age_ns", now-report.SampledAtMonotonicRawNS)
 		}
 		entry.report = report
 		result.Status = "ACCEPTED"

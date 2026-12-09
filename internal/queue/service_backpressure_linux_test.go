@@ -2,7 +2,10 @@ package queue
 
 import (
 	"context"
+	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"path/filepath"
 	"testing"
@@ -462,4 +465,26 @@ func TestQueueSettlingInflightWakesConsumer(t *testing.T) {
 	if second.Task.TaskID == first.Task.TaskID {
 		t.Fatalf("rejected task became available again: %+v", second)
 	}
+}
+
+func TestQueueRejectsOversizedFrameAndKeepsServing(t *testing.T) {
+	ctx, cfg, _ := openServiceFixture(t, "frame-limit")
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", cfg.IPC.SocketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var header [4]byte
+	binary.BigEndian.PutUint32(header[:], uint32(cfg.Message.MaxFrameBytes)+1)
+	if _, err := conn.Write(header[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Read(header[:]); !errors.Is(err, io.EOF) {
+		t.Fatalf("oversized frame did not close its connection: %v", err)
+	}
+	client := newServiceTestClient(t, cfg)
+	callService(t, ctx, client, "LIST_TASK_OUTPUTS", struct{}{}, nil)
 }

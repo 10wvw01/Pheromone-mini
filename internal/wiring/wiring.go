@@ -30,6 +30,7 @@ func Instance() *engine.Runtime {
 		cfg, err := config.LoadNodeSchedulerConfig(path)
 		deps.ConfigError = err
 		deps.AppConfigPaths = cfg.AppConfigPaths
+		deps.NodeConfig = &cfg
 	}
 	r := engine.New(deps)
 	if instance.CompareAndSwap(nil, r) {

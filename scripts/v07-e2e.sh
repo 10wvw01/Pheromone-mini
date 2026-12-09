@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $(go env GOVERSION) != go1.24.13 ]]; then
+  echo 'Pheromone-mini V0.7.0 requires Go 1.24.13' >&2
+  exit 1
+fi
+run_dir=$(mktemp -d /tmp/pheromone-v07.XXXXXX)
+for role in queue-process node-scheduler business-process; do
+  go build -o "$run_dir/$role" "./cmd/$role"
+done
+python3 scripts/v07-e2e.py "$run_dir" "$@"

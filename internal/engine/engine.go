@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
@@ -44,9 +46,11 @@ type Runtime struct {
 	taskSequence atomic.Uint64
 	taskIDErr    error
 
-	readConfig func(string) ([]byte, error)
-	router     *router
-	configGate *appConfigGate
+	readConfig   func(string) ([]byte, error)
+	router       *router
+	configGate   *appConfigGate
+	local        *localScheduler
+	localStarted bool
 }
 
 // Dependencies 支持内部配置与测试替换。Pool 省略时使用进程级下游。
@@ -63,6 +67,7 @@ type Dependencies struct {
 	AppConfigPaths []string
 	// ConfigError prevents initialization if an explicitly selected deployment manifest is invalid.
 	ConfigError error
+	NodeConfig  *config.NodeSchedulerConfig
 }
 
 // New 按 V0.6 §4.3 组装运行时，建立应用索引和进程级调度器。
@@ -99,11 +104,20 @@ func New(d Dependencies) *Runtime {
 	if d.ConfigError != nil {
 		gate.err = d.ConfigError
 	}
-	return &Runtime{
+	runtime := &Runtime{
 		apps: make(map[string]*config.App), readConfig: d.ReadConfig,
 		router: newRouter(d), localEpochID: epochID, taskIDErr: epochErr,
 		configGate: gate,
 	}
+	if d.NodeConfig != nil && d.ConfigError == nil {
+		local, err := newLocalScheduler(*d.NodeConfig, runtime, d.Logger)
+		if err != nil {
+			gate.err = err
+		} else {
+			runtime.local = local
+		}
+	}
+	return runtime
 }
 
 // readConfig 限量读取配置文件，多读一个字节以便识别文件是否超出上限。
@@ -202,6 +216,10 @@ func (r *Runtime) Init(path string) error {
 	r.apps[app.Name] = app
 	r.delay = app.Delay
 	r.stage = ready
+	if r.local != nil && !r.localStarted && r.configGate.isReady() {
+		r.localStarted = true
+		r.local.start(r.configGate.digest)
+	}
 	return nil
 }
 
@@ -262,6 +280,18 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 			TaskID: taskID, AppName: app.Name, FuncName: fn.FuncName, SOName: fn.SOName,
 			DataAddr: event.DataAddr, SessionID: sessionID,
 		}
+		if r.local != nil {
+			reason := r.router.admitCrossProcess(r.router.ctx, task, fn, app.Domain)
+			switch reason {
+			case "":
+				return nil
+			case "POOL_ERROR":
+				r.router.log.Error(reason, "task_id", task.TaskID, "so_name", task.SOName, "func_name", task.FuncName)
+				return nil
+			default:
+				return r.local.forward(task)
+			}
+		}
 		r.router.submit(task, fn, app.Domain, app.Delay, taskLogFields{
 			bucket: event.Bucket, key: event.Key, sourceSO: source.SOName,
 			sourceFunc: source.FuncName, route: path, trigger: rule,
@@ -300,10 +330,25 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 
 // Close 按 V0.6 §14.6 停止接收通知、取消内部调度并等待活动请求结束。任务池及 SDK 由集成方关闭。
 func (r *Runtime) Close() {
+	timeout := 5 * time.Second
+	if r.local != nil && r.local.cfg.ShutdownTimeoutMS <= uint64(math.MaxInt64/time.Millisecond) {
+		timeout = time.Duration(r.local.cfg.ShutdownTimeoutMS) * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	_ = r.CloseContext(ctx)
+}
+
+func (r *Runtime) CloseContext(ctx context.Context) error {
 	r.mu.Lock()
 	r.stage = closed
 	r.mu.Unlock()
 	r.router.close()
 	r.active.Wait()
+	var err error
+	if r.local != nil {
+		err = r.local.close(ctx)
+	}
 	r.samplers.Wait()
+	return err
 }

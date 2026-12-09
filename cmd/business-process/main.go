@@ -1,0 +1,140 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"triggerEngine/api"
+	"triggerEngine/internal/config"
+	"triggerEngine/internal/contract"
+	"triggerEngine/internal/engine"
+	"triggerEngine/internal/wiring"
+	"triggerEngine/testsupport/mockdatasdk"
+)
+
+type taskPool struct {
+	tasks chan contract.TaskInvocation
+}
+
+func (p taskPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueResult {
+	if cap(p.tasks) == 0 {
+		return contract.EnqueueNoCapacity
+	}
+	select {
+	case p.tasks <- task:
+		return contract.EnqueueAccepted
+	default:
+		return contract.EnqueueNoCapacity
+	}
+}
+
+type submission struct {
+	App       string  `json:"app_name"`
+	Bucket    string  `json:"bucket"`
+	Key       string  `json:"key"`
+	SessionID string  `json:"session_id"`
+	Values    []int64 `json:"values"`
+}
+
+func main() {
+	dataDir := flag.String("data-dir", "", "Shared mock Data SDK directory")
+	capacity := flag.Int("pool-capacity", 16, "Mock Task Pool capacity; zero always returns NoCapacity")
+	flag.Parse()
+	if *capacity < 0 {
+		log.Fatal("invalid mock Task Pool capacity")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, *dataDir, *capacity); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(ctx context.Context, dataDir string, capacity int) error {
+	cfg, err := config.LoadNodeSchedulerConfig(os.Getenv("PHEROMONE_NODE_CONFIG"))
+	if err != nil {
+		return err
+	}
+	store, err := mockdatasdk.Open(dataDir)
+	if err != nil {
+		return err
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("pid", os.Getpid())
+	pool := taskPool{tasks: make(chan contract.TaskInvocation, capacity)}
+	runtime := engine.New(engine.Dependencies{
+		Pool: pool, Logger: logger, AppConfigPaths: cfg.AppConfigPaths, NodeConfig: &cfg,
+	})
+	defer runtime.Close()
+	if err := wiring.Install(runtime); err != nil {
+		return err
+	}
+	for _, app := range cfg.AppConfigPaths {
+		if err := api.TriggerInit(app); err != nil {
+			return err
+		}
+	}
+	go execute(ctx, store, pool.tasks, logger)
+	go readSubmissions(store, logger)
+	<-ctx.Done()
+	return nil
+}
+
+func execute(ctx context.Context, store *mockdatasdk.Store, tasks <-chan contract.TaskInvocation, logger *slog.Logger) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case task := <-tasks:
+			values, err := store.Read(task.DataAddr)
+			if err != nil {
+				logger.Error("business data read failed", "task_id", task.TaskID, "data_addr", task.DataAddr, "error", err)
+				continue
+			}
+			var sum int64
+			for _, value := range values {
+				sum += value
+			}
+			logger.Info("business task executed", "task_id", task.TaskID, "app_name", task.AppName, "so_name", task.SOName,
+				"func_name", task.FuncName, "session_id", task.SessionID, "data_addr", task.DataAddr, "values", values, "sum", sum)
+		}
+	}
+}
+
+func readSubmissions(store *mockdatasdk.Store, logger *slog.Logger) {
+	lines := bufio.NewScanner(os.Stdin)
+	for lines.Scan() {
+		var input submission
+		if err := json.Unmarshal(lines.Bytes(), &input); err != nil {
+			logger.Error("decode business input", "error", err)
+			continue
+		}
+		if token, err := submit(store, input); err != nil {
+			logger.Error("business input failed", "session_id", input.SessionID, "data_addr", token, "error", err)
+		} else {
+			logger.Info("business input accepted", "session_id", input.SessionID, "data_addr", token)
+		}
+	}
+	if err := lines.Err(); err != nil {
+		logger.Error("read business input", "error", err)
+	}
+}
+
+func submit(store *mockdatasdk.Store, input submission) (string, error) {
+	if len(input.Values) == 0 {
+		return "", fmt.Errorf("batch must contain at least one value")
+	}
+	token, err := store.Commit(input.Values)
+	if err != nil {
+		return "", err
+	}
+	event := api.DataReadyEvent{AppName: input.App, Bucket: input.Bucket, Key: input.Key, SessionID: input.SessionID, DataAddr: token}
+	return token, api.EventTriggerNotify(event, api.FunctionIdentity{})
+}

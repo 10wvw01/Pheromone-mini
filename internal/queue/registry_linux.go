@@ -12,6 +12,9 @@ const (
 	registryFree       = 0
 	registryWriting    = 1
 	registryPublished  = 2
+	registryCreating   = 3
+	registryUnlinking  = 4
+	registryRetired    = 5
 	outputQueuePrefix  = "pq://v1/task-output/"
 )
 
@@ -78,13 +81,16 @@ func (r *registryMemory) read() (map[string]registryRecord, error) {
 		switch loadState(row) {
 		case registryFree, registryWriting:
 			continue
-		case registryPublished:
+		case registryPublished, registryCreating, registryUnlinking, registryRetired:
 		default:
 			return nil, queueError(CodeQueueRecoveryFailed, "invalid Queue Registry record state at %d", offset)
 		}
 		entry, err := decodeRegistryRecord(row)
 		if err != nil {
 			return nil, err
+		}
+		if entry.kind == QueueTypeTaskInput && loadState(row) != registryPublished {
+			return nil, queueError(CodeQueueRecoveryFailed, "invalid Task Input Registry lifecycle")
 		}
 		queueID := entry.queueID()
 		if _, exists := records[queueID]; exists {
@@ -102,6 +108,10 @@ func (r *registryMemory) read() (map[string]registryRecord, error) {
 // add requires an unpublished slot. A WRITING record remains available to
 // recovery for cleanup before the Queue service admits new operations.
 func (r *registryMemory) add(entry registryRecord) error {
+	return r.store(entry, registryPublished)
+}
+
+func (r *registryMemory) store(entry registryRecord, state uint32) error {
 	if err := entry.validate(); err != nil {
 		return err
 	}
@@ -137,7 +147,7 @@ func (r *registryMemory) add(entry registryRecord) error {
 		copy(row[48:176], entry.processID)
 		copy(row[176:], entry.shmName)
 		binary.LittleEndian.PutUint32(row[4:8], crc32.Checksum(row[8:], controlChecksumTable))
-		storeState(row, registryPublished)
+		storeState(row, state)
 		return nil
 	}
 	return queueError(CodeQueueFull, "Queue Registry has no free record")
@@ -163,4 +173,20 @@ func decodeRegistryRecord(row []byte) (registryRecord, error) {
 		return registryRecord{}, queueError(CodeQueueRecoveryFailed, "invalid Queue Registry record: %v", err)
 	}
 	return entry, nil
+}
+
+// The registry was validated on open. Callers serialize mutations with the
+// storage lock and obtain entries from read or store before looking up a row.
+func (r *registryMemory) row(entry registryRecord) []byte {
+	for offset := 0; offset < len(r.data); offset += registryRecordSize {
+		row := r.data[offset : offset+registryRecordSize]
+		switch loadState(row) {
+		case registryPublished, registryCreating, registryUnlinking, registryRetired:
+			stored, err := decodeRegistryRecord(row)
+			if err == nil && stored == entry {
+				return row
+			}
+		}
+	}
+	panic("Queue Registry entry missing")
 }

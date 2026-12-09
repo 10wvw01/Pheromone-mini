@@ -13,6 +13,8 @@ import (
 
 type queueStorage struct {
 	mu       sync.Mutex
+	cfg      config.QueueProcessConfig
+	identity controlIdentity
 	instance *queueInstance
 	registry *registryMemory
 	input    *laneMemory
@@ -31,17 +33,17 @@ func openQueueStorage(cfg config.QueueProcessConfig, identity controlIdentity, r
 	if err != nil {
 		return nil, err
 	}
-	storage := &queueStorage{instance: instance, outputs: make(map[string]*laneMemory)}
+	storage := &queueStorage{cfg: cfg, identity: identity, instance: instance, outputs: make(map[string]*laneMemory)}
 	if err := storage.openInput(layout, input); err != nil {
 		return nil, errors.Join(err, storage.close())
 	}
-	if err := storage.openOutputs(cfg); err != nil {
+	if err := storage.openOutputs(); err != nil {
 		return nil, errors.Join(err, storage.close())
 	}
 	return storage, nil
 }
 
-func (s *queueStorage) openOutputs(cfg config.QueueProcessConfig) error {
+func (s *queueStorage) openOutputs() error {
 	records, err := s.registry.read()
 	if err != nil {
 		return err
@@ -50,20 +52,38 @@ func (s *queueStorage) openOutputs(cfg config.QueueProcessConfig) error {
 		if entry.kind != QueueTypeTaskOutput {
 			continue
 		}
-		if uint64(entry.capacity) != cfg.TaskOutput.CapacitySlotsPerProcess {
+		if uint64(entry.capacity) != s.cfg.TaskOutput.CapacitySlotsPerProcess {
 			return queueError(CodeQueueRecoveryFailed, "Task Output %q capacity differs from deployment", queueID)
 		}
-		layout := laneLayout{
-			generation: entry.generation, capacity: entry.capacity,
-			payload: uint32(cfg.Message.MaxPayloadBytes), kind: entry.kind,
+		row := s.registry.row(entry)
+		var lane *laneMemory
+		switch loadState(row) {
+		case registryRetired:
+			continue
+		case registryUnlinking:
+			if err := s.unlinkOutput(entry, row); err != nil {
+				return queueError(CodeQueueRecoveryFailed, "resume Task Output unlink %q: %v", queueID, err)
+			}
+			continue
+		case registryCreating:
+			lane, err = s.publishOutput(entry, row)
+		case registryPublished:
+			lane, err = openLaneMemory(entry.shmName, s.outputLayout(entry), false)
 		}
-		lane, err := openLaneMemory(entry.shmName, layout, false)
 		if err != nil {
 			return queueError(CodeQueueRecoveryFailed, "open registered Task Output %q: %v", queueID, err)
 		}
 		s.outputs[queueID] = lane
 		if err := validateStoredSlots(lane); err != nil {
 			return queueError(CodeQueueRecoveryFailed, "Task Output %q: %v", queueID, err)
+		}
+	}
+	// An interrupted metadata write cannot own a lane: the create intent
+	// must be published before a lane can be allocated.
+	for offset := 0; offset < len(s.registry.data); offset += registryRecordSize {
+		row := s.registry.data[offset : offset+registryRecordSize]
+		if loadState(row) == registryWriting {
+			storeState(row, registryFree)
 		}
 	}
 	return nil

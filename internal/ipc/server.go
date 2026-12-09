@@ -71,6 +71,16 @@ func (e *RPCError) Error() string {
 // ServeConn serves one full-duplex IPC connection. Requests may execute
 // concurrently; response frames are serialized and matched by RequestID.
 func ServeConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFrameBytes uint32, handler Handler) error {
+	return serveConn(ctx, conn, protocol, maxFrameBytes, handler, false)
+}
+
+// ServeConnOrdered admits requests in wire order. Queue uses it so a freshly
+// connected client cannot establish its sequence watermark out of order.
+func ServeConnOrdered(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFrameBytes uint32, handler Handler) error {
+	return serveConn(ctx, conn, protocol, maxFrameBytes, handler, true)
+}
+
+func serveConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFrameBytes uint32, handler Handler, ordered bool) error {
 	if ctx == nil || conn == nil || handler == nil || (protocol != NodeProtocol && protocol != QueueProtocol) {
 		return errors.New("ipc: invalid ServeConn arguments")
 	}
@@ -110,9 +120,7 @@ func ServeConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFra
 			}
 			break
 		}
-		wg.Add(1)
-		go func(req IncomingRequest) {
-			defer wg.Done()
+		handle := func(req IncomingRequest) {
 			payload, callErr := handler(serveCtx, peer, req)
 			response := ResponseEnvelope{
 				ProtocolVersion: ProtocolVersion,
@@ -138,7 +146,16 @@ func ServeConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFra
 			if err := peer.sendResponse(response); err != nil {
 				_ = conn.Close()
 			}
-		}(request)
+		}
+		if ordered {
+			handle(request)
+		} else {
+			wg.Add(1)
+			go func(req IncomingRequest) {
+				defer wg.Done()
+				handle(req)
+			}(request)
+		}
 	}
 
 	cancel()

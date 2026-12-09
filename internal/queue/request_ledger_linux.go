@@ -1,0 +1,329 @@
+package queue
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"hash/crc32"
+	"math"
+	"unicode/utf8"
+
+	"triggerEngine/internal/config"
+	"triggerEngine/internal/ipc"
+)
+
+const (
+	ledgerClientHeader        = 112
+	ledgerRecordHeader        = 72
+	ledgerClientActive uint32 = 1
+	ledgerReserved     uint32 = 1
+	ledgerResolved     uint32 = 2
+	ledgerPrepared     uint32 = 3
+)
+
+type requestLedgerLayout struct {
+	clients, entries, clientSize, recordSize int
+	retentionNS, outstanding, window         uint64
+}
+
+func ledgerLayout(cfg config.QueueProcessConfig) (requestLedgerLayout, error) {
+	c := cfg.Idempotency
+	if c == (config.IdempotencyConfig{}) {
+		return requestLedgerLayout{}, nil
+	}
+	if c.RequestResultRetentionMS == 0 || c.RequestResultRetentionMS > math.MaxUint64/1_000_000 ||
+		c.MaxClientInstances == 0 || c.MaxOutstandingRequestsPerClient == 0 ||
+		c.MaxOutstandingRequestsPerClient > c.RequestResultCacheEntriesPerClient ||
+		c.MaxRequestSequenceWindow <= c.MaxOutstandingRequestsPerClient ||
+		cfg.Message.MaxFrameBytes == 0 || cfg.Message.MaxFrameBytes > math.MaxUint32 {
+		return requestLedgerLayout{}, queueError(CodeInvalidArgument, "invalid Queue Request Ledger bounds")
+	}
+	recordSize := (cfg.Message.MaxFrameBytes + ledgerRecordHeader + 512 + 7) &^ 7
+	if c.RequestResultCacheEntriesPerClient > (math.MaxInt-ledgerClientHeader)/recordSize {
+		return requestLedgerLayout{}, queueError(CodeInvalidArgument, "Queue Request Ledger client layout overflows")
+	}
+	clientSize := ledgerClientHeader + c.RequestResultCacheEntriesPerClient*recordSize
+	if c.MaxClientInstances > math.MaxInt/clientSize {
+		return requestLedgerLayout{}, queueError(CodeInvalidArgument, "Queue Request Ledger layout overflows")
+	}
+	return requestLedgerLayout{
+		clients: int(c.MaxClientInstances), entries: int(c.RequestResultCacheEntriesPerClient),
+		clientSize: int(clientSize), recordSize: int(recordSize), retentionNS: c.RequestResultRetentionMS * 1_000_000,
+		outstanding: c.MaxOutstandingRequestsPerClient, window: c.MaxRequestSequenceWindow,
+	}, nil
+}
+
+type requestLedger struct {
+	data   []byte
+	layout requestLedgerLayout
+}
+
+type ledgerTicket struct {
+	client, row []byte
+}
+
+type ledgerResponse struct {
+	Decision     *laneDecision   `json:"decision,omitempty"`
+	Payload      json.RawMessage `json:"payload,omitempty"`
+	ErrorCode    string          `json:"error_code,omitempty"`
+	ErrorMessage string          `json:"error_message,omitempty"`
+}
+
+// admit runs under the service transaction lock. A new client starts at the
+// first sequence observed on the ordered connection, which also permits an
+// idle, expired client to reconnect with its current sequence.
+func (l *requestLedger) admit(req ipc.IncomingRequest, now uint64) (ledgerTicket, *ledgerResponse, error) {
+	created := req.RequestCreatedMonotonicRawNS
+	clientID := req.ClientInstanceID
+	if len(clientID) == 0 || len(clientID) > 80 || !utf8.ValidString(clientID) || req.RequestSequence == 0 {
+		return ledgerTicket{}, nil, queueError(CodeInvalidArgument, "invalid Request Ledger client or sequence")
+	}
+	if created == 0 || created > now || now-created > l.layout.retentionNS {
+		return ledgerTicket{}, nil, queueError(CodeRequestExpired, "request timestamp outside retention window")
+	}
+	client := l.client(clientID)
+	if client == nil {
+		l.expireClients(now)
+		client = l.allocateClient(clientID, req.RequestSequence-1, now)
+		if client == nil {
+			return ledgerTicket{}, nil, queueError(CodeRequestLedgerFull, "no room for another Queue client")
+		}
+	}
+	l.advance(client)
+	through := binary.LittleEndian.Uint64(client[8:16])
+	if req.RequestSequence > through && req.RequestSequence-through > l.layout.window {
+		return ledgerTicket{}, nil, queueError(CodeRequestSequenceOutOfRange, "request sequence outside the admissible window")
+	}
+	fingerprint := requestFingerprint(req)
+	var free, evict []byte
+	var pending uint64
+	for i := 0; i < l.layout.entries; i++ {
+		row := l.record(client, i)
+		state := loadState(row)
+		if state == 0 {
+			free = row
+			continue
+		}
+		seq := binary.LittleEndian.Uint64(row[8:16])
+		if seq == req.RequestSequence {
+			if !bytes.Equal(row[24:56], fingerprint[:]) {
+				return ledgerTicket{}, nil, queueError(CodeRequestIDConflict, "RequestID already has different content")
+			}
+			ticket := ledgerTicket{client: client, row: row}
+			if state != ledgerResolved {
+				return ticket, nil, nil
+			}
+			response, err := readLedgerResponse(row)
+			return ticket, response, err
+		}
+		if state != ledgerResolved {
+			pending++
+		} else if seq <= through && (evict == nil || seq < binary.LittleEndian.Uint64(evict[8:16])) {
+			evict = row
+		}
+	}
+	if req.RequestSequence <= through {
+		return ledgerTicket{}, nil, queueError(CodeRequestExpired, "request result has been evicted")
+	}
+	if free == nil {
+		free = evict
+	}
+	if pending >= l.layout.outstanding || free == nil {
+		return ledgerTicket{}, nil, queueError(CodeRequestLedgerFull, "no room for another pending Queue request")
+	}
+	// Only already-resolved results below the watermark can be evicted.
+	storeState(free, 0)
+	clear(free[4:ledgerRecordHeader])
+	binary.LittleEndian.PutUint64(free[8:16], req.RequestSequence)
+	binary.LittleEndian.PutUint64(free[16:24], created)
+	copy(free[24:56], fingerprint[:])
+	binary.LittleEndian.PutUint32(free[4:8], crc32.Checksum(free[8:56], controlChecksumTable))
+	binary.LittleEndian.PutUint64(client[16:24], now)
+	storeState(free, ledgerReserved)
+	return ledgerTicket{client: client, row: free}, nil, nil
+}
+
+func requestFingerprint(req ipc.IncomingRequest) [32]byte {
+	hash := sha256.New()
+	var timestamp [8]byte
+	binary.LittleEndian.PutUint64(timestamp[:], req.RequestCreatedMonotonicRawNS)
+	hash.Write(timestamp[:])
+	hash.Write([]byte(req.MessageType))
+	hash.Write([]byte{0})
+	hash.Write(req.Payload)
+	return [32]byte(hash.Sum(nil))
+}
+
+func (l *requestLedger) record(client []byte, index int) []byte {
+	offset := ledgerClientHeader + index*l.layout.recordSize
+	return client[offset : offset+l.layout.recordSize]
+}
+
+func (l *requestLedger) client(id string) []byte {
+	for i := 0; i < l.layout.clients; i++ {
+		row := l.data[i*l.layout.clientSize : (i+1)*l.layout.clientSize]
+		if loadState(row) == ledgerClientActive &&
+			int(binary.LittleEndian.Uint32(row[24:28])) == len(id) && string(row[32:32+len(id)]) == id {
+			return row
+		}
+	}
+	return nil
+}
+
+func (l *requestLedger) allocateClient(id string, base, now uint64) []byte {
+	for i := 0; i < l.layout.clients; i++ {
+		row := l.data[i*l.layout.clientSize : (i+1)*l.layout.clientSize]
+		if loadState(row) != 0 {
+			continue
+		}
+		clear(row[4:ledgerClientHeader])
+		for i := 0; i < l.layout.entries; i++ {
+			storeState(l.record(row, i), 0)
+		}
+		binary.LittleEndian.PutUint64(row[8:16], base)
+		binary.LittleEndian.PutUint64(row[16:24], now)
+		binary.LittleEndian.PutUint32(row[24:28], uint32(len(id)))
+		copy(row[32:112], id)
+		binary.LittleEndian.PutUint32(row[4:8], crc32.Checksum(row[24:112], controlChecksumTable))
+		storeState(row, ledgerClientActive)
+		return row
+	}
+	return nil
+}
+
+func (l *requestLedger) expireClients(now uint64) bool {
+	released := false
+	for i := 0; i < l.layout.clients; i++ {
+		client := l.data[i*l.layout.clientSize : (i+1)*l.layout.clientSize]
+		last := binary.LittleEndian.Uint64(client[16:24])
+		if loadState(client) != ledgerClientActive || now <= last || now-last <= l.layout.retentionNS {
+			continue
+		}
+		for i := 0; i < l.layout.entries; i++ {
+			if loadState(l.record(client, i)) == ledgerReserved ||
+				loadState(l.record(client, i)) == ledgerPrepared {
+				client = nil
+				break
+			}
+		}
+		if client != nil {
+			storeState(client, 0)
+			released = true
+		}
+	}
+	return released
+}
+
+func (l *requestLedger) resolve(ticket ledgerTicket, response ledgerResponse) error {
+	if err := writeLedgerResponse(ticket.row, response, ledgerResolved); err != nil {
+		return err
+	}
+	l.advance(ticket.client)
+	return nil
+}
+
+func writeLedgerResponse(row []byte, response ledgerResponse, state uint32) error {
+	payload, err := json.Marshal(response)
+	if err != nil {
+		return err
+	}
+	if len(payload) > len(row)-ledgerRecordHeader {
+		return queueError(CodeMessageTooLarge, "Queue response exceeds Request Ledger record")
+	}
+	if loadState(row) != ledgerReserved {
+		return queueError(CodeQueueRecoveryFailed, "invalid Request Ledger resolve transition")
+	}
+	binary.LittleEndian.PutUint32(row[56:60], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(row[60:64], crc32.Checksum(payload, controlChecksumTable))
+	copy(row[ledgerRecordHeader:], payload)
+	storeState(row, state)
+	return nil
+}
+
+func readLedgerResponse(row []byte) (*ledgerResponse, error) {
+	n := binary.LittleEndian.Uint32(row[56:60])
+	if n == 0 || uint64(n) > uint64(len(row)-ledgerRecordHeader) {
+		return nil, queueError(CodeQueueRecoveryFailed, "invalid Request Ledger response length")
+	}
+	payload := row[ledgerRecordHeader : ledgerRecordHeader+int(n)]
+	if crc32.Checksum(payload, controlChecksumTable) != binary.LittleEndian.Uint32(row[60:64]) {
+		return nil, queueError(CodeQueueRecoveryFailed, "invalid Request Ledger response CRC32C")
+	}
+	var response ledgerResponse
+	if err := json.Unmarshal(payload, &response); err != nil {
+		return nil, queueError(CodeQueueRecoveryFailed, "invalid Request Ledger response: %v", err)
+	}
+	return &response, nil
+}
+
+func (l *requestLedger) advance(client []byte) {
+	through := binary.LittleEndian.Uint64(client[8:16])
+	for through != math.MaxUint64 {
+		found := false
+		for i := 0; i < l.layout.entries; i++ {
+			row := l.record(client, i)
+			if loadState(row) == ledgerResolved && binary.LittleEndian.Uint64(row[8:16]) == through+1 {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return
+		}
+		through++
+		binary.LittleEndian.PutUint64(client[8:16], through)
+	}
+}
+
+func openRequestLedger(region []byte, layout requestLedgerLayout) (*requestLedger, error) {
+	if len(region) != layout.clients*layout.clientSize {
+		return nil, queueError(CodeQueueRecoveryFailed, "invalid Request Ledger region size")
+	}
+	ledger := &requestLedger{data: region, layout: layout}
+	clients := make(map[string]struct{})
+	for i := 0; i < layout.clients; i++ {
+		client := region[i*layout.clientSize : (i+1)*layout.clientSize]
+		if loadState(client) == 0 {
+			continue
+		}
+		n := binary.LittleEndian.Uint32(client[24:28])
+		if loadState(client) != ledgerClientActive || n == 0 || n > 80 ||
+			binary.LittleEndian.Uint32(client[4:8]) != crc32.Checksum(client[24:112], controlChecksumTable) {
+			return nil, queueError(CodeQueueRecoveryFailed, "invalid Request Ledger client record")
+		}
+		id := string(client[32 : 32+n])
+		if _, duplicate := clients[id]; duplicate {
+			return nil, queueError(CodeQueueRecoveryFailed, "duplicate Request Ledger client")
+		}
+		clients[id] = struct{}{}
+		sequences := make(map[uint64]struct{})
+		for j := 0; j < layout.entries; j++ {
+			row := ledger.record(client, j)
+			state := loadState(row)
+			if state == 0 {
+				continue
+			}
+			seq := binary.LittleEndian.Uint64(row[8:16])
+			if seq == 0 || state != ledgerReserved && state != ledgerResolved && state != ledgerPrepared ||
+				binary.LittleEndian.Uint32(row[4:8]) != crc32.Checksum(row[8:56], controlChecksumTable) {
+				return nil, queueError(CodeQueueRecoveryFailed, "invalid Request Ledger request record")
+			}
+			if _, duplicate := sequences[seq]; duplicate {
+				return nil, queueError(CodeQueueRecoveryFailed, "duplicate Request Ledger sequence")
+			}
+			sequences[seq] = struct{}{}
+			if state != ledgerReserved {
+				response, err := readLedgerResponse(row)
+				if err != nil {
+					return nil, err
+				}
+				if state == ledgerPrepared && response.Decision == nil {
+					return nil, queueError(CodeQueueRecoveryFailed, "prepared Request Ledger record has no decision")
+				}
+			}
+		}
+		ledger.advance(client)
+	}
+	return ledger, nil
+}

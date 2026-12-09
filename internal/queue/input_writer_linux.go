@@ -13,6 +13,10 @@ import (
 // tryWriteInput is the storage half of TryWrite. The service must resolve the
 // Request Ledger before calling it and publish the READABLE event afterwards.
 func (s *queueStorage) tryWriteInput(req WriteRequest) (WriteResult, error) {
+	return s.tryWriteInputCommitted(req, s.input.commitDirect)
+}
+
+func (s *queueStorage) tryWriteInputCommitted(req WriteRequest, commit laneCommit) (WriteResult, error) {
 	if req.QueueID != TaskInputQueueID {
 		return WriteResult{}, queueError(CodeInvalidArgument, "TryWrite requires the Task Input QueueID")
 	}
@@ -81,10 +85,13 @@ func (s *queueStorage) tryWriteInput(req WriteRequest) (WriteResult, error) {
 	if err := lane.stageSlot(free, sequence, req.Task.TaskID, payload); err != nil {
 		return WriteResult{}, err
 	}
-	if err := lane.publishSlot(free); err != nil {
+	decision := laneDecision{
+		Operation: decisionWrite, QueueID: req.QueueID, Generation: req.QueueGeneration,
+		Index: free, SlotSequence: sequence,
+	}
+	if err := commit(decision, result); err != nil {
 		return WriteResult{}, err
 	}
-	binary.LittleEndian.PutUint64(lane.data[64:72], sequence)
 	return result, nil
 }
 

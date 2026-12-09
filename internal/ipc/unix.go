@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -17,6 +19,22 @@ const maxUnixSocketPathBytes = 107
 // ListenUnix creates a UDS listener after removing only a stale socket file.
 // The caller must hold the owning process's flock before calling this method.
 func ListenUnix(path string, directoryMode, socketMode os.FileMode) (net.Listener, error) {
+	return listenUnix(path, directoryMode, socketMode, -1)
+}
+
+func ListenUnixGroup(path string, directoryMode, socketMode os.FileMode, groupName string) (net.Listener, error) {
+	group, err := user.LookupGroup(groupName)
+	if err != nil {
+		return nil, fmt.Errorf("ipc: resolve Unix socket group: %w", err)
+	}
+	gid, err := strconv.Atoi(group.Gid)
+	if err != nil || gid < 0 {
+		return nil, fmt.Errorf("ipc: invalid Unix socket group ID %q", group.Gid)
+	}
+	return listenUnix(path, directoryMode, socketMode, gid)
+}
+
+func listenUnix(path string, directoryMode, socketMode os.FileMode, gid int) (net.Listener, error) {
 	if path == "" || !filepath.IsAbs(path) || len(path) > maxUnixSocketPathBytes {
 		return nil, fmt.Errorf("ipc: invalid Unix socket path %q", path)
 	}
@@ -28,13 +46,26 @@ func ListenUnix(path string, directoryMode, socketMode os.FileMode) (net.Listene
 		if err := os.MkdirAll(dir, directoryMode.Perm()); err != nil {
 			return nil, fmt.Errorf("ipc: create socket directory: %w", err)
 		}
+		if gid != -1 {
+			if err := os.Chown(dir, -1, gid); err != nil {
+				return nil, fmt.Errorf("ipc: set new socket directory group: %w", err)
+			}
+		}
 		if err := os.Chmod(dir, directoryMode.Perm()); err != nil {
 			return nil, fmt.Errorf("ipc: set new socket directory mode: %w", err)
 		}
 	} else if err != nil {
 		return nil, fmt.Errorf("ipc: inspect socket directory: %w", err)
-	} else if !info.IsDir() || info.Mode().Perm() != directoryMode.Perm() {
-		return nil, fmt.Errorf("ipc: existing socket directory %q is not a directory with configured permissions", dir)
+	} else {
+		if !info.IsDir() || info.Mode().Perm() != directoryMode.Perm() {
+			return nil, fmt.Errorf("ipc: existing socket directory %q is not a directory with configured permissions", dir)
+		}
+		if gid != -1 {
+			stat, ok := info.Sys().(*syscall.Stat_t)
+			if !ok || uint64(stat.Gid) != uint64(gid) {
+				return nil, fmt.Errorf("ipc: existing socket directory %q has a different group", dir)
+			}
+		}
 	}
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode()&os.ModeSocket == 0 {
@@ -60,6 +91,12 @@ func ListenUnix(path string, directoryMode, socketMode os.FileMode) (net.Listene
 	listener, err := net.Listen("unix", path)
 	if err != nil {
 		return nil, fmt.Errorf("ipc: listen on Unix socket: %w", err)
+	}
+	if gid != -1 {
+		if err := os.Chown(path, -1, gid); err != nil {
+			_ = listener.Close()
+			return nil, fmt.Errorf("ipc: set socket group: %w", err)
+		}
 	}
 	if err := os.Chmod(path, socketMode.Perm()); err != nil {
 		_ = listener.Close()

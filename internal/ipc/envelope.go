@@ -128,7 +128,7 @@ func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (Queu
 	if !validRequestType(QueueProtocol, messageType) || !objectPayload(body) {
 		return QueueRequestEnvelope{}, ErrInvalidEnvelope
 	}
-	createdAt, err := monotonicRawNowNS()
+	createdAt, err := MonotonicRawNowNS()
 	if err != nil {
 		return QueueRequestEnvelope{}, fmt.Errorf("ipc: read CLOCK_MONOTONIC_RAW: %w", err)
 	}

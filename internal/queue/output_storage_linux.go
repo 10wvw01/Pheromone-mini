@@ -68,8 +68,7 @@ func (s *queueStorage) createTaskOutput(req CreateTaskOutputRequest) (QueueDescr
 	}
 	entry.generation = generation + 1
 	// Hash the full deployment namespace and ProcessID to bound POSIX names.
-	name := sha256.Sum256([]byte(s.cfg.Instance.ControlSHMName + "\x00" + req.ProcessID))
-	entry.shmName = fmt.Sprintf("/pheromone_output_%x", name)
+	entry.shmName = outputSHMName(s.cfg.Instance.ControlSHMName, req.ProcessID)
 	if _, _, err := s.outputLayout(entry).sizes(); err != nil {
 		return QueueDescriptor{}, queueError(CodeInvalidArgument, "%v", err)
 	}
@@ -249,4 +248,9 @@ func (s *queueStorage) finalizeRetiringOutput(entry registryRecord) error {
 		}
 	}
 	return s.finishOutputRetirement(entry)
+}
+
+func outputSHMName(controlName, processID string) string {
+	name := sha256.Sum256([]byte(controlName + "\x00" + processID))
+	return fmt.Sprintf("/pheromone_output_%x", name)
 }

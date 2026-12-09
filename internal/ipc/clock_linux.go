@@ -18,7 +18,7 @@ func MonotonicNowNS() (uint64, error) {
 	return clockNowNS(clockMonotonic)
 }
 
-func monotonicRawNowNS() (uint64, error) {
+func MonotonicRawNowNS() (uint64, error) {
 	return clockNowNS(clockMonotonicRaw)
 }
 

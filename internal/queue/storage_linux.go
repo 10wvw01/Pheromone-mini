@@ -19,6 +19,7 @@ type queueStorage struct {
 	instance *queueInstance
 	registry *registryMemory
 	journal  *transferJournal
+	ledger   *requestLedger
 	input    *laneMemory
 	outputs  map[string]*laneMemory
 }
@@ -35,8 +36,16 @@ func openQueueStorage(cfg config.QueueProcessConfig, identity controlIdentity, r
 	if cfg.TransferJournal.CapacityRecords > uint64((math.MaxInt-registryEnd)/journalRecordSize) {
 		return nil, queueError(CodeQueueRecoveryFailed, "invalid Transfer Journal capacity")
 	}
-	controlSize := registryEnd + int(cfg.TransferJournal.CapacityRecords)*journalRecordSize
-	instance, err := openQueueInstance(cfg.Instance, identity, controlSize)
+	journalEnd := registryEnd + int(cfg.TransferJournal.CapacityRecords)*journalRecordSize
+	ledgerLayout, err := ledgerLayout(cfg)
+	if err != nil {
+		return nil, err
+	}
+	ledgerSize := ledgerLayout.clients * ledgerLayout.clientSize
+	if ledgerSize > math.MaxInt-journalEnd {
+		return nil, queueError(CodeQueueRecoveryFailed, "Control SHM size overflows")
+	}
+	instance, err := openQueueInstance(cfg.Instance, identity, journalEnd+ledgerSize)
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +56,15 @@ func openQueueStorage(cfg config.QueueProcessConfig, identity controlIdentity, r
 	if err := storage.openOutputs(); err != nil {
 		return nil, errors.Join(err, storage.close())
 	}
-	storage.journal = &transferJournal{data: instance.control.data[registryEnd:]}
+	storage.ledger, err = openRequestLedger(instance.control.data[journalEnd:], ledgerLayout)
+	if err != nil {
+		return nil, errors.Join(err, storage.close())
+	}
+	storage.journal = &transferJournal{data: instance.control.data[registryEnd:journalEnd]}
 	if err := storage.recoverTransfers(); err != nil {
+		return nil, errors.Join(err, storage.close())
+	}
+	if err := storage.recoverLaneDecisions(); err != nil {
 		return nil, errors.Join(err, storage.close())
 	}
 	if err := storage.recoverLanes(); err != nil {

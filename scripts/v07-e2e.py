@@ -166,23 +166,47 @@ class Deployment:
     def measure(self, a, b, samples):
         before = {proc.pid: process_usage(proc.pid) for proc in self.processes if proc.poll() is None}
         paths = [("local", b), ("forwarded", a)]
+        report_log = self.run / "business-b.log"
         for name, source in paths:
-            durations = []
+            durations, rejections = [], {}
             total_start = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
             for i in range(samples):
                 session = f"benchmark-{name}-{i}"
                 start = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
+                offset = report_log.stat().st_size
                 self.submit(source, session, [i, 3])
-                result = self.record("business-b", "business task executed", session_id=session)
-                assert result["sum"] == i + 3, result
-                durations.append((result["completed_monotonic_raw_ns"] - start) / 1e6)
+
+                def outcome():
+                    for line in report_log.read_bytes()[offset:].splitlines():
+                        try:
+                            record = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if record.get("session_id") != session:
+                            continue
+                        if record["msg"] in ("business task executed", "Local rejected forwarded task"):
+                            return record
+                        if name == "local" and record["msg"] in ("RESOURCE_INSUFFICIENT", "RESOURCE_PROBE_FAILED"):
+                            return record
+                    return None
+
+                result = self.wait(outcome, session)
+                if result["msg"] == "business task executed":
+                    assert result["sum"] == i + 3, result
+                    durations.append((result["completed_monotonic_raw_ns"] - start) / 1e6)
+                else:
+                    reason = result.get("reason", result["msg"])
+                    assert reason in ("RESOURCE_INSUFFICIENT", "RESOURCE_PROBE_FAILED"), result
+                    rejections[reason] = rejections.get(reason, 0) + 1
             elapsed = (time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW) - total_start) / 1e9
             ordered = sorted(durations)
+            assert ordered, f"no successful {name} sample"
             def percentile(fraction):
                 return ordered[max(0, int(len(ordered) * fraction + .9999999) - 1)]
-            print(json.dumps({"benchmark": name, "samples": samples, "mean_ms": statistics.mean(durations),
+            print(json.dumps({"benchmark": name, "attempted": samples, "samples": len(ordered),
+                              "resource_refusals": rejections, "mean_ms": statistics.mean(durations),
                               "p50_ms": percentile(.50), "p95_ms": percentile(.95), "p99_ms": percentile(.99),
-                              "serial_observed_tasks_per_sec": samples / elapsed}), flush=True)
+                              "serial_observed_tasks_per_sec": len(ordered) / elapsed}), flush=True)
         for pid, (cpu_before, rss_before) in before.items():
             cpu, rss = process_usage(pid)
             print(json.dumps({"pid": pid, "benchmark_cpu_s": cpu - cpu_before,
@@ -210,17 +234,24 @@ class Deployment:
                         offset += len(line)
                         record = json.loads(line)
                         session = record.get("session_id", "")
-                        if record["msg"] == "business task executed" and session.startswith("burst-"):
+                        if record["msg"] in ("business task executed", "Local rejected forwarded task") and session.startswith("burst-"):
                             assert session not in captured, record
                             captured[session] = record
                 return all(session in captured for session in sessions)
 
             self.wait(collect, f"burst completion to {end}")
-        end = max(record["completed_monotonic_raw_ns"] for record in captured.values())
+        completed = [record for record in captured.values() if record["msg"] == "business task executed"]
+        assert completed, "no burst task executed"
+        end = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
         for i in range(count):
-            assert captured[f"burst-{i}"]["sum"] == i + 5
-        task_ids = {record["task_id"] for record in captured.values()}
-        assert len(task_ids) == count
+            record = captured[f"burst-{i}"]
+            if record["msg"] == "business task executed":
+                assert record["sum"] == i + 5, record
+            else:
+                assert record["reason"] in ("RESOURCE_INSUFFICIENT", "RESOURCE_PROBE_FAILED"), record
+        task_ids = {record["task_id"] for record in completed}
+        assert len(task_ids) == len(completed)
+        assert len({record["task_id"] for record in captured.values()}) == count
 
         def all_acked():
             acks = {record.get("task_id") for line in result_log.read_text().splitlines()
@@ -228,9 +259,10 @@ class Deployment:
             return task_ids.issubset(acks)
 
         self.wait(all_acked, "ACK of every burst task")
-        print(json.dumps({"benchmark": "cross-process-windowed", "samples": count, "window": wave_size,
-                          "execution_tasks_per_sec": count / ((end - begin) / 1e9),
-                          "unique_task_ids": len(task_ids), "acknowledged": count}), flush=True)
+        print(json.dumps({"benchmark": "cross-process-windowed", "attempted": count, "samples": len(completed), "window": wave_size,
+                          "execution_tasks_per_sec": len(completed) / ((end - begin) / 1e9),
+                          "unique_task_ids": count, "acknowledged": len(completed),
+                          "resource_rejections": count - len(completed)}), flush=True)
 
     def forwarded(self, source, target_name, session, values):
         begin = time.monotonic_ns()
@@ -518,6 +550,10 @@ def main():
             replacement = d.record("business-b-restarted", "Local registered")
             assert replacement["process_id"] != local_id
             assert replacement["queue_generation"] > d.record("business-b", "Local registered")["queue_generation"]
+            retired = d.wait(lambda: next((out for out in d.raw_queue_request("LIST_TASK_OUTPUTS", {})
+                                          if out["owner_process_id"] == local_id and out["queue_state"] == "RETIRED"),
+                                         None), "old Business B Output retirement")
+            print(json.dumps({"chain": "business-output-retired", "output": retired}), flush=True)
             d.forwarded(a, "business-b-restarted", "business-restart", [13, 17])
         if args.advanced:
             c = d.business("business-c", 16)

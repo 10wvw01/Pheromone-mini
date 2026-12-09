@@ -390,24 +390,35 @@ func TestQueueLedgerBackpressureReplaysUnadmittedWrite(t *testing.T) {
 		cfg.Idempotency.RequestResultRetentionMS = 800
 	})
 	occupant := newServiceTestClient(t, cfg)
-	callService(t, ctx, occupant, "LIST_TASK_OUTPUTS", struct{}{}, nil)
+	events, err := occupant.Connection(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callService(t, ctx, occupant, "SUBSCRIBE", SubscribeRequest{
+		QueueID: TaskInputQueueID, QueueGeneration: 1, SubscriberID: "ledger-observer",
+		Mode: SubscriptionObserver, EventMask: []string{EventRequestLedgerWritable},
+	}, nil)
 	time.Sleep(300 * time.Millisecond)
 	writer := newServiceTestClient(t, cfg)
 	task := serviceTask(1)
 	request := WriteRequest{QueueID: TaskInputQueueID, QueueGeneration: 1, Task: task}
-	checkQueueCode(t, writer.Call(ctx, "TRY_WRITE", request, nil), CodeRequestLedgerFull)
-	var result WriteResult
-	for {
-		err := writer.Call(ctx, "TRY_WRITE", request, &result)
-		if err == nil {
-			break
-		}
-		checkQueueCode(t, err, CodeRequestLedgerFull)
-		if ctx.Err() != nil {
-			t.Fatal(ctx.Err())
-		}
-		time.Sleep(10 * time.Millisecond)
+	blocked := writer.Call(ctx, "TRY_WRITE", request, nil)
+	checkQueueCode(t, blocked, CodeRequestLedgerFull)
+	var denied *Error
+	if !errors.As(blocked, &denied) || denied.RequestID == "" {
+		t.Fatalf("missing original request identity: %v", blocked)
 	}
+	select {
+	case event := <-events.Events():
+		if event.MessageType != EventRequestLedgerWritable {
+			t.Fatalf("ledger notification = %+v", event)
+		}
+	case <-ctx.Done():
+		t.Fatal("ledger release did not wake waiting subscriber")
+	}
+	var result WriteResult
+	callService(t, ctx, writer, "TRY_WRITE", request, &result)
+
 	if !result.Accepted || result.Duplicate {
 		t.Fatalf("replayed unadmitted write = %+v", result)
 	}

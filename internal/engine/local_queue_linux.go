@@ -367,10 +367,15 @@ func (l *localScheduler) settleTarget(settlement targetSettlement) error {
 	defer cancel()
 	delivery := settlement.delivery
 	if settlement.reason != "" {
-		return l.target.Call(ctx, "REJECT", queue.RejectRequest{
+		err := l.target.Call(ctx, "REJECT", queue.RejectRequest{
 			QueueID: delivery.QueueID, QueueGeneration: delivery.QueueGeneration, DeliveryID: delivery.DeliveryID,
 			ReasonCode: settlement.reason,
 		}, nil)
+		if err == nil {
+			l.log.Info("Local rejected forwarded task", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
+				"delivery_id", delivery.DeliveryID, "reason", settlement.reason)
+		}
+		return err
 	}
 	err := l.target.Call(ctx, "ACK", queue.AckRequest{
 		QueueID: delivery.QueueID, QueueGeneration: delivery.QueueGeneration, DeliveryID: delivery.DeliveryID,

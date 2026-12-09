@@ -13,7 +13,8 @@ import time
 import uuid
 
 
-def configure(root, run, delegated_path, short_lease, recovery=False, source_expired=False, advanced=False, pending_bytes=False, input_full=False):
+def configure(root, run, args):
+    short_lease = args.ack_cut or args.advanced or args.historical_source
     group = grp.getgrgid(os.getgid()).gr_name
     for name in ("queue.yaml", "node_scheduler.yaml"):
         text = (root / "config" / name).read_text()
@@ -22,25 +23,25 @@ def configure(root, run, delegated_path, short_lease, recovery=False, source_exp
         text = text.replace("pheromone_v07_e2e_control", run.name + "_control")
         text = text.replace("max_client_instances: 128", "max_client_instances: 16")
         text = text.replace("request_result_cache_entries_per_client: 128", "request_result_cache_entries_per_client: 64")
-        if delegated_path and name == "node_scheduler.yaml":
+        if args.delegated_path and name == "node_scheduler.yaml":
             managed = "\n".join((
-                "mode: NODE_MANAGED", f"    delegated_path: {delegated_path}",
+                "mode: NODE_MANAGED", f"    delegated_path: {args.delegated_path}",
                 "    cpu_period_us: 100000", "    cpu_quota_us: 400000",
-                "    memory_max_bytes: 1073741824",
+                f"    memory_max_bytes: {args.child_memory_max_bytes}",
             ))
             text = text.replace("mode: EXTERNAL_MANAGED", managed)
-        if recovery and name == "node_scheduler.yaml":
+        if args.recovery and name == "node_scheduler.yaml":
             text = text.replace("max_tasks: 128", "max_tasks: 3")
-        if pending_bytes:
+        if args.pending_bytes:
             if name == "node_scheduler.yaml":
                 text = text.replace("max_bytes: 524288", "max_bytes: 480")
                 text = text.replace("shutdown_timeout_ms: 5000", "shutdown_timeout_ms: 800")
             else:
                 text = text.replace("max_payload_bytes: 4096", "max_payload_bytes: 480")
-        if input_full and name == "queue.yaml":
+        if args.input_full and name == "queue.yaml":
             text = text.replace("capacity_slots: 128", "capacity_slots: 2")
             text = text.replace("max_inflight: 16", "max_inflight: 2")
-        if source_expired and name == "queue.yaml":
+        if args.source_expired and name == "queue.yaml":
             text = text.replace("request_result_retention_ms: 30000", "request_result_retention_ms: 1800")
         if short_lease and name == "queue.yaml":
             text = text.replace("lease_duration_ms: 3000", "lease_duration_ms: 600")
@@ -49,12 +50,12 @@ def configure(root, run, delegated_path, short_lease, recovery=False, source_exp
     app = json.loads((root / "config" / "app.json").read_text())
     for fn in app["functions"]:
         fn["resource"]["cpu_cores"] = 0.02
-    if advanced:
+    if args.advanced:
         app["functions"].append({"so_name": "unavailable.so", "func_name": "unavailable",
                                  "resource": {"cpu_cores": 1000000, "memory_mb": 8}})
         app["triggers"].append({"bucket": "blocked", "trigger_name": "blocked",
                                 "primitive_type": "IMMEDIATE", "primitive": {"function": "unavailable"}})
-    if recovery:
+    if args.recovery:
         for fn in ("normalize", "validate", "enrich"):
             app["triggers"].append({"bucket": "fan", "trigger_name": "fan-" + fn,
                                     "primitive_type": "IMMEDIATE", "primitive": {"function": fn}})
@@ -343,6 +344,7 @@ def main():
     parser.add_argument("--recovery", action="store_true")
     parser.add_argument("--ack-cut", action="store_true")
     parser.add_argument("--delegated-path", type=pathlib.Path)
+    parser.add_argument("--child-memory-max-bytes", type=int, default=1 << 30)
     parser.add_argument("--samples", type=int, default=0)
     parser.add_argument("--burst", type=int, default=0)
     parser.add_argument("--serve", action="store_true")
@@ -359,8 +361,7 @@ def main():
     assert sum((args.ack_cut, args.source_expired, args.target_resource_cut)) <= 1
     assert not (args.ack_cut and args.advanced)
     assert not args.target_resource_cut or (args.delegated_path and not args.historical_source)
-    configure(pathlib.Path.cwd(), run, args.delegated_path, args.ack_cut or args.advanced or args.historical_source,
-              args.recovery, args.source_expired, args.advanced, args.pending_bytes, args.input_full)
+    configure(pathlib.Path.cwd(), run, args)
     d = Deployment(run, args.delegated_path)
     def shutdown(_signum, _frame):
         raise KeyboardInterrupt

@@ -15,4 +15,4 @@ for option in "$@"; do
     break
   fi
 done
-python3 scripts/v07-e2e.py "$run_dir" "$@" | tee "$run_dir/evidence.log"
+python3 -B scripts/v07-e2e.py "$run_dir" "$@" | tee "$run_dir/evidence.log"

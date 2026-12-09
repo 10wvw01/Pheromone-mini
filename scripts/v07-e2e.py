@@ -9,8 +9,11 @@ import socket
 import statistics
 import struct
 import subprocess
+import threading
 import time
 import uuid
+
+from v07_node_gap import NodeEventGap
 
 
 def configure(root, run, args):
@@ -350,6 +353,7 @@ def main():
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--check-socket-acl", action="store_true")
     parser.add_argument("--node-contract", action="store_true")
+    parser.add_argument("--node-event-gap", action="store_true")
     parser.add_argument("--source-expired", action="store_true")
     parser.add_argument("--advanced", action="store_true")
     parser.add_argument("--historical-source", action="store_true")
@@ -361,6 +365,7 @@ def main():
     assert sum((args.ack_cut, args.source_expired, args.target_resource_cut)) <= 1
     assert not (args.ack_cut and args.advanced)
     assert not args.target_resource_cut or (args.delegated_path and not args.historical_source)
+    assert not args.node_event_gap or not (args.recovery or args.historical_source)
     configure(pathlib.Path.cwd(), run, args)
     d = Deployment(run, args.delegated_path)
     def shutdown(_signum, _frame):
@@ -370,6 +375,8 @@ def main():
         stat = pathlib.Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()
         (run / "supervisor.json").write_text(json.dumps({"pid": os.getpid(), "start_ticks": stat[19]}))
     print(f"Evidence directory {run}", flush=True)
+    proxy = None
+    proxy_worker = None
     try:
         if args.ack_cut or args.source_expired or args.target_resource_cut:
             method = "ACK" if args.ack_cut else "TRY_WRITE" if args.source_expired else "RECEIVE"
@@ -385,7 +392,18 @@ def main():
         else:
             queue = d.start("queue-process", "queue", "--config", str(run / "queue.yaml"))
         d.socket("queue.sock")
-        node = d.start("node-scheduler", "node")
+        if args.node_event_gap:
+            backend = run / "node-backend.yaml"
+            manifest = (run / "node_scheduler.yaml").read_text()
+            backend.write_text(manifest.replace("node.sock", "node-backend.sock"))
+            node = d.start("node-scheduler", "node", "--config", str(backend))
+            d.socket("node-backend.sock")
+            proxy = NodeEventGap(run / "node.sock", run / "node-backend.sock")
+            (run / "node.sock").chmod(0o600)
+            proxy_worker = threading.Thread(target=proxy.serve_forever, daemon=True)
+            proxy_worker.start()
+        else:
+            node = d.start("node-scheduler", "node")
         d.socket("node.sock")
         if args.check_socket_acl:
             for name in ("queue.sock", "node.sock"):
@@ -498,6 +516,21 @@ def main():
             assert "source-expired" not in (run / "business-b.log").read_text()
             print(json.dumps({"chain": "source-expired", "outcome": outcome}), flush=True)
         d.forwarded(a, "business-b", "cross-process", [11, 21, 34])
+        if proxy is not None:
+            previous = d.record("business-b", "Local registered")
+            offset = (run / "business-b.log").stat().st_size
+            with proxy.guard:
+                proxy.active_process = previous["process_id"]
+            b.send_signal(signal.SIGSTOP)
+            try:
+                dropped = d.wait(lambda: proxy.dropped, "NODE STATE_CHANGED STALE event")
+            finally:
+                b.send_signal(signal.SIGCONT)
+            reconciled = d.record("business-b", "Local registered", after=offset)
+            assert reconciled["process_id"] == previous["process_id"]
+            assert reconciled["queue_generation"] == previous["queue_generation"]
+            d.forwarded(a, "business-b", "node-event-gap", [29, 41])
+            print(json.dumps({"chain": "node-event-gap", "dropped": dropped, "reconciled": reconciled}), flush=True)
         if args.node_contract:
             # Keep the zero-capacity A from being chosen for the independent
             # NOT_READY source's request after its resource report ages out.
@@ -653,6 +686,12 @@ def main():
             raise
     finally:
         d.cleanup()
+        if proxy is not None:
+            if proxy_worker is not None:
+                proxy.shutdown()
+                proxy_worker.join()
+            proxy.server_close()
+            (run / "node.sock").unlink(missing_ok=True)
         for fifo in ("business-a.in", "business-b.in"):
             (run / fifo).unlink(missing_ok=True)
         (run / "supervisor.json").unlink(missing_ok=True)

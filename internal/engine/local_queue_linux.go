@@ -275,6 +275,8 @@ func (l *localScheduler) targetSession(conn *ipc.Conn, info node.RegisterRespons
 			if err != nil {
 				return nil
 			}
+			ipc.Trace(l.log, "Local Output received", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
+				"data_addr", delivery.Task.DataAddr, "delivery_id", delivery.DeliveryID, "queue_id", delivery.QueueID)
 			settlement := l.admitTarget(delivery, info.ProcessID, accepted)
 			if err := l.settleTarget(settlement); err != nil {
 				if queue.IsCode(err, queue.CodeQueueProcessUnavailable) || queue.IsCode(err, queue.CodeRequestLedgerFull) {
@@ -350,7 +352,7 @@ func (l *localScheduler) admitTarget(delivery queue.Delivery, targetID string, a
 		TaskID: task.TaskID, AppName: task.AppName, SOName: task.SOName,
 		FuncName: task.FuncName, SessionID: task.SessionID, DataAddr: task.DataAddr,
 	}
-	reason, _, _, _ := l.runtime.router.admit(ctx, invocation, fn.FunctionInfo, app.Domain)
+	reason, _, _, _ := l.runtime.router.admit(ctx, invocation, fn.FunctionInfo, app.Domain, "target")
 	if reason == "TASK_ACCEPTED" {
 		accepted[task.TaskID] = task
 		result.terminal = true
@@ -381,6 +383,8 @@ func (l *localScheduler) settleTarget(settlement targetSettlement) error {
 		QueueID: delivery.QueueID, QueueGeneration: delivery.QueueGeneration, DeliveryID: delivery.DeliveryID,
 	}, nil)
 	if err == nil {
+		ipc.Trace(l.log, "Local Output ACK confirmed", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
+			"data_addr", delivery.Task.DataAddr, "delivery_id", delivery.DeliveryID, "queue_id", delivery.QueueID)
 		l.log.Info("Local acknowledged forwarded task", "task_id", delivery.Task.TaskID, "delivery_id", delivery.DeliveryID)
 	}
 	return err

@@ -66,7 +66,7 @@ func (l *Linux) SubscribeSnapshotUpdates(ctx context.Context) (<-chan SnapshotUp
 	l.base.observe(ctx, l.clock, func(snapshot Snapshot, sequence uint64) {
 		snapshot.CPUResourceDomainIDs = slices.Clone(snapshot.CPUResourceDomainIDs)
 		snapshot.MemoryResourceDomainIDs = slices.Clone(snapshot.MemoryResourceDomainIDs)
-		update := SnapshotUpdate{Sequence: sequence, SampledAtMonotonicRawNS: snapshot.sampledAtMonotonicRawNS, Snapshot: snapshot}
+		update := SnapshotUpdate{Sequence: sequence, SampledAtMonotonicRawNS: snapshot.SampledAtMonotonicRawNS, Snapshot: snapshot}
 		select {
 		case <-updates:
 		default:

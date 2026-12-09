@@ -7,6 +7,7 @@ import (
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
+	"triggerEngine/internal/ipc"
 	"triggerEngine/internal/resource"
 )
 
@@ -48,7 +49,11 @@ func (r *router) submit(task contract.TaskInvocation, function contract.Function
 	if local != nil && local.cfg.Cgroup.Mode == "NODE_MANAGED" && local.infoSnapshot().ProcessID == "" {
 		return apiError(contract.ErrNodeNotReady, "NODE_NOT_READY task_id=%s", task.TaskID)
 	}
-	reason, dimension, snapshot, err := r.admit(r.ctx, task, function, domain)
+	ipc.Trace(r.log, "Trigger matched", "task_id", task.TaskID, "session_id", task.SessionID, "data_addr", task.DataAddr,
+		"app_name", task.AppName, "func_name", task.FuncName, "so_name", task.SOName, "bucket", fields.bucket,
+		"key", fields.key, "trigger_name", fields.trigger, "route_path", fields.route, "source_so_name", fields.sourceSO,
+		"source_func_name", fields.sourceFunc)
+	reason, dimension, snapshot, err := r.admit(r.ctx, task, function, domain, "source")
 	switch reason {
 	case "TASK_ACCEPTED":
 		r.logTask(task, fields, slog.LevelDebug, reason, "pool_result", contract.EnqueueAccepted)
@@ -81,15 +86,20 @@ func (r *router) logTask(task contract.TaskInvocation, f taskLogFields, level sl
 		"session_id", task.SessionID, "task_id", task.TaskID).Log(r.ctx, level, message, args...)
 }
 
-func (r *router) admit(ctx context.Context, task contract.TaskInvocation, fn contract.FunctionInfo, domain config.Domain) (string, string, resource.Snapshot, error) {
+func (r *router) admit(ctx context.Context, task contract.TaskInvocation, fn contract.FunctionInfo, domain config.Domain, role string) (string, string, resource.Snapshot, error) {
 	snapshot, err := r.probe.Read(ctx, domain, fn)
 	if err == nil {
 		err = ctx.Err()
 	}
-	if err != nil {
-		return "RESOURCE_PROBE_FAILED", "", snapshot, err
+	dimension := ""
+	if err == nil {
+		dimension, err = resource.Evaluate(fn.Resource, snapshot)
 	}
-	dimension, err := resource.Evaluate(fn.Resource, snapshot)
+	ipc.Trace(r.log, "Resource admission", "role", role, "task_id", task.TaskID, "session_id", task.SessionID,
+		"func_name", task.FuncName, "data_addr", task.DataAddr, "passed", err == nil && dimension == "", "dimension", dimension, "error", err,
+		"cpu_limit", snapshot.CPULimit, "cpu_used", snapshot.CPUUsed, "cpu_available", snapshot.CPUAvailable,
+		"memory_available", snapshot.MemoryAvailable, "sampled_at_monotonic_raw_ns", snapshot.SampledAtMonotonicRawNS,
+		"cpu_domains", snapshot.CPUResourceDomainIDs, "memory_domains", snapshot.MemoryResourceDomainIDs, "cgroup", snapshot.CgroupPath)
 	if err != nil {
 		return "RESOURCE_PROBE_FAILED", "", snapshot, err
 	}

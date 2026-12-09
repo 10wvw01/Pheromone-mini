@@ -50,7 +50,7 @@ func baseSnapshot(a, b baseSample, elapsed time.Duration, at time.Time) (Snapsho
 	s := Snapshot{CPULimit: math.Inf(1), CPUAvailable: math.Inf(1), SampleTime: at, Source: b.source,
 		MemoryLimit: b.memoryLimit, MemoryUsed: b.memoryUsed, MemoryAvailable: b.memoryAvail,
 		MemoryResourceDomainIDs: b.memoryDomains, CgroupVersion: b.cgroupVersion, CgroupPath: b.cgroupPath,
-		sampledAtMonotonicRawNS: b.sampledAtMonotonicRawNS}
+		SampledAtMonotonicRawNS: b.sampledAtMonotonicRawNS}
 	if len(a.cpus) != len(b.cpus) || len(b.cpus) == 0 {
 		return Snapshot{}, at, ComputeFailure(fmt.Errorf("CPU resource domains changed during sampling"))
 	}

@@ -48,6 +48,8 @@ cgroup:
 
 在委派目录有权限时，可以执行 `scripts/v07.sh e2e --delegated-path "$CGROUP_DIR"`。QAT 的 Socket 权限用例需要能以另一个 UID 启动连接方，`scripts/v07.sh qat` 使用 `runuser -u nobody` 执行该用例。
 
+E2E-CHAIN-01 使用独立的 cgroup v2 委派目录与四个 Linux 进程，验证 IMMEDIATE 数据触发、CPU 不足转发、真实队列满转发以及本地执行。使用 `scripts/v07.sh e2e --chain --delegated-path "$CGROUP_DIR" --rounds 10 --results "$RESULTS_DIR"`，其中结果目录须为新目录。脚本保留逐轮日志、实际配置、CPU 计数器和结算结果。
+
 ## 设计与验收
 
 - [V0.7.0 总体设计](docs/V0.7.0-design.md)

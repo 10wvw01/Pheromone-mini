@@ -55,7 +55,7 @@ type Snapshot struct {
 	MemoryResourceDomainIDs                  []string
 	CgroupVersion                            int
 	CgroupPath                               string
-	sampledAtMonotonicRawNS                  uint64
+	SampledAtMonotonicRawNS                  uint64
 	network                                  networkWindow
 	networkLimit                             uint64
 }

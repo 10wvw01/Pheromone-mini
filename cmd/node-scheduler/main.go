@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -13,7 +14,11 @@ import (
 
 func main() {
 	manifest := flag.String("config", "", "Node Scheduler deployment YAML")
+	trace := flag.Bool("trace", false, "Emit structured debug diagnostics")
 	flag.Parse()
+	if *trace {
+		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})).With("pid", os.Getpid()))
+	}
 	if *manifest == "" {
 		*manifest = os.Getenv("PHEROMONE_NODE_CONFIG")
 	}

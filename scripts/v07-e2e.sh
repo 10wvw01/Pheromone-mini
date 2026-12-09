@@ -6,9 +6,17 @@ if [[ $(go env GOVERSION) != go1.24.13 ]]; then
   exit 1
 fi
 run_dir=$(mktemp -d /tmp/pheromone-v07.XXXXXX)
+if [[ ${1:-} == --chain ]]; then
+  trap 'rm -rf -- "$run_dir"' EXIT
+fi
 for role in queue-process node-scheduler business-process; do
   go build -o "$run_dir/$role" "./cmd/$role"
 done
+if [[ ${1:-} == --chain ]]; then
+  shift
+  python3 -B scripts/v07-chain.py "$run_dir" "$@"
+  exit
+fi
 for option in "$@"; do
   if [[ $option == --ack-cut || $option == --source-expired || $option == --target-resource-cut ]]; then
     go test -c -o "$run_dir/queue-fault-test" ./internal/queue

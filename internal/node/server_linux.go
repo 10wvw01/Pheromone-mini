@@ -237,6 +237,10 @@ func (s *scheduler) report(report LoadReport) (LoadResult, error) {
 				"report_age_ns", now-report.SampledAtMonotonicRawNS)
 		}
 		entry.report = report
+		ipc.Trace(slog.Default(), "Node accepted resource snapshot", "process_id", report.ProcessID, "sequence", report.Sequence,
+			"cpu_available", report.CPUAvailableCores, "memory_available", report.MemoryAvailableBytes,
+			"sampled_at_monotonic_raw_ns", report.SampledAtMonotonicRawNS,
+			"cpu_domains", report.CPUResourceDomainIDs, "memory_domains", report.MemoryResourceDomainIDs, "cgroup", report.CgroupPath)
 		result.Status = "ACCEPTED"
 		s.updateEligibility(report.ProcessID, entry, now)
 		s.signal()

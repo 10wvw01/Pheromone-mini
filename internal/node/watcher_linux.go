@@ -270,6 +270,8 @@ func (s *scheduler) receive(ctx context.Context, session *queueSession) error {
 		if err != nil {
 			return err
 		}
+		ipc.Trace(slog.Default(), "Node Input received", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
+			"data_addr", delivery.Task.DataAddr, "delivery_id", delivery.DeliveryID, "queue_id", delivery.QueueID)
 		session.nextOrder++
 		session.held[delivery.DeliveryID] = &heldDelivery{delivery: delivery, order: session.nextOrder, nextRenew: time.Now().Add(renewAfter(delivery))}
 	}
@@ -282,6 +284,7 @@ func renewAfter(delivery queue.Delivery) time.Duration {
 type candidate struct {
 	output queue.QueueDescriptor
 	score  float64
+	report LoadReport
 }
 
 func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.ResourceSpec, cursor string) []candidate {
@@ -305,7 +308,7 @@ func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.Reso
 		if requirement.MemoryMB > 0 {
 			score = min(score, float64(report.MemoryAvailableBytes)/float64(requirement.MemoryMB*config.MiB))
 		}
-		candidates = append(candidates, candidate{output: entry.output, score: score})
+		candidates = append(candidates, candidate{output: entry.output, score: score, report: report})
 	}
 	sort.Slice(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
@@ -354,6 +357,9 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 		if writable, observed := session.writable[output.QueueID]; observed && !writable {
 			continue
 		}
+		ipc.Trace(slog.Default(), "Node target selected", "task_id", task.TaskID, "session_id", task.SessionID, "data_addr", task.DataAddr,
+			"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID, "score", target.score,
+			"target_snapshot", target.report)
 		var result queue.TransferResult
 		err := s.queue.Call(ctx, "TRANSFER", queue.TransferRequest{
 			SourceQueueID: held.delivery.QueueID, SourceQueueGeneration: held.delivery.QueueGeneration,
@@ -364,6 +370,9 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 		case err == nil:
 			if result.Status == queue.TransferCommitted {
 				session.roundRobin[function] = output.OwnerProcessID
+				ipc.Trace(slog.Default(), "Node Transfer confirmed", "task_id", task.TaskID, "session_id", task.SessionID,
+					"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID,
+					"data_addr", task.DataAddr, "transfer_id", result.TransferID, "status", result.Status)
 				slog.Info("Node transferred task", "task_id", task.TaskID, "session_id", task.SessionID,
 					"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID,
 					"target_pid", output.PID, "data_addr", task.DataAddr,

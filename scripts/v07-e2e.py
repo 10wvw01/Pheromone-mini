@@ -16,7 +16,7 @@ import uuid
 from v07_node_gap import NodeEventGap
 
 
-def configure(root, run, args):
+def configure(root, run, args, cpu_quota_us=400000):
     short_lease = args.ack_cut or args.advanced or args.historical_source
     group = grp.getgrgid(os.getgid()).gr_name
     for name in ("queue.yaml", "node_scheduler.yaml"):
@@ -29,7 +29,7 @@ def configure(root, run, args):
         if args.delegated_path and name == "node_scheduler.yaml":
             managed = "\n".join((
                 "mode: NODE_MANAGED", f"    delegated_path: {args.delegated_path}",
-                "    cpu_period_us: 100000", "    cpu_quota_us: 400000",
+                "    cpu_period_us: 100000", f"    cpu_quota_us: {cpu_quota_us}",
                 f"    memory_max_bytes: {args.child_memory_max_bytes}",
             ))
             text = text.replace("mode: EXTERNAL_MANAGED", managed)

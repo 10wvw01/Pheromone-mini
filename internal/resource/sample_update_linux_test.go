@@ -24,7 +24,7 @@ func TestSnapshotUpdatesOnlyOnCommittedSamples(t *testing.T) {
 	fresh := Snapshot{
 		CPUAvailable: 2, MemoryAvailable: 32 << 20,
 		CPUResourceDomainIDs: []string{"cpu"}, MemoryResourceDomainIDs: []string{"memory"},
-		sampledAtMonotonicRawNS: 123,
+		SampledAtMonotonicRawNS: 123,
 	}
 	load := func(refresh bool, err error) {
 		t.Helper()

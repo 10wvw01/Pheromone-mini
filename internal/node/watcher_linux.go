@@ -1,0 +1,395 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"math"
+	"sort"
+	"time"
+
+	"triggerEngine/internal/config"
+	"triggerEngine/internal/contract"
+	"triggerEngine/internal/ipc"
+	"triggerEngine/internal/process"
+	"triggerEngine/internal/queue"
+)
+
+type queueSession struct {
+	conn             *ipc.Conn
+	input            queue.SubscriptionSnapshot
+	registrySequence uint64
+	held             map[string]*heldDelivery
+	roundRobin       map[contract.FunctionIdentity]string
+	observed         map[string]uint64
+}
+
+type heldDelivery struct {
+	delivery  queue.Delivery
+	nextRenew time.Time
+}
+
+func (s *scheduler) attachQueue(ctx context.Context) (*queueSession, error) {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if err := s.queue.Resume(ctx); queue.IsCode(err, queue.CodeQueueProcessUnavailable) ||
+		queue.IsCode(err, queue.CodeRequestLedgerFull) {
+		return nil, err
+	}
+	conn, err := s.queue.Connection(ctx)
+	if err != nil {
+		return nil, err
+	}
+	session := &queueSession{
+		conn: conn, held: make(map[string]*heldDelivery),
+		roundRobin: make(map[contract.FunctionIdentity]string), observed: make(map[string]uint64),
+	}
+	err = s.queue.Call(ctx, "SUBSCRIBE", queue.SubscribeRequest{
+		QueueID: queue.TaskInputQueueID, SubscriberID: "node-input", Mode: queue.SubscriptionConsumer,
+		EventMask: []string{queue.EventReadable, queue.EventJournalWritable, queue.EventRequestLedgerWritable, queue.EventQueueStateChanged},
+	}, &session.input)
+	if err != nil {
+		return nil, err
+	}
+	var registry queue.RegistrySnapshot
+	err = s.queue.Call(ctx, "SUBSCRIBE_REGISTRY_EVENTS", queue.RegistrySubscribeRequest{
+		SubscriberID: "node-output-registry", WatcherRole: "NODE_TASK_WATCHER",
+	}, &registry)
+	if err != nil {
+		return nil, err
+	}
+	session.registrySequence = registry.EventSequence
+	s.mu.Lock()
+	for _, output := range registry.Queues {
+		if output.NodeBootID != s.bootID || output.ConfigDigest != s.digest ||
+			output.OwnerProcessID != process.ID(s.bootID, output.PID, output.StartTicks) {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("invalid restored Queue owner identity in %q", output.QueueID)
+		}
+		entry := s.processes[output.OwnerProcessID]
+		if entry == nil {
+			entry = &registration{state: StateNotReady}
+			s.processes[output.OwnerProcessID] = entry
+		}
+		entry.output = output
+		if output.QueueState == queue.QueueStateRetired {
+			s.setState(output.OwnerProcessID, entry, StateDead, "QUEUE_RETIRED")
+		} else if !process.Alive(output.PID, output.StartTicks) || output.QueueState == queue.QueueStateRetiring {
+			entry.exited = true
+			s.setState(output.OwnerProcessID, entry, StateDraining, ReasonTargetExited)
+		}
+	}
+	s.input = queue.QueueDescriptor{
+		QueueID: session.input.QueueID, NodeBootID: s.bootID, QueueGeneration: session.input.QueueGeneration,
+		Capacity: session.input.Capacity, QueueState: session.input.QueueState, SubscriptionState: queue.SubscriptionStateSubscribed,
+	}
+	s.queueReady = true
+	s.mu.Unlock()
+	s.signal()
+	return session, nil
+}
+
+func (s *scheduler) watchQueue(ctx context.Context, session *queueSession) {
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		if session == nil {
+			attachCtx, cancel := context.WithTimeout(ctx, time.Second)
+			next, err := s.attachQueue(attachCtx)
+			cancel()
+			if err != nil {
+				_ = s.queue.Close()
+				select {
+				case <-ticker.C:
+				case <-ctx.Done():
+				}
+				continue
+			}
+			session = next
+		}
+		needRead, connected := s.waitQueue(ctx, session, ticker.C)
+		if connected {
+			operation, cancel := context.WithTimeout(ctx, time.Second)
+			watchErr := s.step(operation, session, needRead)
+			cancel()
+			if watchErr == nil {
+				continue
+			}
+			slog.Warn("Node Queue Watcher will resubscribe", "error", watchErr)
+		}
+		s.mu.Lock()
+		s.queueReady = false
+		for id, entry := range s.processes {
+			s.updateEligibility(id, entry, 0)
+		}
+		s.mu.Unlock()
+		_ = s.queue.Close()
+		session = nil
+	}
+}
+
+func (s *scheduler) waitQueue(ctx context.Context, session *queueSession, tick <-chan time.Time) (bool, bool) {
+	select {
+	case <-ctx.Done():
+		return false, false
+	case <-session.conn.Done():
+		return false, false
+	case <-tick:
+		return false, true
+	case <-s.wake:
+		return true, true
+	case envelope, ok := <-session.conn.Events():
+		if !ok {
+			return false, false
+		}
+		var event queue.QueueEvent
+		if err := json.Unmarshal(envelope.Payload, &event); err != nil {
+			return false, false
+		}
+		switch envelope.MessageType {
+		case queue.EventSubscribed, queue.EventUnsubscribed, queue.EventQueueRetired, queue.EventQueueStateChanged:
+			if envelope.QueueID != queue.TaskInputQueueID {
+				if envelope.EventSequence <= session.registrySequence {
+					return false, true
+				}
+				if envelope.EventSequence != session.registrySequence+1 {
+					return false, false
+				}
+				session.registrySequence = envelope.EventSequence
+				s.applyRegistryEvent(event)
+			}
+		}
+		return envelope.MessageType == queue.EventReadable || envelope.MessageType == queue.EventRequestLedgerWritable, true
+	}
+}
+
+func (s *scheduler) applyRegistryEvent(event queue.QueueEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, entry := range s.processes {
+		if entry.output.QueueID != event.QueueID || entry.output.QueueGeneration != event.QueueGeneration {
+			continue
+		}
+		entry.output.SubscriptionState = event.SubscriptionState
+		if event.EventType == queue.EventQueueRetired {
+			entry.output.QueueState = queue.QueueStateRetired
+			if entry.state != StateDraining {
+				// Queue recovered a retirement that Node had started before
+				// losing its IPC connection.
+				s.setState(id, entry, StateDead, "QUEUE_RETIRED")
+			}
+		}
+		if now, err := ipc.MonotonicRawNowNS(); err == nil {
+			s.updateEligibility(id, entry, now)
+		}
+		break
+	}
+}
+
+func (s *scheduler) step(ctx context.Context, session *queueSession, needRead bool) error {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if err := s.observeOutputs(ctx, session); err != nil {
+		return err
+	}
+	if needRead {
+		if err := s.receive(ctx, session); err != nil {
+			return err
+		}
+	}
+	tasks := make([]*heldDelivery, 0, len(session.held))
+	for _, task := range session.held {
+		tasks = append(tasks, task)
+	}
+	for _, task := range tasks {
+		settled, err := s.route(ctx, session, task)
+		if err != nil {
+			return err
+		}
+		if settled {
+			delete(session.held, task.delivery.DeliveryID)
+			needRead = true
+		}
+	}
+	if needRead {
+		return s.receive(ctx, session)
+	}
+	return nil
+}
+
+func (s *scheduler) observeOutputs(ctx context.Context, session *queueSession) error {
+	s.mu.Lock()
+	var outputs []queue.QueueDescriptor
+	for _, entry := range s.processes {
+		if entry.output.QueueState == queue.QueueStateActive && session.observed[entry.output.QueueID] != entry.output.QueueGeneration {
+			outputs = append(outputs, entry.output)
+		}
+	}
+	s.mu.Unlock()
+	for _, output := range outputs {
+		var snap queue.SubscriptionSnapshot
+		err := s.queue.Call(ctx, "SUBSCRIBE", queue.SubscribeRequest{
+			QueueID: output.QueueID, QueueGeneration: output.QueueGeneration, SubscriberID: "node-output-observer",
+			Mode: queue.SubscriptionObserver, EventMask: []string{queue.EventWritable},
+		}, &snap)
+		if queue.IsCode(err, queue.CodeQueueRetired) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		session.observed[output.QueueID] = output.QueueGeneration
+	}
+	return nil
+}
+
+func (s *scheduler) receive(ctx context.Context, session *queueSession) error {
+	for {
+		req := queue.ReceiveRequest{
+			QueueID: session.input.QueueID, QueueGeneration: session.input.QueueGeneration, SubscriptionID: session.input.SubscriptionID,
+		}
+		var delivery queue.Delivery
+		err := s.queue.Call(ctx, "RECEIVE", req, &delivery)
+		if queue.IsCode(err, queue.CodeQueueEmpty) || queue.IsCode(err, queue.CodeInflightLimitReached) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		session.held[delivery.DeliveryID] = &heldDelivery{delivery: delivery, nextRenew: time.Now().Add(renewAfter(delivery))}
+	}
+}
+
+func renewAfter(delivery queue.Delivery) time.Duration {
+	return max(time.Millisecond, time.Duration(delivery.LeaseDurationMS)*time.Millisecond/3)
+}
+
+type candidate struct {
+	output queue.QueueDescriptor
+	score  float64
+}
+
+func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.ResourceSpec, cursor string) []candidate {
+	now, err := ipc.MonotonicRawNowNS()
+	if err != nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var candidates []candidate
+	for id, entry := range s.processes {
+		report := entry.report
+		if id == task.SourceProcessID || entry.state != StateReady || !freshReport(report, now) ||
+			report.CPUAvailableCores < requirement.CPUCores || report.MemoryAvailableBytes < requirement.MemoryMB*config.MiB {
+			continue
+		}
+		score := math.Inf(1)
+		if requirement.CPUCores > 0 {
+			score = report.CPUAvailableCores / requirement.CPUCores
+		}
+		if requirement.MemoryMB > 0 {
+			score = min(score, float64(report.MemoryAvailableBytes)/float64(requirement.MemoryMB*config.MiB))
+		}
+		candidates = append(candidates, candidate{output: entry.output, score: score})
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if a.score != b.score {
+			return a.score > b.score
+		}
+		left, right := a.output.OwnerProcessID, b.output.OwnerProcessID
+		if (left > cursor) != (right > cursor) {
+			return left > cursor
+		}
+		return left < right
+	})
+	return candidates
+}
+
+func (s *scheduler) route(ctx context.Context, session *queueSession, held *heldDelivery) (bool, error) {
+	task := held.delivery.Task
+	function := contract.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName}
+	app := s.apps[task.AppName]
+	if reason := s.sourceTerminalReason(task.SourceProcessID); reason != "" {
+		return s.reject(ctx, held, reason)
+	}
+	if app == nil || task.TargetProcessID != "" {
+		return s.reject(ctx, held, ReasonInvalidTask)
+	}
+	fn, ok := app.Functions[function]
+	if !ok {
+		return s.reject(ctx, held, ReasonInvalidTask)
+	}
+	if !time.Now().Before(held.nextRenew) {
+		var lease queue.LeaseInfo
+		err := s.queue.Call(ctx, "RENEW_LEASE", queue.RenewLeaseRequest{
+			QueueID: held.delivery.QueueID, QueueGeneration: held.delivery.QueueGeneration, DeliveryID: held.delivery.DeliveryID,
+		}, &lease)
+		if err != nil {
+			return deliveryGone(err), ignoreGone(err)
+		}
+		held.nextRenew = time.Now().Add(renewAfter(held.delivery))
+	}
+	for _, target := range s.candidates(task, fn.Resource, session.roundRobin[function]) {
+		output := target.output
+		var result queue.TransferResult
+		err := s.queue.Call(ctx, "TRANSFER", queue.TransferRequest{
+			SourceQueueID: held.delivery.QueueID, SourceQueueGeneration: held.delivery.QueueGeneration,
+			SourceDeliveryID: held.delivery.DeliveryID, TargetQueueID: output.QueueID,
+			TargetQueueGeneration: output.QueueGeneration, TargetProcessID: output.OwnerProcessID,
+		}, &result)
+		switch {
+		case err == nil:
+			if result.Status == queue.TransferCommitted {
+				session.roundRobin[function] = output.OwnerProcessID
+				slog.Info("Node transferred task", "task_id", task.TaskID, "session_id", task.SessionID,
+					"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID,
+					"target_pid", output.PID, "data_addr", task.DataAddr)
+			}
+			return result.Status != queue.TransferInProgress, nil
+		case queue.IsCode(err, queue.CodeQueueFull), queue.IsCode(err, queue.CodeQueueRetired),
+			queue.IsCode(err, queue.CodeQueueUnsubscribed), queue.IsCode(err, queue.CodeQueueGenerationMismatch):
+			continue
+		case queue.IsCode(err, queue.CodeTransferJournalFull):
+			return false, nil
+		default:
+			return deliveryGone(err), ignoreGone(err)
+		}
+	}
+	return false, nil
+}
+
+func (s *scheduler) sourceTerminalReason(id string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if entry := s.processes[id]; entry != nil {
+		if entry.exited {
+			return ReasonSourceExited
+		}
+		if entry.state == StateDead || (entry.state == StateDraining && !time.Now().Before(entry.drainUntil)) {
+			return ReasonUnregistered
+		}
+	}
+	return ""
+}
+
+func (s *scheduler) reject(ctx context.Context, held *heldDelivery, reason string) (bool, error) {
+	err := s.queue.Call(ctx, "REJECT", queue.RejectRequest{
+		QueueID: held.delivery.QueueID, QueueGeneration: held.delivery.QueueGeneration,
+		DeliveryID: held.delivery.DeliveryID, ReasonCode: reason,
+	}, nil)
+	return err == nil || deliveryGone(err), ignoreGone(err)
+}
+
+func deliveryGone(err error) bool {
+	return queue.IsCode(err, queue.CodeDeliveryNotFound) || queue.IsCode(err, queue.CodeLeaseExpired) ||
+		queue.IsCode(err, queue.CodeTransferExpired) || queue.IsCode(err, queue.CodeDeliveryStateConflict)
+}
+
+func ignoreGone(err error) error {
+	if deliveryGone(err) {
+		return nil
+	}
+	return err
+}

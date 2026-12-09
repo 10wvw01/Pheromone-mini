@@ -3,13 +3,18 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
@@ -35,21 +40,32 @@ type Runtime struct {
 	active   sync.WaitGroup
 	samplers sync.WaitGroup
 	apps     map[string]*config.App
-	delay    config.Delay
 
-	readConfig func(string) ([]byte, error)
-	router     *router
+	localEpochID string
+	taskSequence atomic.Uint64
+	taskIDErr    error
+
+	readConfig   func(string) ([]byte, error)
+	router       *router
+	configGate   *appConfigGate
+	local        *localScheduler
+	localStarted bool
 }
 
 // Dependencies 支持内部配置与测试替换。Pool 省略时使用进程级下游。
 type Dependencies struct {
-	Pool       contract.TaskPool
-	Probe      resource.Probe
-	Clock      timing.Clock
-	Logger     *slog.Logger
-	DelayLimit int
+	Pool   contract.TaskPool
+	Probe  resource.Probe
+	Clock  timing.Clock
+	Logger *slog.Logger
 	// ReadConfig 可由集成方提供，用于读取指定路径的配置。
 	ReadConfig func(string) ([]byte, error)
+	// AppConfigPaths lists the deployment manifest's required app.json files.
+	// Nil is reserved for the existing standalone V0.6 test path.
+	AppConfigPaths []string
+	// ConfigError prevents initialization if an explicitly selected deployment manifest is invalid.
+	ConfigError error
+	NodeConfig  *config.NodeSchedulerConfig
 }
 
 // New 按 V0.6 §4.3 组装运行时，建立应用索引和进程级调度器。
@@ -67,16 +83,36 @@ func New(d Dependencies) *Runtime {
 	if d.Logger == nil {
 		d.Logger = slog.Default()
 	}
-	if d.DelayLimit <= 0 {
-		d.DelayLimit = 4096
-	}
 	if d.ReadConfig == nil {
 		d.ReadConfig = readConfig
 	}
-	return &Runtime{
-		apps: make(map[string]*config.App), readConfig: d.ReadConfig,
-		router: newRouter(d),
+	var epoch [16]byte
+	_, epochErr := rand.Read(epoch[:])
+	epochID := ""
+	if epochErr == nil {
+		epoch[6] = (epoch[6] & 0x0f) | 0x40
+		epoch[8] = (epoch[8] & 0x3f) | 0x80
+		encoded := hex.EncodeToString(epoch[:])
+		epochID = encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:]
 	}
+	gate := newAppConfigGate(d.AppConfigPaths)
+	if d.ConfigError != nil {
+		gate.err = d.ConfigError
+	}
+	runtime := &Runtime{
+		apps: make(map[string]*config.App), readConfig: d.ReadConfig,
+		router: newRouter(d), localEpochID: epochID, taskIDErr: epochErr,
+		configGate: gate,
+	}
+	if d.NodeConfig != nil && d.ConfigError == nil {
+		local, err := newLocalScheduler(*d.NodeConfig, runtime, d.Logger)
+		if err != nil {
+			gate.err = err
+		} else {
+			runtime.local = local
+		}
+	}
+	return runtime
 }
 
 // readConfig 限量读取配置文件，多读一个字节以便识别文件是否超出上限。
@@ -123,6 +159,9 @@ func (r *Runtime) Init(path string) error {
 	if err != nil {
 		return apiError(contract.ErrInvalidArgument, "cannot normalize app.json path: %v", err)
 	}
+	if err := r.configGate.checkPath(abs); err != nil {
+		return apiError(contract.ErrInvalidConfig, "%v", err)
+	}
 	body, err := r.readConfig(abs)
 	if err != nil {
 		return apiError(contract.ErrConfigRead, "read %q: %v", abs, err)
@@ -144,6 +183,28 @@ func (r *Runtime) Init(path string) error {
 	}
 	r.mu.Unlock()
 
+	if r.local == nil || r.local.cfg.Cgroup.Mode != "NODE_MANAGED" {
+		r.warmProbe(app)
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.stage == closed {
+		return apiError(contract.ErrInvalidState, "runtime closed during initialization")
+	}
+	if err := r.configGate.commit(abs, app, r.apps); err != nil {
+		return apiError(contract.ErrInvalidConfig, "%v", err)
+	}
+	r.apps[app.Name] = app
+	r.stage = ready
+	if r.local != nil && !r.localStarted && r.configGate.isReady() {
+		r.localStarted = true
+		r.local.start(r.configGate.digest)
+	}
+	return nil
+}
+
+func (r *Runtime) warmProbe(app *config.App) {
 	if probe, ok := r.router.probe.(interface {
 		Warm(context.Context, *sync.WaitGroup, string)
 	}); ok {
@@ -156,25 +217,12 @@ func (r *Runtime) Init(path string) error {
 		}
 		probe.Warm(r.router.ctx, &r.samplers, networkInterface)
 	}
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.stage == closed {
-		return apiError(contract.ErrInvalidState, "runtime closed during initialization")
-	}
-	r.apps[app.Name] = app
-	r.delay = app.Delay
-	r.stage = ready
-	return nil
 }
 
 // validateApp checks process-wide constraints with the runtime mutex held.
 func (r *Runtime) validateApp(app *config.App) error {
 	if r.apps[app.Name] != nil {
 		return fmt.Errorf("app_name: duplicate App")
-	}
-	if len(r.apps) != 0 && r.delay != app.Delay {
-		return fmt.Errorf("scheduler.delay_queue: differs from the process configuration")
 	}
 	return nil
 }
@@ -183,11 +231,11 @@ func (r *Runtime) validateApp(app *config.App) error {
 func (r *Runtime) beginNotify(event contract.DataReadyEvent, source contract.FunctionIdentity) (*config.App, []config.Rule, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.stage != ready && r.stage != running {
+	if (r.stage != ready && r.stage != running) || !r.configGate.isReady() {
 		return nil, nil, apiError(contract.ErrNotInitialized, "runtime is not ready to receive events")
 	}
-	if event.AppName == "" || strings.TrimSpace(event.Bucket) == "" || event.Key == "" || event.SessionID == "" || event.DataAddr == nil {
-		return nil, nil, apiError(contract.ErrInvalidArgument, "event requires app_name, bucket, key, session_id and a non-nil data address")
+	if event.AppName == "" || strings.TrimSpace(event.Bucket) == "" || event.Key == "" || event.SessionID == "" || event.DataAddr == "" {
+		return nil, nil, apiError(contract.ErrInvalidArgument, "event requires app_name, bucket, key, session_id and a nonempty data_addr token")
 	}
 	app := r.apps[event.AppName]
 	if app == nil {
@@ -212,30 +260,38 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 	defer r.active.Done()
 
 	var sessionID string
-	dispatch := func(action config.Action, path, rule string) {
+	dispatch := func(action config.Action, path, rule string) error {
 		if sessionID == "" {
 			sessionID = strings.Clone(event.SessionID)
 		}
+		taskID, err := r.nextTaskID()
+		if err != nil {
+			return apiError(contract.ErrInternal, "generate TaskID: %v", err)
+		}
 		fn := action.Function
 		task := contract.TaskInvocation{
-			AppName: app.Name, FuncName: fn.FuncName, SOName: fn.SOName,
+			TaskID: taskID, AppName: app.Name, FuncName: fn.FuncName, SOName: fn.SOName,
 			DataAddr: event.DataAddr, SessionID: sessionID,
 		}
-		r.router.submit(task, fn, app.Domain, app.Delay, taskLogFields{
+		return r.router.submit(task, fn, app.Domain, taskLogFields{
 			bucket: event.Bucket, key: event.Key, sourceSO: source.SOName,
 			sourceFunc: source.FuncName, route: path, trigger: rule,
-		})
+		}, r.local)
 	}
 	if actions := app.Direct[source]; len(actions) != 0 {
 		for _, action := range actions {
-			dispatch(action, "DIRECT", "")
+			if err := dispatch(action, "DIRECT", ""); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
 	matchedByName := false
 	for _, rule := range rules {
 		if rule.Key == event.Key {
-			dispatch(rule.Action, "TRIGGER", rule.Name)
+			if err := dispatch(rule.Action, "TRIGGER", rule.Name); err != nil {
+				return err
+			}
 			matchedByName = true
 		}
 	}
@@ -244,7 +300,9 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 	}
 	for _, rule := range rules {
 		if rule.Key == "" {
-			dispatch(rule.Action, "TRIGGER", rule.Name)
+			if err := dispatch(rule.Action, "TRIGGER", rule.Name); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -252,10 +310,25 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 
 // Close 按 V0.6 §14.6 停止接收通知、取消内部调度并等待活动请求结束。任务池及 SDK 由集成方关闭。
 func (r *Runtime) Close() {
+	timeout := 5 * time.Second
+	if r.local != nil && r.local.cfg.ShutdownTimeoutMS <= uint64(math.MaxInt64/time.Millisecond) {
+		timeout = time.Duration(r.local.cfg.ShutdownTimeoutMS) * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	_ = r.CloseContext(ctx)
+}
+
+func (r *Runtime) CloseContext(ctx context.Context) error {
 	r.mu.Lock()
 	r.stage = closed
 	r.mu.Unlock()
-	r.router.close()
+	r.router.cancel()
 	r.active.Wait()
+	var err error
+	if r.local != nil {
+		err = r.local.close(ctx)
+	}
 	r.samplers.Wait()
+	return err
 }

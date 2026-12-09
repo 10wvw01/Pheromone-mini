@@ -1,10 +1,7 @@
 // Package contract 定义调用方与任务池使用的数据结构和状态码。
 package contract
 
-import (
-	"fmt"
-	"unsafe"
-)
+import "fmt"
 
 // DataReadyEvent describes a committed batch whose address is owned by the SDK.
 type DataReadyEvent struct {
@@ -12,7 +9,7 @@ type DataReadyEvent struct {
 	Bucket    string
 	Key       string
 	SessionID string
-	DataAddr  unsafe.Pointer
+	DataAddr  string
 }
 
 // FunctionIdentity identifies the producer within its App. The zero value denotes an external Actor.
@@ -45,25 +42,41 @@ type FunctionInfo struct {
 	Resource ResourceSpec
 }
 
-// TaskInvocation is the five-field request accepted by the task pool.
+// TaskInvocation is the six-field request accepted by the local task pool.
 type TaskInvocation struct {
-	AppName   string
-	FuncName  string
-	SOName    string
-	DataAddr  unsafe.Pointer
-	SessionID string
+	TaskID    string `json:"task_id"`
+	AppName   string `json:"app_name"`
+	FuncName  string `json:"func_name"`
+	SOName    string `json:"so_name"`
+	DataAddr  string `json:"data_addr"`
+	SessionID string `json:"session_id"`
+}
+
+// ForwardTask is the transport-neutral task descriptor shared by Local,
+// Node and Queue. DataAddr is opaque and must be forwarded unchanged.
+type ForwardTask struct {
+	TaskID          string `json:"task_id"`
+	SourceProcessID string `json:"source_process_id"`
+	TargetProcessID string `json:"target_process_id"`
+	AppName         string `json:"app_name"`
+	FuncName        string `json:"func_name"`
+	SOName          string `json:"so_name"`
+	DataAddr        string `json:"data_addr"`
+	SessionID       string `json:"session_id"`
 }
 
 // StatusCode 表示 V0.6 附录 D §D.8 定义的接口错误类别。
 type StatusCode uint16
 
 const (
-	ErrNotInitialized  StatusCode = 1001
-	ErrInvalidArgument StatusCode = 1002
-	ErrConfigRead      StatusCode = 1003
-	ErrInvalidConfig   StatusCode = 1004
-	ErrInvalidState    StatusCode = 1005
-	ErrInternal        StatusCode = 1500
+	ErrNotInitialized   StatusCode = 1001
+	ErrInvalidArgument  StatusCode = 1002
+	ErrConfigRead       StatusCode = 1003
+	ErrInvalidConfig    StatusCode = 1004
+	ErrInvalidState     StatusCode = 1005
+	ErrNodeNotReady     StatusCode = 1006
+	ErrPendingQueueFull StatusCode = 1007
+	ErrInternal         StatusCode = 1500
 )
 
 // APIError 按 V0.6 §10.5.6 携带供程序判定的状态码及诊断文字。
@@ -87,7 +100,7 @@ const (
 )
 
 // TaskPool 按 V0.6 §10.7 原子地检查容量并接收任务。接收成功后由任务池持有任务描述的副本，
-// DataAddr 指向的数据仍由 SDK 管理。
+// DataAddr 是 SDK 管理的不透明字符串 token。
 type TaskPool interface {
 	TryEnqueue(task TaskInvocation) EnqueueResult
 }

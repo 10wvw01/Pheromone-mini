@@ -24,11 +24,13 @@ func fresh(now, at time.Time) bool {
 
 // sampleCache 按 V0.6 §14.2 共享有效结果，并合并同一资源的并发刷新。
 type sampleCache[T any] struct {
-	mu      sync.Mutex
-	value   T
-	time    time.Time
-	refresh chan struct{}
-	started chan struct{}
+	mu        sync.Mutex
+	value     T
+	time      time.Time
+	refresh   chan struct{}
+	started   chan struct{}
+	sequence  uint64
+	observers map[*cacheObserver[T]]struct{}
 }
 
 func (c *sampleCache[T]) validAt(at time.Time) bool {
@@ -56,12 +58,22 @@ func (c *sampleCache[T]) load(ctx context.Context, clock timing.Clock, refresh b
 			c.mu.Unlock()
 			value, at, err := read()
 			c.mu.Lock()
+			var observers []*cacheObserver[T]
+			var sequence uint64
 			if err == nil {
 				c.value, c.time = value, at
+				c.sequence++
+				sequence = c.sequence
+				for observer := range c.observers {
+					observers = append(observers, observer)
+				}
 			}
 			close(c.refresh)
 			c.refresh = nil
 			c.mu.Unlock()
+			for _, observer := range observers {
+				observer.publish(value, sequence)
+			}
 			return value, at, err
 		}
 		// 等待期间释放互斥锁，并允许当前请求独立取消。
@@ -74,6 +86,49 @@ func (c *sampleCache[T]) load(ctx context.Context, clock timing.Clock, refresh b
 		case <-wait:
 		}
 	}
+}
+
+type cacheObserver[T any] struct {
+	mu     sync.Mutex
+	latest uint64
+	closed bool
+	notify func(T, uint64)
+}
+
+func (o *cacheObserver[T]) publish(value T, sequence uint64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.closed || sequence <= o.latest {
+		return
+	}
+	o.latest = sequence
+	o.notify(value, sequence)
+}
+
+func (c *sampleCache[T]) observe(ctx context.Context, clock timing.Clock, notify func(T, uint64), closeStream func()) {
+	observer := &cacheObserver[T]{notify: notify}
+	observer.mu.Lock()
+	c.mu.Lock()
+	if c.observers == nil {
+		c.observers = make(map[*cacheObserver[T]]struct{})
+	}
+	c.observers[observer] = struct{}{}
+	at, value, sequence := c.time, c.value, c.sequence
+	c.mu.Unlock()
+	if fresh(clock.Now(), at) {
+		observer.latest = sequence
+		notify(value, sequence)
+	}
+	observer.mu.Unlock()
+	context.AfterFunc(ctx, func() {
+		c.mu.Lock()
+		delete(c.observers, observer)
+		c.mu.Unlock()
+		observer.mu.Lock()
+		observer.closed = true
+		closeStream()
+		observer.mu.Unlock()
+	})
 }
 
 // startRefresh starts one worker per cache and signals completion of its first attempt.

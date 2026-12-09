@@ -1,4 +1,4 @@
-//go:build linux || windows
+//go:build linux
 
 package mocke2e
 
@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"unsafe"
 
 	"triggerEngine/api"
 )
@@ -248,7 +247,7 @@ func (l *routingLane) stage(index, motif, width int, previous flowResult) flowRe
 
 func runRoutingPlan(t *testing.T, id string, plan routingPlan) {
 	graph := plan.graph
-	h := setup(t, len(graph.want)+32, 8)
+	h := setup(t, len(graph.want)+32)
 	total := flowConfigStats{}
 	totalBytes := 0
 	for _, app := range graph.apps {
@@ -269,7 +268,7 @@ func runRoutingPlan(t *testing.T, id string, plan routingPlan) {
 		}
 	}
 	// The source function exists in App 1, but must be rejected by App 0.
-	crossApp := api.DataReadyEvent{AppName: "app-0", Bucket: "input", Key: "foreign", SessionID: "rejected", DataAddr: unsafe.Pointer(new(byte))}
+	crossApp := api.DataReadyEvent{AppName: "app-0", Bucket: "input", Key: "foreign", SessionID: "rejected", DataAddr: "mock://data/routing"}
 	checkCode(t, api.EventTriggerNotify(crossApp, api.FunctionIdentity{AppName: "app-1", SOName: "app-1.so", FuncName: "OnlyIn1"}), api.ErrInvalidArgument)
 
 	h.p.start()

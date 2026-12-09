@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log"
 	"slices"
-	"unsafe"
 
 	"triggerEngine/api"
 	"triggerEngine/mockpool"
@@ -27,7 +26,7 @@ func run() error {
 		return err
 	}
 
-	sdk := make(demoSDK)
+	sdk := newDemoSDK()
 	// REady 只命中 normalized 的 IMMEDIATE。主流水后续提交 ready 时只应生成 validate。
 	if err := runChain(sdk, batchKey{"ingest", "normalized", "REady"}, []int{999}, []step{
 		{"fallback", batchKey{"ingest", "result", "fallback"}, mapValues(func(n int) int { return n })},
@@ -80,7 +79,7 @@ func run() error {
 	return nil
 }
 
-func runChain(sdk demoSDK, key batchKey, input []int, steps []step, want []int) error {
+func runChain(sdk *demoSDK, key batchKey, input []int, steps []step, want []int) error {
 	// 跨 App 链的入口由 Actor 提交本地批次，来源函数标识为空。
 	if err := sdk.commit(key, session, input, api.FunctionIdentity{}); err != nil {
 		return err
@@ -89,13 +88,19 @@ func runChain(sdk demoSDK, key batchKey, input []int, steps []step, want []int) 
 		task, ok := mockpool.TryDequeue()
 		expected := api.TaskInvocation{
 			AppName: key.app, FuncName: step.function, SOName: step.function + ".so",
-			SessionID: session, DataAddr: unsafe.Pointer(sdk[key].batch),
+			SessionID: session, DataAddr: sdk.records[key].addr,
 		}
-		if !ok || task != expected {
+		if !ok || task.TaskID == "" || task.AppName != expected.AppName ||
+			task.FuncName != expected.FuncName || task.SOName != expected.SOName ||
+			task.SessionID != expected.SessionID || task.DataAddr != expected.DataAddr {
 			return fmt.Errorf("%s: want queued task %+v, got %+v (present=%t)", key.app, expected, task, ok)
 		}
-		// 执行侧从入队的 DataAddr 读取，而不是从当前步骤的变量获取输入。
-		values := (*batch)(task.DataAddr).values
+		// 执行侧只把不透明 DataAddr token 交给 Mock Data SDK 解析。
+		input, err := sdk.readObject(task.DataAddr)
+		if err != nil {
+			return err
+		}
+		values := input.values
 		fmt.Printf("%s/%s session=%s batch=%v\n", task.AppName, task.FuncName, task.SessionID, values)
 		output, err := step.execute(task, values)
 		if err != nil {
@@ -121,7 +126,7 @@ func runChain(sdk demoSDK, key batchKey, input []int, steps []step, want []int) 
 }
 
 // sendObject 模拟任务通过 send_object 把产出的整批数据交给 Data SDK。
-func sendObject(sdk demoSDK, task api.TaskInvocation, key batchKey, data []int) error {
+func sendObject(sdk *demoSDK, task api.TaskInvocation, key batchKey, data []int) error {
 	source := api.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName}
 	return sdk.commit(key, task.SessionID, data, source)
 }
@@ -138,7 +143,7 @@ func mapValues(transform func(int) int) func(api.TaskInvocation, []int) ([]int, 
 
 func add(a, b int) int { return a + b }
 
-func combine(sdk demoSDK, remote batchKey, operation func(int, int) int) func(api.TaskInvocation, []int) ([]int, error) {
+func combine(sdk *demoSDK, remote batchKey, operation func(int, int) int) func(api.TaskInvocation, []int) ([]int, error) {
 	return func(task api.TaskInvocation, local []int) ([]int, error) {
 		other, err := sdk.read(remote, task.SessionID)
 		if err != nil {

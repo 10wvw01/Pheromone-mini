@@ -3,8 +3,10 @@ package wiring
 
 import (
 	"errors"
+	"os"
 	"sync/atomic"
 
+	"triggerEngine/internal/config"
 	"triggerEngine/internal/engine"
 )
 
@@ -23,7 +25,14 @@ func Instance() *engine.Runtime {
 	if r := instance.Load(); r != nil {
 		return r
 	}
-	r := engine.New(engine.Dependencies{})
+	var deps engine.Dependencies
+	if path, present := os.LookupEnv("PHEROMONE_NODE_CONFIG"); present {
+		cfg, err := config.LoadNodeSchedulerConfig(path)
+		deps.ConfigError = err
+		deps.AppConfigPaths = cfg.AppConfigPaths
+		deps.NodeConfig = &cfg
+	}
+	r := engine.New(deps)
 	if instance.CompareAndSwap(nil, r) {
 		return r
 	}

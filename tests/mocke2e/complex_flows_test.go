@@ -1,9 +1,10 @@
-//go:build linux || windows
+//go:build linux
 
 package mocke2e
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -179,11 +180,11 @@ type flowLog struct {
 }
 
 type flowProfile struct {
-	name         string
-	samples      []probeStep
-	pool         []api.EnqueueResult
-	initial      flowLog
-	retries      []flowLog
+	name    string
+	samples []probeStep
+	pool    []api.EnqueueResult
+	initial flowLog
+
 	wantSink     bool
 	wantChecks   int
 	wantAttempts int
@@ -198,24 +199,17 @@ func complexProfiles() []flowProfile {
 		parse       = flowLog{message: "RESOURCE_PROBE_FAILED", reason: "parse"}
 		calculation = flowLog{message: "RESOURCE_PROBE_FAILED", reason: "calculation"}
 	)
-	recovery := func(name string, sample probeStep, log flowLog) flowProfile {
-		return flowProfile{name: name, samples: []probeStep{sample, enough}, initial: log,
-			retries: []flowLog{{}}, wantSink: true, wantChecks: 2, wantAttempts: 1}
+	rejected := func(name string, sample probeStep, log flowLog) flowProfile {
+		return flowProfile{name: name, samples: []probeStep{sample}, initial: log, wantChecks: 1}
 	}
 	return []flowProfile{
 		{name: "ready", wantSink: true, wantChecks: 1, wantAttempts: 1},
-		recovery("cpu-recovers", lowCPU, cpu),
-		recovery("memory-recovers", lowMem, memory),
-		recovery("resource-read-recovers", probeRead, read),
-		recovery("resource-parse-recovers", probeParse, parse),
-		recovery("resource-calculation-recovers", probeCompute, calculation),
-		{name: "pool-recovers", pool: []api.EnqueueResult{api.EnqueueNoCapacity}, initial: capacity,
-			retries: []flowLog{{}}, wantSink: true, wantChecks: 2, wantAttempts: 2},
-		{name: "mixed-failures-recover", samples: []probeStep{lowCPU, enough, probeCompute, enough},
-			pool: []api.EnqueueResult{api.EnqueueNoCapacity}, initial: cpu,
-			retries: []flowLog{capacity, calculation, {}}, wantSink: true, wantChecks: 4, wantAttempts: 2},
-		{name: "resource-deadline-expires", samples: []probeStep{lowCPU}, initial: cpu,
-			retries: []flowLog{cpu, cpu, cpu, {message: "TASK_DELAY_EXPIRED"}}, wantChecks: 4},
+		rejected("cpu-insufficient", lowCPU, cpu),
+		rejected("memory-insufficient", lowMem, memory),
+		rejected("resource-read-fails", probeRead, read),
+		rejected("resource-parse-fails", probeParse, parse),
+		rejected("resource-calculation-fails", probeCompute, calculation),
+		{name: "pool-no-capacity", pool: []api.EnqueueResult{api.EnqueueNoCapacity}, initial: capacity, wantChecks: 1, wantAttempts: 1},
 		{name: "pool-error-is-terminal", pool: []api.EnqueueResult{api.EnqueueError},
 			initial: flowLog{message: "POOL_ERROR"}, wantChecks: 1, wantAttempts: 1},
 	}
@@ -223,8 +217,8 @@ func complexProfiles() []flowProfile {
 
 func TestComplexDataDriven(t *testing.T) {
 	cases := complexScenarios()
-	if len(cases) != 100 {
-		t.Fatalf("expected 100 new scenarios, got %d", len(cases))
+	if len(cases) != 80 {
+		t.Fatalf("expected 80 scenarios, got %d", len(cases))
 	}
 	runMockScenarios(t, cases)
 }
@@ -241,7 +235,8 @@ func complexScenarios() []scenario {
 }
 
 func runComplexFlow(t *testing.T, graph flowCase, profile flowProfile) {
-	h := setup(t, 32, 8)
+	h := setup(t, 32)
+	h.allowBackpressure = profile.initial.message != "" && profile.initial.message != "POOL_ERROR"
 	h.probe.steps["Z"] = profile.samples
 	h.p.script["Z"] = profile.pool
 
@@ -265,29 +260,8 @@ func runComplexFlow(t *testing.T, graph flowCase, profile flowProfile) {
 	if profile.initial.message == "" {
 		h.collectFlowResults(append(healthy, sink...))
 	} else {
-		occurrences := map[string]int{}
-		first := h.awaitFlowLog(profile.initial, occurrences)
-		if len(profile.retries) != 0 {
-			start, startErr := time.Parse(time.RFC3339Nano, fmt.Sprint(first["first_deferred"]))
-			deadline, endErr := time.Parse(time.RFC3339Nano, fmt.Sprint(first["deadline"]))
-			if startErr != nil || endErr != nil || deadline.Sub(start) != 40*time.Millisecond {
-				t.Fatalf("Z must keep the first 40ms deadline: %+v", first)
-			}
-		}
+		h.awaitFlowLog(profile.initial, map[string]int{})
 		h.collectFlowResults(healthy)
-		h.count("Z", initialPoolAttempts(profile.initial), 0)
-		for _, log := range profile.retries {
-			h.advance(step)
-			if log.message != "" {
-				current := h.awaitFlowLog(log, occurrences)
-				if current["deadline"] != first["deadline"] || current["first_deferred"] != first["first_deferred"] {
-					t.Fatalf("retry changed deadline: first=%v current=%v", first, current)
-				}
-			}
-		}
-		if profile.wantSink {
-			h.collectFlowResults(sink)
-		}
 	}
 
 	h.closeRuntime()
@@ -304,15 +278,6 @@ func runComplexFlow(t *testing.T, graph flowCase, profile flowProfile) {
 	}
 	h.checkFinalCount()
 	t.Logf("verified %d upstream executions, Z accepted=%d, resource checks=%d, enqueue attempts=%d", len(healthy), wantAccept, profile.wantChecks, profile.wantAttempts)
-}
-
-func initialPoolAttempts(log flowLog) int {
-	switch log.message {
-	case "POOL_NO_CAPACITY", "POOL_ERROR":
-		return 1
-	default:
-		return 0
-	}
 }
 
 func (h *harness) awaitFlowLog(log flowLog, occurrences map[string]int) map[string]any {
@@ -399,7 +364,7 @@ func (h *harness) installFlow(app flowApp, relays []flowRelay) flowConfigStats {
 	body := map[string]any{
 		"app_name": app.name, "version": "0.6",
 		"functions": functions, "triggers": rules,
-		"scheduler": map[string]any{"delay_queue": map[string]any{"enabled": true, "retry_interval_ms": 10, "max_wait_ms": 40}},
+		"scheduler": map[string]any{},
 	}
 	if len(dependencies) > 0 {
 		body["dependencies"] = dependencies
@@ -438,7 +403,7 @@ func (h *harness) flowFunction(library, target string, relays []flowRelay) func(
 				key = task.SessionID
 			}
 			event := api.DataReadyEvent{AppName: task.AppName, Bucket: relay.bucket, Key: key, SessionID: task.SessionID}
-			if _, err := h.sdk.commit(event, api.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName}, output); err != nil {
+			if _, err := h.sdk.commit(event, api.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName}, output); err != nil && !h.isExpectedBackpressure(err) {
 				return "", err
 			}
 		}
@@ -450,6 +415,9 @@ func submitFlowInputs(h *harness, inputs []flowInput, concurrent bool) {
 	h.t.Helper()
 	commit := func(in flowInput) error {
 		_, err := h.sdk.commit(api.DataReadyEvent{AppName: in.app, Bucket: in.bucket, Key: in.key, SessionID: in.session}, api.FunctionIdentity{}, in.data)
+		if h.isExpectedBackpressure(err) {
+			return nil
+		}
 		return err
 	}
 	if !concurrent {
@@ -496,7 +464,7 @@ func (h *harness) collectFlowResults(wants []flowResult) {
 					batch.SessionID != want.session || batch.Key != want.key || got.bytes != want.output {
 					continue
 				}
-				if batch.DataAddr != nil && batch.AppName == got.task.AppName {
+				if batch.DataAddr != "" && batch.AppName == got.task.AppName {
 					match = i
 					break
 				}
@@ -510,4 +478,9 @@ func (h *harness) collectFlowResults(wants []flowResult) {
 			h.t.Fatalf("missing execution results: %+v", remaining)
 		}
 	}
+}
+
+func (h *harness) isExpectedBackpressure(err error) bool {
+	var apiErr *api.APIError
+	return h.allowBackpressure && errors.As(err, &apiErr) && apiErr.StatusCode == api.ErrNodeNotReady
 }

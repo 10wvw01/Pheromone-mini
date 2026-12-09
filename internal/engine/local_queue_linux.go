@@ -79,6 +79,11 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 				l.completeSourceAttempt(req.Task.TaskID, nil)
 				ledgerBlocked = &req
 			} else if queue.IsCode(err, queue.CodeQueueFull) {
+				var response *queue.Error
+				if errors.As(err, &response) {
+					l.log.Info("Source Pending waiting for Task Input capacity", "task_id", req.Task.TaskID,
+						"request_id", response.RequestID)
+				}
 				l.completeSourceAttempt(req.Task.TaskID, nil)
 				snap.Writable = false
 			} else {
@@ -107,23 +112,18 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 			if !ok {
 				return ledgerBlocked
 			}
-			if envelope.QueueID != input.QueueID || envelope.QueueGeneration != input.QueueGeneration ||
-				envelope.EventSequence <= snap.EventSequence {
-				continue
-			}
-			if envelope.MessageType == queue.EventQueueStateChanged {
+			var event queue.QueueEvent
+			if err := json.Unmarshal(envelope.Payload, &event); err != nil {
 				return ledgerBlocked
 			}
-			if envelope.MessageType == queue.EventRequestLedgerWritable {
-				ledgerBlocked = nil
+			if !snap.ApplyEvent(event) {
+				continue
 			}
-			if envelope.MessageType == queue.EventWritable {
-				var event queue.QueueEvent
-				if err := json.Unmarshal(envelope.Payload, &event); err != nil {
-					return ledgerBlocked
-				}
-				snap.EventSequence, snap.Writable = event.EventSequence, event.Writable
-				snap.AvailableSlots, snap.AvailableBytes = event.AvailableSlots, event.AvailableBytes
+			switch event.EventType {
+			case queue.EventQueueStateChanged, queue.EventQueueRetired:
+				return ledgerBlocked
+			case queue.EventRequestLedgerWritable:
+				ledgerBlocked = nil
 			}
 		}
 	}
@@ -300,14 +300,18 @@ func (l *localScheduler) targetSession(conn *ipc.Conn, info node.RegisterRespons
 			if !ok {
 				return nil
 			}
-			if event.QueueID == snap.QueueID && event.QueueGeneration == snap.QueueGeneration && event.EventSequence > snap.EventSequence {
-				snap.EventSequence = event.EventSequence
-				switch event.MessageType {
-				case queue.EventQueueStateChanged, queue.EventQueueRetired:
-					return nil
-				case queue.EventReadable:
-					needRead = true
-				}
+			var update queue.QueueEvent
+			if err := json.Unmarshal(event.Payload, &update); err != nil {
+				return nil
+			}
+			if !snap.ApplyEvent(update) {
+				continue
+			}
+			switch update.EventType {
+			case queue.EventQueueStateChanged, queue.EventQueueRetired:
+				return nil
+			default:
+				needRead = snap.ReadyCount > 0
 			}
 		}
 	}

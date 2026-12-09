@@ -488,3 +488,24 @@ func TestQueueRejectsOversizedFrameAndKeepsServing(t *testing.T) {
 	client := newServiceTestClient(t, cfg)
 	callService(t, ctx, client, "LIST_TASK_OUTPUTS", struct{}{}, nil)
 }
+
+func TestSubscriptionSnapshotReconcilesCoalescedEvents(t *testing.T) {
+	snapshot := SubscriptionSnapshot{QueueID: TaskInputQueueID, QueueGeneration: 1, EventSequence: 10}
+	hint := QueueEvent{
+		EventType: EventWritable, QueueID: TaskInputQueueID, QueueGeneration: 1, EventSequence: 13,
+		ReadyCount: 3, AvailableBytes: 256, AvailableSlots: 1, Writable: true,
+	}
+	if !snapshot.ApplyEvent(hint) || snapshot.EventSequence != 13 || snapshot.ReadyCount != 3 ||
+		snapshot.AvailableSlots != 1 || snapshot.AvailableBytes != 256 || !snapshot.Writable {
+		t.Fatalf("newer capacity hint did not reconcile skipped events: %+v", snapshot)
+	}
+	hint.Writable = false
+	if snapshot.ApplyEvent(hint) || !snapshot.Writable {
+		t.Fatalf("duplicate sequence overwrote state: %+v", snapshot)
+	}
+	hint.QueueGeneration++
+	hint.EventSequence++
+	if snapshot.ApplyEvent(hint) || !snapshot.Writable {
+		t.Fatalf("different generation overwrote state: %+v", snapshot)
+	}
+}

@@ -13,7 +13,7 @@ import time
 import uuid
 
 
-def configure(root, run, delegated_path, short_lease, recovery=False, source_expired=False, advanced=False):
+def configure(root, run, delegated_path, short_lease, recovery=False, source_expired=False, advanced=False, pending_bytes=False, input_full=False):
     group = grp.getgrgid(os.getgid()).gr_name
     for name in ("queue.yaml", "node_scheduler.yaml"):
         text = (root / "config" / name).read_text()
@@ -31,6 +31,15 @@ def configure(root, run, delegated_path, short_lease, recovery=False, source_exp
             text = text.replace("mode: EXTERNAL_MANAGED", managed)
         if recovery and name == "node_scheduler.yaml":
             text = text.replace("max_tasks: 128", "max_tasks: 3")
+        if pending_bytes:
+            if name == "node_scheduler.yaml":
+                text = text.replace("max_bytes: 524288", "max_bytes: 480")
+                text = text.replace("shutdown_timeout_ms: 5000", "shutdown_timeout_ms: 800")
+            else:
+                text = text.replace("max_payload_bytes: 4096", "max_payload_bytes: 480")
+        if input_full and name == "queue.yaml":
+            text = text.replace("capacity_slots: 128", "capacity_slots: 2")
+            text = text.replace("max_inflight: 16", "max_inflight: 2")
         if source_expired and name == "queue.yaml":
             text = text.replace("request_result_retention_ms: 30000", "request_result_retention_ms: 1800")
         if short_lease and name == "queue.yaml":
@@ -273,12 +282,15 @@ class Deployment:
                         child_cgroup = self.delegated_path / ("pheromone-" + record["process_id"])
                         if child_cgroup.exists():
                             child_cgroup.rmdir()
-        protocol_log = self.run / "node-contract.json"
-        if self.delegated_path and protocol_log.exists():
-            record = json.loads(protocol_log.read_text())
-            leaf = self.delegated_path / ("pheromone-" + record["process_id"])
-            if leaf.exists():
-                leaf.rmdir()
+        protocol_owner = self.run / "node-contract-owner"
+        if protocol_owner.exists():
+            owner = protocol_owner.read_text()
+            digest = hashlib.sha256(f"{control}\0{owner}".encode()).hexdigest()
+            names.extend([f"/pheromone_output_{digest}", f"/pheromone_output_{digest}_creating"])
+            if self.delegated_path:
+                leaf = self.delegated_path / ("pheromone-" + owner)
+                if leaf.exists():
+                    leaf.rmdir()
         for name in names:
             (pathlib.Path("/dev/shm") / name.lstrip("/")).unlink(missing_ok=True)
 
@@ -308,13 +320,15 @@ def main():
     parser.add_argument("--advanced", action="store_true")
     parser.add_argument("--historical-source", action="store_true")
     parser.add_argument("--target-resource-cut", action="store_true")
+    parser.add_argument("--pending-bytes", action="store_true")
+    parser.add_argument("--input-full", action="store_true")
     args = parser.parse_args()
     run = args.run.absolute()
     assert sum((args.ack_cut, args.source_expired, args.target_resource_cut)) <= 1
     assert not (args.ack_cut and args.advanced)
     assert not args.target_resource_cut or (args.delegated_path and not args.historical_source)
     configure(pathlib.Path.cwd(), run, args.delegated_path, args.ack_cut or args.advanced or args.historical_source,
-              args.recovery, args.source_expired, args.advanced)
+              args.recovery, args.source_expired, args.advanced, args.pending_bytes, args.input_full)
     d = Deployment(run, args.delegated_path)
     def shutdown(_signum, _frame):
         raise KeyboardInterrupt
@@ -383,10 +397,6 @@ def main():
                                         if recovered["task_id"] in line and "source_attempt=1" in line), None),
                            "1.4s Input wait while retaining original lease")
             print(json.dumps({"chain": "no-candidate-renewal", "route": route}), flush=True)
-        if args.node_contract:
-            result = subprocess.run(["python3", "scripts/v07-node-check.py", str(run)], check=True, capture_output=True, text=True)
-            (run / "node-contract.json").write_text(result.stdout)
-            print(result.stdout, end="", flush=True)
         if args.serve:
             print(f"Running. Submit JSON lines to {run}/business-a.in or {run}/business-b.in", flush=True)
             while all(p.poll() is None for p in d.processes):
@@ -455,6 +465,21 @@ def main():
             assert "source-expired" not in (run / "business-b.log").read_text()
             print(json.dumps({"chain": "source-expired", "outcome": outcome}), flush=True)
         d.forwarded(a, "business-b", "cross-process", [11, 21, 34])
+        if args.node_contract:
+            # Keep the zero-capacity A from being chosen for the independent
+            # NOT_READY source's request after its resource report ages out.
+            a.send_signal(signal.SIGSTOP)
+            try:
+                time.sleep(.3)
+                result = subprocess.run(["python3", "scripts/v07-node-check.py", str(run)], capture_output=True, text=True)
+                (run / "node-contract.json").write_text(result.stdout)
+                (run / "node-contract.stderr").write_text(result.stderr)
+                if result.returncode:
+                    print(result.stderr, end="", flush=True)
+                    result.check_returncode()
+                print(result.stdout, end="", flush=True)
+            finally:
+                a.send_signal(signal.SIGCONT)
         if args.samples:
             d.measure(a, b, args.samples)
         if args.burst:
@@ -544,6 +569,47 @@ def main():
                                for out in d.raw_queue_request("LIST_TASK_OUTPUTS", {})), "dead source Output retirement")
             assert "source-lost-memory-pending" not in (run / "business-b-rejector.log").read_text()
             print(json.dumps({"chain": "source-lost-memory-pending", "source_process_id": lost_id}), flush=True)
+        if args.input_full:
+            source = d.record("business-a", "Local registered")["process_id"]
+            b.send_signal(signal.SIGSTOP)
+            try:
+                time.sleep(.3)
+                for i in range(2):
+                    token = uuid.uuid4().hex
+                    (run / "data" / token).write_text(json.dumps([i, 200]))
+                    d.raw_queue_write({"task_id": uuid.uuid4().hex + ":1", "source_process_id": source,
+                                       "target_process_id": "", "app_name": "ingest", "func_name": "normalize",
+                                       "so_name": "normalize.so", "data_addr": "mock://batch/" + token,
+                                       "session_id": f"fill-input-{i}"})
+                offset = (run / "business-a.log").stat().st_size
+                d.submit(a, "input-full", [79])
+                blocked = d.record("business-a", "Source Pending waiting for Task Input capacity", after=offset)
+                assert blocked["request_id"], blocked
+                d.record("business-a", "business input accepted", session_id="input-full")
+            finally:
+                b.send_signal(signal.SIGCONT)
+            recovered = d.record("business-b", "business task executed", session_id="input-full")
+            assert recovered["task_id"] == blocked["task_id"] and recovered["sum"] == 79, (blocked, recovered)
+            d.record("business-b", "Local acknowledged forwarded task", task_id=recovered["task_id"])
+            print(json.dumps({"chain": "task-input-full-writable", "queue_full": blocked, "execution": recovered}), flush=True)
+        if args.pending_bytes:
+            original_source = d.record("business-a", "Local registered")["process_id"]
+            assert d.stop(queue, kill=True) == -signal.SIGKILL
+            d.submit(a, "byte-limit-kept", [67])
+            d.record("business-a", "business input accepted", session_id="byte-limit-kept")
+            d.submit(a, "byte-limit-refused", [71])
+            refused = d.record("business-a", "business input failed", session_id="byte-limit-refused")
+            assert "1007:" in refused["error"] and "task_id=" in refused["error"], refused
+            assert d.stop(a) == 0
+            count = d.record("business-a", "PENDING_TASKS_REMAINING")["pending_tasks"]
+            assert count == 1
+            queue = d.start("queue-process", "queue-after-bounded-close", "--config", str(run / "queue.yaml"))
+            d.socket("queue.sock")
+            retired = d.wait(lambda: next((out for out in d.raw_queue_request("LIST_TASK_OUTPUTS", {})
+                                          if out["owner_process_id"] == original_source and out["queue_state"] == "RETIRED"),
+                                         None), "Output retire following normal close with Queue unavailable")
+            print(json.dumps({"chain": "pending-byte-limit-and-bounded-close", "refusal": refused,
+                              "pending_tasks": count, "output": retired}), flush=True)
         print("Four-process E2E passed", flush=True)
     except KeyboardInterrupt:
         if not args.serve:

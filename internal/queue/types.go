@@ -274,3 +274,20 @@ type QueueEventStream interface {
 	Events() <-chan QueueEvent
 	Close() error
 }
+
+// ApplyEvent reconciles a subscription against a newer queue state hint. Each
+// event carries the current counts so a later event also covers a sequence gap.
+func (s *SubscriptionSnapshot) ApplyEvent(event QueueEvent) bool {
+	if event.QueueID != s.QueueID || event.QueueGeneration != s.QueueGeneration || event.EventSequence <= s.EventSequence {
+		return false
+	}
+	s.EventSequence = event.EventSequence
+	s.ReadyCount = event.ReadyCount
+	s.AvailableSlots = event.AvailableSlots
+	s.AvailableBytes = event.AvailableBytes
+	s.Writable = event.Writable
+	if event.EventType == EventQueueRetired {
+		s.QueueState = QueueStateRetired
+	}
+	return true
+}

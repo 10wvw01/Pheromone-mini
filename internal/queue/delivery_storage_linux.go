@@ -1,0 +1,230 @@
+package queue
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"unicode/utf8"
+	"unsafe"
+)
+
+const (
+	slotSequenceOffset  = 8
+	leaseDeadlineOffset = 16
+	leaseVersionOffset  = 24
+	leaseOwnerStart     = 32
+	leaseOwnerEnd       = 48
+	slotReasonStart     = slotTaskIDEnd
+	slotReasonEnd       = slotHeaderSize
+)
+
+func leaseDeadline(now, durationMS uint64) (uint64, error) {
+	const nsPerMS = 1_000_000
+	if durationMS == 0 || durationMS > (math.MaxUint64-now)/nsPerMS {
+		return 0, queueError(CodeInvalidArgument, "lease duration is out of range")
+	}
+	return now + durationMS*nsPerMS, nil
+}
+
+// Lease allocation publishes the attempt and state together. If Queue exits
+// before this store, the next Receive still sees the prior committed attempt.
+func publishLease(row []byte, attempt uint32) {
+	var word [8]byte
+	binary.LittleEndian.PutUint32(word[:4], SlotLeased)
+	binary.LittleEndian.PutUint32(word[4:], attempt)
+	atomic.StoreUint64((*uint64)(unsafe.Pointer(&row[0])), binary.NativeEndian.Uint64(word[:]))
+}
+
+func slotAttempt(row []byte) uint32 {
+	return binary.LittleEndian.Uint32(row[4:8])
+}
+
+func leaseOwner(subscriptionID string) [16]byte {
+	sum := sha256.Sum256([]byte(subscriptionID))
+	return [16]byte(sum[:16])
+}
+
+func setLeaseDeadline(row []byte, deadline uint64) {
+	var encoded [8]byte
+	binary.LittleEndian.PutUint64(encoded[:], deadline)
+	atomic.StoreUint64((*uint64)(unsafe.Pointer(&row[leaseDeadlineOffset])), binary.NativeEndian.Uint64(encoded[:]))
+}
+
+// receive selects the oldest READY slot. The Queue service verifies ownership
+// of the CONSUMER subscription and holds the storage lock while calling it.
+func (l *laneMemory) receive(queueID, subscriptionID string, now, durationMS, maxInflight uint64) (Delivery, error) {
+	deadline, err := leaseDeadline(now, durationMS)
+	if err != nil {
+		return Delivery{}, err
+	}
+	if loadState(l.data[laneStateOffset:]) != laneActive {
+		return Delivery{}, queueError(CodeQueueRetired, "queue is not ACTIVE")
+	}
+	var candidate []byte
+	var candidateIndex uint32
+	var candidateSequence uint64
+	var inflight uint64
+	for index := uint32(0); index < l.layout.capacity; index++ {
+		row, _ := l.slot(index)
+		expireLease(row, now)
+		if loadState(row) == SlotLeased {
+			inflight++
+			continue
+		}
+		if loadState(row) != SlotReady {
+			continue
+		}
+		sequence := binary.LittleEndian.Uint64(row[slotSequenceOffset:])
+		if candidate == nil || sequence < candidateSequence {
+			candidate, candidateIndex, candidateSequence = row, index, sequence
+		}
+	}
+	if inflight >= maxInflight {
+		return Delivery{}, queueError(CodeInflightLimitReached, "consumer has no free delivery leases")
+	}
+	if candidate == nil {
+		return Delivery{}, queueError(CodeQueueEmpty, "queue contains no READY task")
+	}
+	taskID, payload, err := checkSlotPayload(candidate)
+	if err != nil {
+		return Delivery{}, err
+	}
+	var task ForwardTask
+	if err := json.Unmarshal(payload, &task); err != nil || task.TaskID != taskID {
+		return Delivery{}, queueError(CodeQueueRecoveryFailed, "invalid persisted task payload")
+	}
+	attempt := slotAttempt(candidate)
+	if attempt == math.MaxUint32 {
+		return Delivery{}, queueError(CodeQueueRecoveryFailed, "delivery attempt exhausted")
+	}
+	attempt++
+	setLeaseDeadline(candidate, deadline)
+	binary.LittleEndian.PutUint64(candidate[leaseVersionOffset:], 1)
+	owner := leaseOwner(subscriptionID)
+	copy(candidate[leaseOwnerStart:leaseOwnerEnd], owner[:])
+	publishLease(candidate, attempt)
+	return Delivery{
+		Task: task, QueueID: queueID, QueueGeneration: l.layout.generation,
+		DeliveryID: fmt.Sprintf("%d:%d:%d:%d", l.layout.generation, candidateIndex, candidateSequence, attempt),
+		Attempt:    attempt, LeaseDurationMS: durationMS,
+	}, nil
+}
+
+// deliverySlot resolves the ID before any state transition. Slot reuse and
+// redelivery invalidate the previous ID even within the same generation.
+func (l *laneMemory) deliverySlot(id string) ([]byte, error) {
+	parts := strings.SplitN(id, ":", 5)
+	if len(parts) != 4 {
+		return nil, queueError(CodeDeliveryNotFound, "malformed DeliveryID")
+	}
+	var fields [4]uint64
+	for index, field := range parts {
+		value, err := strconv.ParseUint(field, 10, 64)
+		if err != nil || strconv.FormatUint(value, 10) != field {
+			return nil, queueError(CodeDeliveryNotFound, "malformed DeliveryID")
+		}
+		fields[index] = value
+	}
+	generation, index, sequence, attempt := fields[0], fields[1], fields[2], fields[3]
+	if generation != l.layout.generation || index >= uint64(l.layout.capacity) || sequence == 0 || attempt == 0 {
+		return nil, queueError(CodeDeliveryNotFound, "DeliveryID does not identify this queue generation")
+	}
+	row, _ := l.slot(uint32(index))
+	if state := loadState(row); state == SlotFree || state == SlotWriting ||
+		binary.LittleEndian.Uint64(row[slotSequenceOffset:]) != sequence || uint64(slotAttempt(row)) != attempt {
+		return nil, queueError(CodeDeliveryNotFound, "DeliveryID is no longer current")
+	}
+	return row, nil
+}
+
+func (l *laneMemory) renewLease(deliveryID, subscriptionID string, now, durationMS uint64) (LeaseInfo, error) {
+	if loadState(l.data[laneStateOffset:]) != laneActive {
+		return LeaseInfo{}, queueError(CodeQueueRetired, "queue is not ACTIVE")
+	}
+	row, err := l.deliverySlot(deliveryID)
+	if err != nil {
+		return LeaseInfo{}, err
+	}
+	if err := checkLease(row, subscriptionID, now); err != nil {
+		return LeaseInfo{}, err
+	}
+	deadline, err := leaseDeadline(now, durationMS)
+	if err != nil {
+		return LeaseInfo{}, err
+	}
+	version := binary.LittleEndian.Uint64(row[leaseVersionOffset:])
+	if version == math.MaxUint64 {
+		return LeaseInfo{}, queueError(CodeQueueRecoveryFailed, "lease version exhausted")
+	}
+	version++
+	setLeaseDeadline(row, deadline)
+	binary.LittleEndian.PutUint64(row[leaseVersionOffset:], version)
+	return LeaseInfo{DeliveryID: deliveryID, LeaseDurationMS: durationMS, LeaseVersion: version}, nil
+}
+
+func expireLease(row []byte, now uint64) bool {
+	if loadState(row) != SlotLeased || binary.LittleEndian.Uint64(row[leaseDeadlineOffset:]) > now {
+		return false
+	}
+	storeState(row, SlotReady)
+	return true
+}
+
+func checkLease(row []byte, subscriptionID string, now uint64) error {
+	state := loadState(row)
+	if state == SlotReady || (state == SlotLeased && binary.LittleEndian.Uint64(row[leaseDeadlineOffset:]) <= now) {
+		return queueError(CodeLeaseExpired, "delivery lease has expired")
+	}
+	if state != SlotLeased {
+		return queueError(CodeDeliveryStateConflict, "delivery has already been settled")
+	}
+	if [16]byte(row[leaseOwnerStart:leaseOwnerEnd]) != leaseOwner(subscriptionID) {
+		return queueError(CodeSubscriptionRequired, "consumer does not own the delivery lease")
+	}
+	return nil
+}
+
+// settle publishes a terminal slot. Reclamation waits for the Request Ledger
+// and any Transfer Journal references to become safe.
+func (l *laneMemory) settle(queueID, deliveryID, subscriptionID string, now uint64, reasonCode string) (SettlementResult, error) {
+	target, finalState := SlotAcked, "ACKED"
+	if reasonCode != "" {
+		if !utf8.ValidString(reasonCode) || strings.ContainsRune(reasonCode, 0) || len(reasonCode) > slotReasonEnd-slotReasonStart {
+			return SettlementResult{}, queueError(CodeInvalidArgument, "invalid terminal reason code")
+		}
+		target, finalState = SlotRejected, "REJECTED"
+	} else if l.layout.kind == QueueTypeTaskInput {
+		return SettlementResult{}, queueError(CodeTransferRequired, "Task Input ACK requires Transfer")
+	}
+	row, err := l.deliverySlot(deliveryID)
+	if err != nil {
+		return SettlementResult{}, err
+	}
+	result := SettlementResult{
+		QueueID: queueID, QueueGeneration: l.layout.generation, DeliveryID: deliveryID, FinalState: finalState,
+	}
+	if loadState(row) == target {
+		result.Duplicate = true
+		return result, nil
+	}
+	if err := checkLease(row, subscriptionID, now); err != nil {
+		return SettlementResult{}, err
+	}
+	if loadState(l.data[laneStateOffset:]) != laneActive {
+		return SettlementResult{}, queueError(CodeQueueRetired, "queue is not ACTIVE")
+	}
+	commitSettlement(row, target, reasonCode)
+	return result, nil
+}
+
+func commitSettlement(row []byte, target uint32, reason string) {
+	field := row[slotReasonStart:slotReasonEnd]
+	clear(field)
+	copy(field, reason)
+	storeState(row, target)
+}

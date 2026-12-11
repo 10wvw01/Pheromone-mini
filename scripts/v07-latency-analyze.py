@@ -17,7 +17,7 @@ LEVEL = {
     "data_write": (1, 2), "ready_notice": (2, 3), "trigger_match": (3, 4), "task_build": (4, 5),
     "dispatch_enqueue": (5, 21), "worker_wait": (21, 22), "data_read": (22, 23), "function": (23, 24),
     "output_with_control": (24, 25), "schedule": (3, 21), "before_run": (3, 22),
-    "task_e2e": (3, 24), "from_data_write": (1, 24),
+    "task_e2e": (3, 24), "from_data_write": (1, 24), "through_output": (1, 25),
 }
 SIX = {
     "S1_source_admission": (5, 7), "S2_router_to_input": (7, 10), "S3_input_to_node": (10, 11),
@@ -533,11 +533,29 @@ def aggregate(data, mode):
                 result = stats(r[field] for r in have)
                 if not result:
                     continue
-                denominator = ("cross_total" if group == "cross" else
-                               "task_e2e" if group == "tasks" and field in tuple(LEVEL)[2:8] else None)
+                denominator = None
+                if group == "cross":
+                    denominator = "cross_total"
+                elif group == "tasks":
+                    if field in tuple(LEVEL)[2:8] or field in ("schedule", "before_run"):
+                        denominator = "task_e2e"
+                    elif field in ("data_write", "ready_notice"):
+                        denominator = "from_data_write"
+                    elif field in ("output_with_control", "a_b_output_gate", "through_output"):
+                        denominator = "through_output"
+                    elif field in ("source_probe_to_admission", "local_admission_to_pool"):
+                        denominator = "dispatch_enqueue"
+                    elif field == "prev_worker_overlap":
+                        denominator = "worker_wait"
+                elif group == "node":
+                    denominator = "decision"
+                elif group == "chains" and field != "settled_ns":
+                    denominator = "chain_e2e_ns"
                 if denominator:
                     total = statistics.fmean(r[denominator] for r in have)
-                    result["mean_share_pct"] = result["mean"] * 100 / total
+                    if total > 0:
+                        result["mean_share_pct"] = result["mean"] * 100 / total
+                        result["mean_share_denominator"] = denominator
                 m[field] = result
             if group == "tasks":
                 count = max(1, math.ceil(len(samples) * .01))

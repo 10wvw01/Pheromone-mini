@@ -1,6 +1,7 @@
 """Validate and join real CLOCK_MONOTONIC_RAW traces, then generate latency evidence."""
 
 import argparse
+import bisect
 import collections
 import csv
 import gzip
@@ -179,12 +180,16 @@ class Trace:
                 self.errors.append(f"{name} exported {count}, expected {meta['recorded']}")
         self.task = index(self.records, "task_id")
         self.main_task = index_main(self.records)
-        self.data = index((r for r in self.records if r["stage"] in {"T01", "T02", "T03", "T04", "D01.return"}), "data_addr")
+        self.data = index((r for r in self.records if r["stage"] in {"T01", "T02", "T03", "T04", "D01.return", "task_id.start", "task_id.end"}), "data_addr")
         self.request = index(self.records, "request_id")
         self.delivery = index(self.records, "delivery_id")
         self.session = index(self.records, "session_id")
         self.event = index(self.records, "event_id")
         self.by_queue = {}
+        self.empty_node_receive = sorted(
+            (r[NS], r["request_id"]) for r in self.records
+            if r["stage"] == "D07.return" and r.get("result") == "QUEUE_EMPTY" and r["process_role"] == "node")
+        self.empty_node_receive_at = [at for at, _ in self.empty_node_receive]
         for queue, rows in index((r for r in self.records if r.get("event_id")), "queue_id").items():
             self.by_queue[queue] = sorted(rows, key=lambda row: row[NS])
 
@@ -242,8 +247,9 @@ class Trace:
         output = dict(probe_role=role, cache=status)
         if stage.get("value"):
             output["snapshot_age_ns"] = stage[NS] - stage["value"]
+        rows.append(dict(stage, stage="admission"))
         output.update(bounds(rows, {"probe_ns": ("D02.start", "D02.end"),
-                                    "evaluate_ns": ("D02.evaluate_start", "D02.evaluate_end"),
+                                    "evaluate_ns": ("D02.evaluate_start", "admission"),
                                     "cache_lock_ns": ("D02.cache_lock_request", "D02.cache_lock_acquired"),
                                     "self_sample_ns": ("D02.sample_start", "D02.sample_end"),
                                     "wait_sample_ns": ("D02.wait_start", "D02.wait_end"),
@@ -317,6 +323,22 @@ class Trace:
                                     "pool_to_signal": ("T21", "D03.signaled"),
                                     "worker_signal_to_observe": ("D03.signaled", "worker.wake_observed"),
                                     "worker_observe_to_pop": ("worker.wake_observed", "T22")}))
+        lo = bisect.bisect_left(self.empty_node_receive_at, s[11][NS])
+        hi = bisect.bisect_right(self.empty_node_receive_at, s[12][NS])
+        empty = []
+        for _, request_id in self.empty_node_receive[lo:hi]:
+            item = bounds(self.request[request_id], {"empty_ns": ("D07.call", "D07.return")})
+            if item:
+                empty.append(item["empty_ns"])
+        source["node_empty_receives"] = len(empty)
+        source["node_empty_receive_ns"] = sum(empty)
+        responses = group_stages(transfer_records)["D13.return"]
+        if responses:
+            source["delivery_before_transfer_return"] = int(s[19][NS] < responses[0][NS])
+        ack_group = group_stages(ack)
+        if ack_group["D14.call"] and ack_group["D14.return"]:
+            source["ack_worker_overlap_ns"] = max(0, min(ack_group["D14.return"][0][NS], s[24][NS]) -
+                                                  max(ack_group["D14.call"][0][NS], s[22][NS]))
         source.update(input_requests=sum(r["stage"] == "T09" for r in rows),
                       input_deliveries=sum(r["stage"] == "T11" for r in rows),
                       transfer_requests=sum(r["stage"] == "T15" and r.get("delivery_id") == s[17]["delivery_id"]
@@ -400,6 +422,7 @@ def experiment_round(folder, mode):
             dst_start, dst_end, _, _ = cpu.get(dst_name, (0, 0, 0, 0))
             task_key = dict(key, func_name=fn, task_id=task["task_id"], data_addr=task["data_addr"], route_type=task["dispatch"],
                             reason_code=task["reason"], source=task["source"], execution=task["execution"],
+                            source_process_id=task["source_process_id"], execution_process_id=task["execution_process_id"],
                             gc_cycle_delta=gc_change, source_throttled_us=src_end - src_start,
                             execution_throttled_us=dst_end - dst_start)
             row = dict(task_key, **durations(s, LEVEL))
@@ -408,7 +431,11 @@ def experiment_round(folder, mode):
             row["local_admission_to_pool"] = segment(s, 6, 21) if fn in "AD" else None
             row["a_b_output_gate"] = (control["a-output"][1] - control["a-output"][0] if fn == "A" else
                                       control["b-output"][1] - control["b-output"][0] if fn == "B" else 0)
-            diag = bounds(trace.task[task["task_id"]], {"task_id_ns": ("task_id.start", "task_id.end")})
+            local_execution = [r for r in trace.task[task["task_id"]] if r["process_role"] == s[21]["process_role"]]
+            diag = bounds(trace.data[task["data_addr"]], {"task_id_ns": ("task_id.start", "task_id.end")})
+            diag.update(bounds(local_execution, {"pool_lock_ns": ("D03.lock_request", "D03.lock_acquired"),
+                                                  "worker_read_ns": ("worker.read_start", "T23"),
+                                                  "worker_wake_to_pop_ns": ("worker.wake_observed", "T22")}))
             ready_call = group_stages(trace.data[task["data_addr"]])["D01.return"]
             if ready_call:
                 diag["notify_call_ns"] = ready_call[0][NS] - s[3][NS]
@@ -556,6 +583,24 @@ def analyze(root):
             combined[key].extend(rows)
     report = aggregate(combined, mode)
     report["rounds"] = {name: row["validity"] for name, row in rounds.items()}
+    report["plan"] = env["planned"]
+    report["counts"] = {"warmup": {}, "measurement": {}}
+    for phase, field in (("warmup", "warmup"), ("measurement", "samples")):
+        counts = report["counts"][phase]
+        counts["planned"] = env["planned"][field] * env["planned"]["rounds"]
+        counts["attempted"] = sum(row["validity"]["run"].get("counts", {}).get(phase, {}).get("attempted", 0)
+                                  for row in rounds.values())
+        counts["valid"] = report["validity"]["valid_" + phase]
+        counts["failed"] = counts["attempted"] - counts["valid"]
+    report["warmup_trend"] = {}
+    for round_name in rounds:
+        rows = [r["dispatch_ns"] for r in combined["chains"]
+                if r["sample_phase"] == "warmup" and r["round"] == int(round_name.split("-")[-1])]
+        width = min(25, len(rows))
+        if width:
+            report["warmup_trend"][round_name] = {"first": stats(rows[:width]), "last": stats(rows[-width:]),
+                                                  "block_means_ns": [statistics.fmean(rows[i:i+25])
+                                                                     for i in range(0, len(rows), 25)]}
     dump(root / "summary.json", report)
     tail_ids = {task for row in report["tails"].values() for task in row["tasks"]}
     table(root / "tail-samples.csv.gz", [r for r in combined["tasks"] if r["task_id"] in tail_ids])
@@ -584,7 +629,9 @@ def main():
     for result in (report, diagnostic):
         if result is not None:
             print(result["validity"], flush=True)
-    return int(bool(report["validity"]["invalid"] or report["validity"]["trace_errors"]))
+    return int(any(result["validity"]["invalid"] or result["validity"]["trace_errors"] or
+                   any(v["valid"] != v["planned"] for v in result["counts"].values())
+                   for result in (report, diagnostic) if result is not None))
 
 
 if __name__ == "__main__":

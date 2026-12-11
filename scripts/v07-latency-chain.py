@@ -143,9 +143,16 @@ class LatencyRound(ChainRound):
         checks = {}
         found = {}
         for name in BUSINESSES:
-            self.control(name, "inspect-pool")
-            checks[name] = self.wait_event("Chain Pool inspected", name, queue_length=0, worker_busy=False,
-                                           pending=0, load_running=False, session_id=self.session)
+            def idle():
+                candidates = self.events("Chain Pool inspected", name, queue_length=0, worker_busy=False,
+                                         pending=0, load_running=False, session_id=self.session)
+                if not candidates or candidates[-1]["monotonic_raw_ns"] < start:
+                    self.control(name, "inspect-pool")
+                    return None
+                return candidates[-1]
+
+            start = raw()
+            checks[name] = self.wait(idle, f"{name} idle with no Source Pending")
             found[name] = self.wait(
                 lambda: next((r for r in reversed(self.events("Chain runtime counters", name, session_id=self.session))
                               if r["monotonic_raw_ns"] >= checks[name]["monotonic_raw_ns"]), None), "settled runtime counters")

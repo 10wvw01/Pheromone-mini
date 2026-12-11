@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -46,15 +47,21 @@ type WriteHookFunc func(*ObjRef, *DataSdk)
 func (f WriteHookFunc) OnWrite(r *ObjRef, sdk *DataSdk) { f(r, sdk) }
 
 type DataSdk struct {
-	pool *ShmPool
-	mu   sync.RWMutex
-	hook WriteHook
+	pool       *ShmPool
+	mu         sync.RWMutex
+	hook       WriteHook
+	onPutStart func()
 }
 
 func NewDataSdk(pool *ShmPool) *DataSdk { return &DataSdk{pool: pool} }
 
 func NewDataSdkWithHook(pool *ShmPool, hook WriteHook) *DataSdk {
 	return &DataSdk{pool: pool, hook: hook}
+}
+
+// NewDataSdkWithObservedPut installs a synchronous Put-entry observer.
+func NewDataSdkWithObservedPut(pool *ShmPool, hook WriteHook, onStart func()) *DataSdk {
+	return &DataSdk{pool: pool, hook: hook, onPutStart: onStart}
 }
 
 func (s *DataSdk) SetHook(hook WriteHook) {
@@ -72,28 +79,46 @@ func (s *DataSdk) RouteBucket(key uint64) uint32 {
 func (s *DataSdk) Stats() PoolStats { return s.pool.Stats() }
 
 func (s *DataSdk) Put(key uint64, bytes []byte) (ObjRef, error) {
+	if s.onPutStart != nil {
+		s.onPutStart()
+	}
+	s.mu.RLock()
+	hook := s.hook
+	s.mu.RUnlock()
 	bucket := s.RouteBucket(key)
 	idx, ok := s.pool.Alloc()
 	if !ok {
 		return ObjRef{}, ErrPoolFull
 	}
 	if err := s.pool.Write(idx, key, bucket, bytes); err != nil {
-		s.pool.Free(idx)
+		s.rollback(idx)
 		return ObjRef{}, err
 	}
 	_, gen, _, _, _ := s.pool.SlotState(idx)
-	ref := ObjRef{Slot: idx, Gen: gen, Key: key, Len: uint32(len(bytes)), Bucket: bucket}
 	if err := s.pool.PushBucket(bucket, idx); err != nil {
-		s.pool.Free(idx)
+		s.rollback(idx)
 		return ObjRef{}, err
 	}
-	s.mu.RLock()
-	hook := s.hook
-	s.mu.RUnlock()
+	ref := ObjRef{Slot: idx, Gen: gen, Key: key, Len: uint32(len(bytes)), Bucket: bucket}
 	if hook != nil {
 		hook.OnWrite(&ref, s)
 	}
 	return ref, nil
+}
+
+func (s *DataSdk) rollback(idx uint32) {
+	// A racing Pin can hold the guard briefly before discovering a stale
+	// reference. The unpublished slot remains owned by Put until it is freed.
+	for {
+		err := s.pool.release(idx, nil, false)
+		if err == nil {
+			return
+		}
+		if err != ErrBusy {
+			panic(err)
+		}
+		runtime.Gosched()
+	}
 }
 
 func (s *DataSdk) checked(r *ObjRef) ([]byte, error) {
@@ -104,17 +129,22 @@ func (s *DataSdk) checked(r *ObjRef) ([]byte, error) {
 	if !ok {
 		return nil, BadIndexError{r.Slot}
 	}
+	return slot, s.pool.checkSlot(slot, r)
+}
+
+func (p *ShmPool) checkSlot(slot []byte, r *ObjRef) error {
 	if load32(slot, 4) != r.Gen {
-		return nil, ErrStaleRef
+		return ErrStaleRef
 	}
 	state := load32(slot, 0)
 	if state != Queued && state != Consumed {
-		return nil, BadStateError{Queued, state}
+		return BadStateError{Queued, state}
 	}
-	if load64(slot, 8) != r.Key || load32(slot, 16) != r.Bucket || load32(slot, 20) != r.Len || r.Len > s.pool.cfg.SlotSize {
-		return nil, ErrStaleRef
+	if load64(slot, 8) != r.Key || load32(slot, 16) != r.Bucket || load32(slot, 20) != r.Len ||
+		r.Len > p.cfg.SlotSize || load32(slot, 4) != r.Gen {
+		return ErrStaleRef
 	}
-	return slot, nil
+	return nil
 }
 
 // Get returns a borrowed zero-copy view; the caller must retain ownership or
@@ -130,12 +160,9 @@ func (s *DataSdk) Get(r *ObjRef) ([]byte, error) {
 
 // Pin and Unpin are the explicit task-lifetime extension to the M03 API.
 func (s *DataSdk) Pin(r *ObjRef) error {
-	if r == nil {
-		return ErrStaleRef
-	}
-	slot, ok := s.pool.slot(r.Slot)
-	if !ok {
-		return BadIndexError{r.Slot}
+	slot, err := s.checked(r)
+	if err != nil {
+		return err
 	}
 	for {
 		n := load32(slot, 24)
@@ -201,20 +228,7 @@ func (s *DataSdk) Delete(r *ObjRef) error {
 	if r == nil {
 		return ErrStaleRef
 	}
-	state, gen, _, _, ok := s.pool.SlotState(r.Slot)
-	if !ok {
-		return BadIndexError{r.Slot}
-	}
-	if gen != r.Gen {
-		return ErrStaleRef
-	}
-	if state == Free {
-		return ErrAlreadyFree
-	}
-	if _, err := s.checked(r); err != nil {
-		return err
-	}
-	return s.pool.release(r.Slot, r.Gen, true, false)
+	return s.pool.release(r.Slot, r, false)
 }
 
 func (s *DataSdk) MarkConsumed(r *ObjRef) {
@@ -223,9 +237,8 @@ func (s *DataSdk) MarkConsumed(r *ObjRef) {
 
 // Consume is the error-returning form used by the harness for strict checks.
 func (s *DataSdk) Consume(r *ObjRef) error {
-	if _, err := s.checked(r); err != nil {
-		add64(s.pool.data, 96, 1)
-		return err
+	if r == nil {
+		return ErrStaleRef
 	}
-	return s.pool.release(r.Slot, r.Gen, true, true)
+	return s.pool.release(r.Slot, r, true)
 }

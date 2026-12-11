@@ -25,6 +25,7 @@ func (s *queueStorage) tryWriteInputCommitted(req WriteRequest, commit laneCommi
 		return WriteResult{}, err
 	}
 	record := perftrace.Forward(req.Task)
+	record.Queue, record.Generation, record.Operation = req.QueueID, req.QueueGeneration, "task_input"
 	perftrace.Detail("input.encode_start", record)
 	payload, err := json.Marshal(req.Task)
 	perftrace.Detail("input.encode_end", record)
@@ -88,11 +89,11 @@ func (s *queueStorage) tryWriteInputCommitted(req WriteRequest, commit laneCommi
 		return WriteResult{}, queueError(CodeQueueRecoveryFailed, "Task Input sequence exhausted")
 	}
 	sequence++
-	perftrace.Detail("input.shm_start", record)
+	perftrace.Mark("input.shm_start", record)
 	if err := lane.stageSlot(free, sequence, req.Task.TaskID, payload); err != nil {
 		return WriteResult{}, err
 	}
-	perftrace.Detail("input.shm_end", record)
+	perftrace.Mark("input.shm_end", record)
 	decision := laneDecision{
 		Operation: decisionWrite, QueueID: req.QueueID, Generation: req.QueueGeneration,
 		Index: free, SlotSequence: sequence,

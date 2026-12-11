@@ -216,6 +216,7 @@ func (l *localScheduler) reportConnection(conn *ipc.Conn, req node.RegisterReque
 		})
 	}
 	l.setRegistration(conn, registration)
+	perftrace.SetProcessID(registration.ProcessID)
 	l.log.Info("Local registered", "process_id", registration.ProcessID,
 		"queue_id", registration.TaskOutput.QueueID, "queue_generation", registration.TaskOutput.QueueGeneration)
 	var updates <-chan resource.SnapshotUpdate

@@ -101,7 +101,7 @@ func (l *laneMemory) applyDecision(d laneDecision, record perftrace.Record) erro
 		}
 		commitSettlement(row, d.Terminal, d.ReasonCode)
 		if record.Delivery != "" && d.Terminal == SlotAcked {
-			perftrace.Detail("D14.settled", record)
+			perftrace.Mark("D14.settled", record)
 		}
 	default:
 		return queueError(CodeQueueRecoveryFailed, "unknown Request Ledger lane decision")

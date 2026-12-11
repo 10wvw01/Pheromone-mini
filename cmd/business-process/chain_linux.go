@@ -3,10 +3,10 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -46,32 +46,51 @@ func chainSum(limit int64) int64 {
 // an item before executing it. The lock makes the lengths in the enqueue trace
 // describe the same queue operation that made the capacity decision.
 type chainPool struct {
-	mu           sync.Mutex
-	tasks        []contract.TaskInvocation
-	wake         chan struct{}
-	busy         bool
-	observedWake uint64
-	log          *slog.Logger
+	mu        sync.Mutex
+	tasks     []contract.TaskInvocation
+	wake      chan perftrace.Record
+	busy      bool
+	enqueueID uint64
+	log       *slog.Logger
 }
 
 func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueResult {
+	started := perftrace.Now()
 	record := perftrace.Task(task)
-	perftrace.Detail("D03.lock_request", record)
+	defer func() { perftrace.Mark("task_queue.enqueue_return", record) }()
+	lockRequested := perftrace.Now()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	perftrace.Detail("D03.lock_acquired", record)
+	lockAcquired := perftrace.Now()
+	p.enqueueID++
+	record.EnqueueID, record.Operation = p.enqueueID, "task_pool"
 	length, capacity := len(p.tasks), cap(p.tasks)
 	result, label := contract.EnqueueNoCapacity, "NoCapacity"
+	record.QueueDepth = perftrace.QueueDepth{Capacity: capacity, Before: length, After: length}
+	record.Result, record.WakeState = label, "not_enqueued"
+	var appended, signaled uint64
 	if length < capacity {
 		p.tasks = append(p.tasks, task)
-		perftrace.Mark("T21", record)
+		appended = perftrace.Now()
 		result, label = contract.EnqueueAccepted, "Accepted"
+		record.Result = label
+		record.QueueDepth.After++
+		record.WakeID, record.WakeState = record.EnqueueID, "sent"
+		// Timestamp the send boundary before publication. A waiting receiver
+		// can observe the token before this goroutine resumes after the send.
+		send := perftrace.Now()
 		select {
-		case p.wake <- struct{}{}:
-			perftrace.Detail("D03.signaled", record)
+		case p.wake <- record:
+			signaled = send
 		default:
+			record.WakeID, record.WakeState = 0, "coalesced"
 		}
 	}
+	perftrace.Save(started, "task_queue.enqueue_start", record)
+	perftrace.Save(lockRequested, "D03.lock_request", record)
+	perftrace.Save(lockAcquired, "D03.lock_acquired", record)
+	perftrace.Save(appended, "T21", record)
+	perftrace.Save(signaled, "D03.signaled", record)
 	ipc.Trace(p.log, "Chain Pool.TryEnqueue", "task_id", task.TaskID, "func_name", task.FuncName,
 		"session_id", task.SessionID, "data_addr", task.DataAddr, "queue_length", length, "queue_capacity", capacity,
 		"available_slots", capacity-length, "queue_length_after", len(p.tasks), "result", label)
@@ -79,6 +98,7 @@ func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueRes
 }
 
 func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
+	var wake perftrace.Record
 	for ctx.Err() == nil {
 		p.mu.Lock()
 		if len(p.tasks) != 0 {
@@ -86,21 +106,27 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 			copy(p.tasks, p.tasks[1:])
 			p.tasks[len(p.tasks)-1] = contract.TaskInvocation{}
 			p.tasks = p.tasks[:len(p.tasks)-1]
+			taken := perftrace.Now()
 			p.busy = true
 			record := perftrace.Task(task)
-			perftrace.Mark("T22", record)
-			perftrace.Save(p.observedWake, "worker.wake_observed", record)
-			p.observedWake = 0
+			record.Operation = "task_pool"
+			switch {
+			case wake.WakeID == 0:
+				record.WakeState = "poll"
+			case wake.TaskID == task.TaskID && wake.Session == task.SessionID:
+				record.WakeID, record.WakeState = wake.WakeID, "matched"
+			default:
+				record.WakeState = "different_signal"
+			}
+			perftrace.Save(taken, "T22", record)
 			p.mu.Unlock()
 			return task, true
 		}
 		p.mu.Unlock()
 		select {
 		case <-ctx.Done():
-		case <-p.wake:
-			if perftrace.Detailed() {
-				p.observedWake = perftrace.Now()
-			}
+		case wake = <-p.wake:
+			perftrace.Mark("worker.wake_observed", wake)
 		}
 	}
 	return contract.TaskInvocation{}, false
@@ -136,7 +162,7 @@ func newChainSession(id string) *chainSession {
 func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Linux, capacity int) *chainFixture {
 	fixture := &chainFixture{
 		dataPool: dataPool, sdk: shm.NewDataSdk(dataPool), log: log, probe: probe,
-		pool: &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan struct{}, 1), log: log},
+		pool: &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan perftrace.Record, 1), log: log},
 		load: make(chan bool),
 	}
 	fixture.active.Store(newChainSession(""))
@@ -152,7 +178,7 @@ func (f *chainFixture) run(ctx context.Context) error {
 	}
 	ipc.Trace(f.log, "Chain pool ready", "queue_capacity", cap(f.pool.tasks), "queue_length", 0, "workers", 1)
 	var workers sync.WaitGroup
-	workers.Add(3)
+	workers.Add(4)
 	go func() {
 		defer workers.Done()
 		for update := range updates {
@@ -177,8 +203,8 @@ func (f *chainFixture) run(ctx context.Context) error {
 			err := f.execute(ctx, task)
 			f.pool.mu.Lock()
 			f.pool.busy = false
-			f.pool.mu.Unlock()
 			perftrace.Mark("D15.finished", perftrace.Task(task))
+			f.pool.mu.Unlock()
 			if err != nil {
 				f.log.Error("Chain Worker failed", "task_id", task.TaskID, "error", err)
 				cancel()
@@ -186,23 +212,37 @@ func (f *chainFixture) run(ctx context.Context) error {
 			}
 		}
 	}()
-	go f.control(ctx, cancel)
+	go func() {
+		defer workers.Done()
+		f.control(ctx, cancel)
+	}()
 	<-ctx.Done()
 	workers.Wait()
 	return nil
 }
 
 func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
-	lines := bufio.NewScanner(os.Stdin)
+	lines := stdinLines(ctx, f.log)
 	session := f.active.Load()
-	for lines.Scan() {
+	for {
+		var line string
+		select {
+		case <-ctx.Done():
+			return
+		case text, ok := <-lines:
+			if !ok {
+				cancel()
+				return
+			}
+			line = text
+		}
 		var cmd struct {
 			Action string   `json:"action"`
 			Gate   string   `json:"gate"`
 			Refs   []string `json:"refs"`
 			submission
 		}
-		err := json.Unmarshal(lines.Bytes(), &cmd)
+		err := json.Unmarshal([]byte(line), &cmd)
 		if err == nil && cmd.Action != "begin" && session.id != "" && cmd.SessionID != session.id {
 			err = fmt.Errorf("control %q names session %q, expected %q", cmd.Action, cmd.SessionID, session.id)
 		}
@@ -270,6 +310,11 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 					if err == nil {
 						err = f.sdk.Consume(&ref)
 					}
+					if err == nil {
+						if _, readErr := f.sdk.Get(&ref); !errors.Is(readErr, shm.ErrStaleRef) {
+							err = fmt.Errorf("reclaimed reference %s remains valid: %v", token, readErr)
+						}
+					}
 					if err != nil {
 						break
 					}
@@ -277,7 +322,8 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 				if err == nil {
 					stats := f.sdk.Stats()
 					ipc.Trace(f.log, "Chain SHM reclaimed", "session_id", session.id, "free_slots", stats.FreeSlots,
-						"alloc_fail", stats.AllocFail, "ring_full", stats.RingFull, "double_free", stats.DoubleFree)
+						"alloc_fail", stats.AllocFail, "ring_full", stats.RingFull, "double_free", stats.DoubleFree,
+						"stale_refs_rejected", len(cmd.Refs))
 				}
 			case "inspect-pool":
 				f.pool.mu.Lock()
@@ -303,10 +349,6 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 			return
 		}
 	}
-	if err := lines.Err(); err != nil {
-		f.log.Error("Chain control failed", "error", err)
-	}
-	cancel()
 }
 
 func (f *chainFixture) barrier(ctx context.Context, name string, log *slog.Logger, task contract.TaskInvocation) error {
@@ -355,7 +397,6 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	input := int64(binary.LittleEndian.Uint64(payload))
 	var result int64
 	var bucket, gate string
-	perftrace.Mark("T23", record)
 	switch task.FuncName {
 	case "A":
 		bucket, gate = "a_result", "a-output"
@@ -368,6 +409,7 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	default:
 		return fmt.Errorf("unknown chain function %q", task.FuncName)
 	}
+	perftrace.Mark("T23", record)
 	result = input + chainSum(chainSumLimit)
 	perftrace.Mark("T24", record)
 	ipc.Trace(log, "Chain Worker calculated", "input", input, "output", result)
@@ -401,7 +443,7 @@ func (f *chainFixture) publish(input submission, task contract.TaskInvocation) e
 	key := uint64(os.Getpid())<<32 | f.sequence.Add(1)
 	var hookErr error
 	var start uint64
-	writer := shm.NewDataSdkWithHook(f.dataPool, shm.WriteHookFunc(func(ref *shm.ObjRef, _ *shm.DataSdk) {
+	writer := shm.NewDataSdkWithObservedPut(f.dataPool, shm.WriteHookFunc(func(ref *shm.ObjRef, _ *shm.DataSdk) {
 		committed := perftrace.Now()
 		token := ref.String()
 		record := perftrace.Record{Session: input.SessionID, App: input.App, Data: token, Producer: task.TaskID, Result: input.Bucket}
@@ -413,6 +455,9 @@ func (f *chainFixture) publish(input submission, task contract.TaskInvocation) e
 		if input.Bucket != "d_result" {
 			perftrace.Save(start, "T01", record)
 			perftrace.Save(committed, "T02", record)
+		} else {
+			perftrace.Save(start, "data_sdk.put_start", record)
+			perftrace.Save(committed, "data_sdk.committed", record)
 		}
 		idx, ok := f.dataPool.PopBucket(ref.Bucket)
 		if !ok || idx != ref.Slot {
@@ -428,8 +473,7 @@ func (f *chainFixture) publish(input submission, task contract.TaskInvocation) e
 		if hookErr == nil {
 			ipc.Trace(log, "Chain EventTriggerNotify returned")
 		}
-	}))
-	start = perftrace.Now()
+	}), func() { start = perftrace.Now() })
 	if _, err := writer.Put(key, payload[:]); err != nil {
 		return err
 	}
@@ -444,6 +488,7 @@ func (f *chainFixture) cpuLoad(ctx context.Context) {
 	defer func() {
 		if ticker != nil {
 			ticker.Stop()
+			perftrace.Mark("cpu_load.stopped", perftrace.Record{Session: f.active.Load().id})
 			ipc.Trace(f.log, "Chain CPU load stopped", "session_id", f.active.Load().id)
 		}
 	}()
@@ -455,11 +500,13 @@ func (f *chainFixture) cpuLoad(ctx context.Context) {
 			if start && ticker == nil {
 				ticker = time.NewTicker(10 * time.Millisecond)
 				tick = ticker.C
+				perftrace.Mark("cpu_load.started", perftrace.Record{Session: f.active.Load().id})
 				ipc.Trace(f.log, "Chain CPU load started", "session_id", f.active.Load().id)
 			}
 			if !start && ticker != nil {
 				ticker.Stop()
 				ticker, tick = nil, nil
+				perftrace.Mark("cpu_load.stopped", perftrace.Record{Session: f.active.Load().id})
 				ipc.Trace(f.log, "Chain CPU load stopped", "session_id", f.active.Load().id)
 			}
 		case <-tick:

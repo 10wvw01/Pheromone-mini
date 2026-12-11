@@ -73,6 +73,7 @@ class Deployment:
         self.processes = []
         self.raw_id = uuid.uuid4().hex
         self.raw_sequence = 0
+        self.batch_fd = None
 
     def start(self, role, name, *args, env=None, input_file=None, pass_fds=()):
         with (self.run / f"{name}.log").open("w") as log:
@@ -122,13 +123,18 @@ class Deployment:
         return self.wait(find, f"{name}: {message} {fields}")
 
     def business(self, name, capacity, serve=False):
+        init = ()
+        if self.batch_fd is None:
+            self.batch_fd = os.memfd_create("pheromone-e2e-batches", os.MFD_CLOEXEC)
+            init = ("--shm-init",)
         fifo = self.run / f"{name}.in"
         if serve:
             os.mkfifo(fifo, 0o600)
             fd = os.open(fifo, os.O_RDWR)
         try:
-            child = self.start("business-process", name, "--data-dir", str(self.run / "data"), "--pool-capacity", str(capacity),
-                               input_file=fd if serve else None)
+            child = self.start("business-process", name, "--shm-fd", str(self.batch_fd), *init,
+                               "--pool-capacity", str(capacity), input_file=fd if serve else None,
+                               pass_fds=(self.batch_fd,))
         finally:
             if serve:
                 os.close(fd)
@@ -140,8 +146,9 @@ class Deployment:
         return child
 
     @staticmethod
-    def submit(child, session, values, bucket="input"):
-        request = {"app_name": "ingest", "bucket": bucket, "key": "ready", "session_id": session, "values": values}
+    def submit(child, session, values, bucket="input", store_only=False):
+        request = {"app_name": "ingest", "bucket": bucket, "key": "ready", "session_id": session,
+                   "values": values, "store_only": store_only}
         child.stdin.write(json.dumps(request) + "\n")
         child.stdin.flush()
 
@@ -299,6 +306,9 @@ class Deployment:
         return child.returncode
 
     def cleanup(self):
+        if self.batch_fd is not None:
+            os.close(self.batch_fd)
+            self.batch_fd = None
         for child in reversed(self.processes):
             self.stop(child)
         control = "/" + self.run.name + "_control"
@@ -532,12 +542,14 @@ def main():
             d.forwarded(a, "business-b", "node-event-gap", [29, 41])
             print(json.dumps({"chain": "node-event-gap", "dropped": dropped, "reconciled": reconciled}), flush=True)
         if args.node_contract:
+            d.submit(a, "not-ready-source", [17, 25], store_only=True)
+            token = d.record("business-a", "business input accepted", session_id="not-ready-source")["data_addr"]
             # Keep the zero-capacity A from being chosen for the independent
             # NOT_READY source's request after its resource report ages out.
             a.send_signal(signal.SIGSTOP)
             try:
                 time.sleep(.3)
-                result = subprocess.run(["python3", "scripts/v07-node-check.py", str(run)], capture_output=True, text=True)
+                result = subprocess.run(["python3", "scripts/v07-node-check.py", str(run), token], capture_output=True, text=True)
                 (run / "node-contract.json").write_text(result.stdout)
                 (run / "node-contract.stderr").write_text(result.stderr)
                 if result.returncode:
@@ -645,12 +657,12 @@ def main():
             try:
                 time.sleep(.3)
                 for i in range(2):
-                    token = uuid.uuid4().hex
-                    (run / "data" / token).write_text(json.dumps([i, 200]))
+                    session = f"fill-input-{i}"
+                    d.submit(a, session, [i, 200], store_only=True)
+                    token = d.record("business-a", "business input accepted", session_id=session)["data_addr"]
                     d.raw_queue_write({"task_id": uuid.uuid4().hex + ":1", "source_process_id": source,
                                        "target_process_id": "", "app_name": "ingest", "func_name": "normalize",
-                                       "so_name": "normalize.so", "data_addr": "mock://batch/" + token,
-                                       "session_id": f"fill-input-{i}"})
+                                       "so_name": "normalize.so", "data_addr": token, "session_id": session})
                 offset = (run / "business-a.log").stat().st_size
                 d.submit(a, "input-full", [79])
                 blocked = d.record("business-a", "Source Pending waiting for Task Input capacity", after=offset)

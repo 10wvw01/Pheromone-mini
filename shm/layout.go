@@ -98,5 +98,10 @@ func validateHeader(b []byte, c PoolConfig, l layout) error {
 			return fmt.Errorf("SHM layout mismatch")
 		}
 	}
+	for i := uint32(0); i < c.BucketCount; i++ {
+		if load64(b, l.meta+int(i)*metaSize+24) != uint64(l.rings+int(i)*l.ringStride) {
+			return fmt.Errorf("SHM bucket %d layout mismatch", i)
+		}
+	}
 	return nil
 }

@@ -11,9 +11,12 @@ case "${1:-}" in
     ;;
   latency-chain)
     shift
-    build_dir=$(mktemp -d /tmp/pheromone-latency-build.XXXXXX)
-    trap 'rm -rf -- "$build_dir"' EXIT
-    scripts/v07.sh build "$build_dir"
+    build_dir=${PHEROMONE_V07_BUILD:-}
+    if [[ -z $build_dir ]]; then
+      build_dir=$(mktemp -d /tmp/pheromone-latency-build.XXXXXX)
+      trap 'rm -rf -- "$build_dir"' EXIT
+      scripts/v07.sh build "$build_dir"
+    fi
     python3 -B scripts/v07-latency-chain.py "$build_dir" "$@"
     ;;
   qat|nq)

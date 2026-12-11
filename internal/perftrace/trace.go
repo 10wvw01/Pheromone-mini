@@ -16,29 +16,39 @@ import (
 )
 
 type Record struct {
-	Stage      string  `json:"stage"`
-	At         uint64  `json:"timestamp_ns"`
-	TaskID     string  `json:"task_id,omitempty"`
-	Session    string  `json:"session_id,omitempty"`
-	Data       string  `json:"data_addr,omitempty"`
-	App        string  `json:"app_name,omitempty"`
-	Func       string  `json:"func_name,omitempty"`
-	SO         string  `json:"so_name,omitempty"`
-	Producer   string  `json:"producer_task_id,omitempty"`
-	Request    string  `json:"request_id,omitempty"`
-	Delivery   string  `json:"delivery_id,omitempty"`
-	Transfer   string  `json:"transfer_id,omitempty"`
-	Queue      string  `json:"queue_id,omitempty"`
-	Generation uint64  `json:"queue_generation,omitempty"`
-	Event      string  `json:"event_id,omitempty"`
-	Sequence   uint64  `json:"event_sequence,omitempty"`
-	Attempt    uint32  `json:"attempt,omitempty"`
-	Operation  string  `json:"operation,omitempty"`
-	Process    string  `json:"process_id,omitempty"`
-	Reason     string  `json:"reason_code,omitempty"`
-	Result     string  `json:"result,omitempty"`
-	Value      uint64  `json:"value,omitempty"`
-	Number     float64 `json:"number,omitempty"`
+	Stage      string     `json:"stage"`
+	At         uint64     `json:"timestamp_ns"`
+	TaskID     string     `json:"task_id,omitempty"`
+	Session    string     `json:"session_id,omitempty"`
+	Data       string     `json:"data_addr,omitempty"`
+	App        string     `json:"app_name,omitempty"`
+	Func       string     `json:"func_name,omitempty"`
+	SO         string     `json:"so_name,omitempty"`
+	Producer   string     `json:"producer_task_id,omitempty"`
+	Request    string     `json:"request_id,omitempty"`
+	Delivery   string     `json:"delivery_id,omitempty"`
+	Transfer   string     `json:"transfer_id,omitempty"`
+	Queue      string     `json:"queue_id,omitempty"`
+	Generation uint64     `json:"queue_generation,omitempty"`
+	Event      string     `json:"event_id,omitempty"`
+	Sequence   uint64     `json:"event_sequence,omitempty"`
+	Attempt    uint32     `json:"attempt,omitempty"`
+	Operation  string     `json:"operation,omitempty"`
+	Process    string     `json:"related_process_id,omitempty"`
+	Reason     string     `json:"reason_code,omitempty"`
+	Result     string     `json:"result,omitempty"`
+	Value      uint64     `json:"value,omitempty"`
+	Number     float64    `json:"number,omitempty"`
+	EnqueueID  uint64     `json:"enqueue_id,omitempty"`
+	QueueDepth QueueDepth `json:"queue_depth,omitzero"`
+	WakeID     uint64     `json:"wake_id,omitempty"`
+	WakeState  string     `json:"wake_state,omitempty"`
+}
+
+type QueueDepth struct {
+	Capacity int `json:"capacity"`
+	Before   int `json:"before"`
+	After    int `json:"after"`
 }
 
 type recorder struct {
@@ -52,6 +62,13 @@ type recorder struct {
 var mode = os.Getenv("PHEROMONE_PERF_TRACE")
 var output = os.Getenv("PHEROMONE_PERF_FILE")
 var buffer = newRecorder()
+var processID atomic.Pointer[string]
+
+func SetProcessID(id string) {
+	if buffer != nil && id != "" {
+		processID.Store(&id)
+	}
+}
 
 func newRecorder() *recorder {
 	if output == "" || (mode != "1" && mode != "detail") {
@@ -136,18 +153,31 @@ func Flush() (err error) {
 	defer func() { err = errors.Join(err, file.Close()) }()
 	writer := bufio.NewWriterSize(file, 256<<10)
 	enc := json.NewEncoder(writer)
+	pid, role := os.Getpid(), os.Getenv("PHEROMONE_PERF_ROLE")
+	id := role + ":" + strconv.Itoa(pid)
+	if registered := processID.Load(); registered != nil {
+		id = *registered
+	}
 	meta := struct {
 		Stage       string `json:"stage"`
 		PID         int    `json:"pid"`
 		Role        string `json:"process_role"`
+		ProcessID   string `json:"process_id"`
+		GOMAXPROCS  int    `json:"gomaxprocs"`
+		Clock       string `json:"clock"`
 		Mode        string `json:"mode"`
 		Count       uint64 `json:"recorded"`
 		Dropped     uint64 `json:"dropped"`
 		ClockErrors uint64 `json:"clock_errors"`
-	}{"meta", os.Getpid(), os.Getenv("PHEROMONE_PERF_ROLE"), mode, n, count - n, buffer.failed.Load()}
+	}{"meta", pid, role, id, runtime.GOMAXPROCS(0), "CLOCK_MONOTONIC_RAW", mode, n, count - n, buffer.failed.Load()}
 	if err = enc.Encode(meta); err != nil {
 		return err
 	}
+	row := struct {
+		*Record
+		Role string `json:"process_role"`
+		ID   string `json:"process_id"`
+	}{Role: role, ID: id}
 	for i := uint64(0); i < n; i++ {
 		record := &buffer.records[i]
 		if math.IsNaN(record.Number) || math.IsInf(record.Number, 0) {
@@ -155,7 +185,8 @@ func Flush() (err error) {
 			record.Number = 0
 			record.Result = "nonfinite"
 		}
-		if err = enc.Encode(record); err != nil {
+		row.Record = record
+		if err = enc.Encode(row); err != nil {
 			return err
 		}
 	}

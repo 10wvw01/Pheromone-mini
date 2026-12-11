@@ -218,12 +218,12 @@ func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, t
 		}
 		// A partial WRITING slot is unpublished and belongs to this intent.
 		storeState(target, SlotFree)
-		perftrace.Detail("transfer.copy_start", trace)
+		perftrace.Mark("transfer.copy_start", trace)
 		if err := lane.stageSlot(record.targetIndex, record.targetSequence, taskID, payload); err != nil {
 			return TransferResult{}, err
 		}
 		storeState(row, journalDestStaged)
-		perftrace.Detail("D09.dest_staged", trace)
+		perftrace.Mark("D09.dest_staged", trace)
 		s.journalStage(journalDestStaged)
 		state, targetState = journalDestStaged, SlotWriting
 	}
@@ -254,7 +254,7 @@ func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, t
 		}
 		commitSettlement(source, SlotAcked, "")
 		storeState(row, journalSourceAcked)
-		perftrace.Detail("D10.source_acked", trace)
+		perftrace.Mark("D10.source_acked", trace)
 		s.journalStage(journalSourceAcked)
 		sourceState = SlotAcked
 	}

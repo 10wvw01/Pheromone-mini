@@ -44,11 +44,14 @@ func (r Ring) dequeue(accept func(uint64) bool) (uint64, bool) {
 		off := 64 + int(pos&(r.cap-1))*16
 		dif := int64(load64(r.b, off) - (pos + 1))
 		if dif == 0 {
-			value := load64(r.b, off+8)
-			if accept != nil && !accept(value) {
-				return 0, false
+			if accept != nil && !accept(load64(r.b, off+8)) {
+				if load64(r.b, 0) == pos {
+					return 0, false
+				}
+				continue
 			}
 			if atomic.CompareAndSwapUint64(u64(r.b, 0), pos, pos+1) {
+				value := load64(r.b, off+8)
 				store64(r.b, off, pos+r.cap)
 				return value, true
 			}

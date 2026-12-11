@@ -57,7 +57,7 @@ func (c *Client) Call(ctx context.Context, method string, request, result any) (
 	if perftrace.Enabled() {
 		at := perftrace.Now()
 		start, end, trace := callTrace(request)
-		if start != "" && (start[0] == 'T' || perftrace.Detailed()) {
+		if start != "" && (start[0] == 'T' || start == "D14.call" || perftrace.Detailed()) {
 			trace.Operation = method
 			defer func() {
 				if trace.Request == "" {
@@ -75,7 +75,11 @@ func (c *Client) Call(ctx context.Context, method string, request, result any) (
 				if transfer, ok := result.(*TransferResult); ok {
 					trace.Transfer, trace.TaskID = transfer.TransferID, transfer.TaskID
 				}
-				perftrace.Detail(end, trace)
+				if start == "D14.call" || start[0] == 'T' {
+					perftrace.Mark(end, trace)
+				} else {
+					perftrace.Detail(end, trace)
+				}
 			}()
 			return c.callRequest(ctx, method, request, result, at, start, &trace)
 		}

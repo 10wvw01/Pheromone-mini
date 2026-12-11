@@ -3,6 +3,7 @@ package shm
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"sync/atomic"
 	"unsafe"
 )
@@ -147,6 +148,7 @@ func (p *ShmPool) PushBucket(bucket, idx uint32) error {
 	if bucket >= p.cfg.BucketCount || load32(s, 16) != bucket {
 		return BadIndexError{bucket}
 	}
+	p.prune(bucket)
 	if !atomic.CompareAndSwapUint32(u32(s, 0), Written, Queued) {
 		return BadStateError{Written, load32(s, 0)}
 	}
@@ -178,6 +180,7 @@ func (p *ShmPool) PopBucket(bucket uint32) (uint32, bool) {
 			return 0, false
 		}
 		if p.live(v) {
+			p.prune(bucket)
 			return uint32(v), true
 		}
 	}
@@ -218,7 +221,7 @@ func (p *ShmPool) SlotBytes(idx uint32) []byte {
 
 // release checks generation again while holding exclusive reclamation rights.
 // The high bit of ref_cnt excludes pins and other reclamation operations.
-func (p *ShmPool) release(idx, gen uint32, checkGen, consumed bool) error {
+func (p *ShmPool) release(idx uint32, ref *ObjRef, consumed bool) error {
 	s, ok := p.slot(idx)
 	if !ok {
 		return BadIndexError{idx}
@@ -227,9 +230,11 @@ func (p *ShmPool) release(idx, gen uint32, checkGen, consumed bool) error {
 		return ErrBusy
 	}
 	state := load32(s, 0)
-	if checkGen && gen != load32(s, 4) {
-		store32(s, 24, 0)
-		return ErrStaleRef
+	if ref != nil {
+		if err := p.checkSlot(s, ref); err != nil {
+			store32(s, 24, 0)
+			return err
+		}
 	}
 	if state == Free || (consumed && state != Queued && state != Consumed) {
 		store32(s, 24, 0)
@@ -252,6 +257,7 @@ func (p *ShmPool) release(idx, gen uint32, checkGen, consumed bool) error {
 	// A consumer can have reserved a free-ring cell but not yet released
 	// its sequence. Wait for that in-flight operation, never lose a slot.
 	for !p.freeRing().enqueue(uint64(idx)) {
+		runtime.Gosched()
 	}
 	if state == Queued || state == Consumed {
 		p.prune(bucket)
@@ -259,6 +265,6 @@ func (p *ShmPool) release(idx, gen uint32, checkGen, consumed bool) error {
 	return nil
 }
 
-func (p *ShmPool) Free(idx uint32) { _ = p.release(idx, 0, false, false) }
+func (p *ShmPool) Free(idx uint32) { _ = p.release(idx, nil, false) }
 
-func (p *ShmPool) MarkConsumedAndFree(idx uint32) { _ = p.release(idx, 0, false, true) }
+func (p *ShmPool) MarkConsumedAndFree(idx uint32) { _ = p.release(idx, nil, true) }

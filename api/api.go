@@ -60,9 +60,10 @@ func EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) e
 	record := perftrace.Event(event)
 	perftrace.Save(at, "T03", record)
 	err := wiring.Instance().Notify(event, sourceFunction)
+	record.Result = "ok"
 	if err != nil {
 		record.Result = "error"
 	}
-	perftrace.Detail("D01.return", record)
+	perftrace.Mark("D01.return", record)
 	return err
 }

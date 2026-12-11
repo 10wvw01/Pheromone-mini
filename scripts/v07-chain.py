@@ -27,6 +27,7 @@ MI_B = 1024 * 1024
 CPU_NEED = 0.2
 MEMORY_NEED = 8 * MI_B
 CPU_MAX, MEMORY_MAX = "40000 100000", str(256 * MI_B)
+SHM_CONFIG = dict(SlotSize=64, SlotCount=32, BucketCount=8, RingCap=16)
 ROLES = {"queue": "queue-process", "node": "node-scheduler",
          "business-1": "business-process", "business-2": "business-process"}
 BUSINESSES = {"business-1": 16, "business-2": 1}
@@ -113,9 +114,27 @@ def preflight(delegated):
     return {"case": "E2E-CHAIN-01", "os_release": platform.freedesktop_os_release(), "kernel": platform.release(),
             "architecture": platform.machine(), "cpu_model": model, "logical_cpus": os.cpu_count(), "allowed_cpus": cpus,
             "memory_bytes": mem, "go": go, "commit": subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip(),
-            "git_status": subprocess.check_output(git + ["status", "--short", "--untracked-files=no"], text=True).splitlines(),
+            "git_status": subprocess.check_output(git + ["status", "--short"], text=True).splitlines(),
             "cgroup_version": 2, "delegated_path": str(delegated), "ancestor_domains": domains,
+            "clock": "CLOCK_MONOTONIC_RAW", "clock_unit": "ns",
+            "boot_id": read(pathlib.Path("/proc/sys/kernel/random/boot_id")),
+            "namespaces": clock_namespaces(os.getpid()),
+            "go_env": {name: os.getenv(name) for name in ("GOMAXPROCS", "GOGC", "GOMEMLIMIT", "GODEBUG")},
+            "shm_pool": SHM_CONFIG, "payload_bytes": 8, "data_backend": "memfd/MAP_SHARED",
             "requested_cpu_max": CPU_MAX, "requested_memory_max": MEMORY_MAX, "pool_capacities": BUSINESSES}
+
+
+def clock_namespaces(pid):
+    return {kind: os.readlink(f"/proc/{pid}/ns/{kind}") for kind in ("time", "pid")}
+
+
+def binary_evidence(build):
+    result = {}
+    for role in sorted(set(ROLES.values())):
+        path = build / role
+        result[role] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                        "go_build_info": subprocess.check_output(["go", "version", "-m", path], text=True).splitlines()}
+    return result
 
 
 class ChainRound:
@@ -128,6 +147,8 @@ class ChainRound:
         self.session = f"chain-{uuid.uuid4().hex}"
         self.placeholder = "chain-test-placeholder"
         self.shm_fd = None
+        self.control_records = []
+        self.clock_domain = clock_namespaces(os.getpid())
         self.phase = "prepare"
         self.result = {"round": number, "session_id": self.session, "run_dir": str(run),
                        "processes": {}, "checks": {check: "PENDING" for check in CHECKS}, "gates": {}}
@@ -191,6 +212,8 @@ class ChainRound:
                          f"{message} {process} {fields}")
 
     def control(self, name, action, **fields):
+        fields.setdefault("session_id", self.session)
+        self.control_records.append(dict(timestamp_ns=raw(), process=name, action=action, **fields))
         pipe = self.children[name].stdin
         pipe.write(json.dumps(dict(action=action, **fields)) + "\n")
         pipe.flush()
@@ -222,11 +245,18 @@ class ChainRound:
         fds = (self.shm_fd,) if name in BUSINESSES else ()
         child = self.deploy.start(ROLES[name], name, *args, env=env, pass_fds=fds)
         self.children[name] = child
-        self.result["processes"][name] = identify_process(child.pid)
+        identity = identify_process(child.pid)
+        namespaces = clock_namespaces(child.pid)
+        need(namespaces == self.clock_domain, (namespaces, self.clock_domain))
+        identity.update(process_id=f"{name}:{child.pid}", namespaces=namespaces, command=[ROLES[name], *args])
+        self.result["processes"][name] = identity
 
     def execute(self):
         self.prepare()
         self.execute_chain()
+        self.settle_workers()
+        self.validate()
+        self.reclaim_data()
 
     def prepare(self):
         self.leaf_parent.mkdir()
@@ -244,10 +274,15 @@ class ChainRound:
 
         self.phase = "warm"
         self.shm_fd = os.memfd_create("pheromone-chain-data", os.MFD_CLOEXEC)
+        memfd = os.fstat(self.shm_fd)
         self.result["data_backend"] = "memfd/MAP_SHARED"
+        self.result["shm_pool"] = dict(SHM_CONFIG, device=memfd.st_dev, inode=memfd.st_ino)
         for name, capacity in BUSINESSES.items():
             init = ("--shm-init",) if name == "business-1" else ()
             self.start(name, "--chain", "--shm-fd", str(self.shm_fd), *init, "--pool-capacity", str(capacity))
+            mapped = self.wait_event("Business SHM mapped", name)
+            need((mapped["device"], mapped["inode"], mapped["initialized"], mapped["config"], mapped["fd_closed"]) ==
+                 (memfd.st_dev, memfd.st_ino, bool(init), SHM_CONFIG, True), mapped)
             registration = self.wait_event("Local registered", name)
             self.wait_event("Local process state", name, state="READY")
             self.wait_event("Chain pool ready", name, queue_capacity=capacity, queue_length=0, workers=1)
@@ -260,7 +295,8 @@ class ChainRound:
             need(read(leaf / "cgroup.procs").split() == [str(process["pid"])], "business leaf membership")
             process.update(actual, limits=limits, cpu_domains=cpu_domains(leaf),
                            process_id=registration["process_id"], queue_id=registration["queue_id"],
-                           queue_generation=registration["queue_generation"], pool_capacity=capacity, workers=1)
+                           queue_generation=registration["queue_generation"], pool_capacity=capacity, workers=1,
+                           shm_mapping=mapped)
             self.leaves[name] = leaf
         queues = self.deploy.raw_queue_request("LIST_TASK_OUTPUTS", {})
         self.result["registered_outputs"] = queues
@@ -330,6 +366,31 @@ class ChainRound:
         second = self.snapshots("business-2")
         return {"business-1": first, "business-2": second} if first and second else None
 
+    def settle_workers(self):
+        checks = {}
+        counters = {}
+        for name in BUSINESSES:
+            self.wait_event("Chain Worker finished", name, func_name="D" if name == "business-1" else "B",
+                            session_id=self.session)
+            start = raw()
+
+            def idle():
+                candidates = self.events("Chain Pool inspected", name, queue_length=0, worker_busy=False,
+                                         pending=0, load_running=False, session_id=self.session)
+                if not candidates or candidates[-1]["monotonic_raw_ns"] < start:
+                    self.control(name, "inspect-pool")
+                    return None
+                return candidates[-1]
+
+            checks[name] = self.wait(idle, f"{name} idle with no Source Pending")
+            counters[name] = self.wait(
+                lambda: next((r for r in reversed(self.events("Chain runtime counters", name, session_id=self.session))
+                              if r["monotonic_raw_ns"] >= checks[name]["monotonic_raw_ns"]), None), "settled runtime counters")
+        self.result["runtime_counters"] = counters
+        self.result["settled_workers"] = checks
+        self.result["settled_resources"] = self.wait(self.ready_pair, "both idle business caches and Node reports")
+        self.result["settled_at_ns"] = raw()
+
     def shm_names(self):
         control = self.run.name + "_control"
         names = {control, self.run.name + "_task_input"}
@@ -345,6 +406,7 @@ class ChainRound:
             for p in self.children.values():
                 if p.stdin:
                     p.stdin.close()
+            self.close_data()
             self.collect()
         if self.leaf_parent.exists():
             self.leaf_parent.rmdir()
@@ -354,11 +416,12 @@ class ChainRound:
                   "cgroup_removed": not self.leaf_parent.exists(),
                   "sockets_removed": not any((self.run / name).exists() for name in ("queue.sock", "node.sock")),
                   "shm_names": sorted(shm), "shm_removed": not any(s in existing or s + "_creating" in existing for s in shm),
+                  "memfd_closed": self.shm_fd is None,
                   "load_starts": len(self.events("Chain CPU load started")),
                   "load_stops": len(self.events("Chain CPU load stopped"))}
         self.result["cleanup"] = result
         need(all(value == 0 for value in result["exit_codes"].values())
-             and all(result[key] for key in ("cgroup_removed", "sockets_removed", "shm_removed"))
+             and all(result[key] for key in ("cgroup_removed", "sockets_removed", "shm_removed", "memfd_closed"))
              and result["load_starts"] == result["load_stops"], result)
 
     def validate(self):
@@ -561,7 +624,7 @@ class ChainRound:
         self.control("business-1", "reclaim-data", session_id=self.session, refs=refs)
         record = self.wait_event("Chain SHM reclaimed", "business-1", session_id=self.session)
         need(record["free_slots"] == 32 and record["alloc_fail"] == 0 and
-             record["ring_full"] == 0 and record["double_free"] == 0, record)
+             record["ring_full"] == 0 and record["double_free"] == 0 and record["stale_refs_rejected"] == 5, record)
         with mmap.mmap(self.shm_fd, 0, access=mmap.ACCESS_READ) as region:
             stride, slots_off = (struct.unpack_from("<Q", region, off)[0] for off in (24, 56))
             for token in refs:
@@ -576,18 +639,18 @@ class ChainRound:
             self.shm_fd = None
 
     def save(self):
+        traces = self.evidence / "raw-traces"
+        traces.mkdir()
         for file in self.run.iterdir():
             if file.suffix in {".json", ".yaml", ".log", ".ndjson"} and file.is_file():
-                shutil.copyfile(file, self.evidence / file.name)
+                shutil.copyfile(file, (traces if file.suffix == ".ndjson" else self.evidence) / file.name)
         if self.samples:
             with (self.evidence / "cpu-samples.csv").open("w", newline="") as file:
                 writer = csv.DictWriter(file, self.samples[0].keys())
                 writer.writeheader()
                 writer.writerows(self.samples)
-        try:
-            write_json(self.evidence / "result.json", self.result)
-        finally:
-            self.close_data()
+        self.result["control"] = self.control_records
+        write_json(self.evidence / "result.json", self.result)
 
 
 def ordered(*records):
@@ -631,7 +694,9 @@ def main():
     signal.signal(signal.SIGINT, interrupted)
     parent = args.delegated_path.resolve(strict=True)
     environment = preflight(parent)
+    environment["binaries"] = binary_evidence(args.build)
     args.results.mkdir(parents=True)
+    environment["run_id"] = uuid.uuid4().hex
     write_json(args.results / "environment.json", environment)
     rounds = []
     for i in range(1, args.rounds + 1):
@@ -639,6 +704,8 @@ def main():
         evidence.mkdir()
         with tempfile.TemporaryDirectory(prefix="ph-chain-", dir="/tmp") as directory:
             round_test = ChainRound(args.build, pathlib.Path(directory), evidence, parent, i)
+            round_test.deploy.env.update(PHEROMONE_PERF_TRACE="1", PHEROMONE_PERF_CAPACITY="131072")
+            round_test.result.update(run_id=environment["run_id"], chain_index=1, sample_phase="smoke")
             errors = {}
             try:
                 round_test.execute()
@@ -649,13 +716,7 @@ def main():
                     round_test.close()
                 except Exception:
                     errors["cleanup"] = traceback.format_exc()
-                if not errors:
-                    try:
-                        round_test.validate()
-                    except Exception:
-                        round_test.result["checks"][round_test.phase] = "FAIL"
-                        errors[round_test.phase] = traceback.format_exc()
-                if "CHECK-05" in errors:
+                if "CHECK-05" in errors and "counts" in round_test.result:
                     round_test.result["counts"]["data_errors"] += 1
                 round_test.result["status"] = "FAIL" if errors else "PASS"
                 round_test.result["errors"] = errors

@@ -5,7 +5,6 @@ import csv
 import datetime
 import gzip
 import json
-import os
 import pathlib
 import runpy
 import shutil
@@ -67,10 +66,6 @@ class LatencyRound(ChainRound):
         super().__init__(build, run, evidence, parent, number)
         self.observer = None
         self.deploy.env.update(PHEROMONE_PERF_TRACE=mode, PHEROMONE_PERF_CAPACITY=str(capacity))
-        self.clock_domain = {kind: os.readlink(f"/proc/self/ns/{kind}") for kind in ("time", "pid")}
-        self.boot_id = read(pathlib.Path("/proc/sys/kernel/random/boot_id"))
-        self.index = 0
-        self.control_records = []
         self.load_counts = {"Chain CPU load started": 0, "Chain CPU load stopped": 0}
 
     def collect(self):
@@ -80,19 +75,6 @@ class LatencyRound(ChainRound):
             message = record["msg"]
             if message in self.load_counts:
                 self.load_counts[message] += 1
-
-    def start(self, name, *args):
-        super().start(name, *args)
-        identity = self.result["processes"][name]
-        pid = identity["pid"]
-        namespaces = {kind: os.readlink(f"/proc/{pid}/ns/{kind}") for kind in self.clock_domain}
-        need(namespaces == self.clock_domain, (namespaces, self.clock_domain))
-        identity.update(node_boot_id=self.boot_id, namespaces=namespaces)
-
-    def control(self, name, action, **fields):
-        fields.setdefault("session_id", self.session)
-        self.control_records.append(dict(timestamp_ns=raw(), process=name, action=action, **fields))
-        super().control(name, action, **fields)
 
     def settled_queues(self):
         if self.observer is None:
@@ -136,31 +118,6 @@ class LatencyRound(ChainRound):
             result[name] = evidence
         return result
 
-    def settle_workers(self):
-        for name in BUSINESSES:
-            self.wait_event("Chain Worker finished", name, func_name="D" if name == "business-1" else "B",
-                            session_id=self.session)
-        checks = {}
-        found = {}
-        for name in BUSINESSES:
-            def idle():
-                candidates = self.events("Chain Pool inspected", name, queue_length=0, worker_busy=False,
-                                         pending=0, load_running=False, session_id=self.session)
-                if not candidates or candidates[-1]["monotonic_raw_ns"] < start:
-                    self.control(name, "inspect-pool")
-                    return None
-                return candidates[-1]
-
-            start = raw()
-            checks[name] = self.wait(idle, f"{name} idle with no Source Pending")
-            found[name] = self.wait(
-                lambda: next((r for r in reversed(self.events("Chain runtime counters", name, session_id=self.session))
-                              if r["monotonic_raw_ns"] >= checks[name]["monotonic_raw_ns"]), None), "settled runtime counters")
-        self.result["runtime_counters"] = found
-        self.result["settled_workers"] = checks
-        self.result["settled_resources"] = self.wait(self.ready_pair, "both idle business caches and Node reports")
-        self.result["settled_at_ns"] = raw()
-
     def run_sessions(self, warmup, samples, run_id):
         self.prepare()
         self.phase = "infrastructure"
@@ -169,8 +126,8 @@ class LatencyRound(ChainRound):
         persistent = {k: v for k, v in self.result.items() if k not in ("gates", "checks", "session_id")}
         write_json(self.evidence / "deployment.json", persistent)
         startup = [r for r in self.records if r["msg"] in {"Local registered", "Local process state"}]
-        counts = {"warmup": {"planned": warmup, "attempted": 0, "functional_pass": 0},
-                  "measurement": {"planned": samples, "attempted": 0, "functional_pass": 0}}
+        counts = {"warmup": {"planned": warmup, "attempted": 0, "functional_pass": 0, "failed": 0},
+                  "measurement": {"planned": samples, "attempted": 0, "functional_pass": 0, "failed": 0}}
         with gzip.open(self.evidence / "sessions.ndjson.gz", "wt", compresslevel=4) as sessions, \
                 gzip.open(self.evidence / "resource-samples.csv.gz", "wt", newline="", compresslevel=4) as cpu:
             fields = ["session_id", "chain_index", "sample_phase", *self.samples[0].keys()]
@@ -178,7 +135,6 @@ class LatencyRound(ChainRound):
             cpu_writer.writeheader()
             for index in range(1, warmup + samples + 1):
                 status = "warmup" if index <= warmup else "measurement"
-                self.index = index
                 self.session = f"chain-{uuid.uuid4().hex}"
                 self.placeholder = f"chain-test-placeholder:{self.session}"
                 self.samples = []
@@ -221,6 +177,7 @@ class LatencyRound(ChainRound):
                     print(f"Round {persistent['round']} {status} {index}/{warmup + samples} "
                           f"{self.result['status']} logs={sum(files.values())}B", flush=True)
                 if self.result["status"] != "PASS":
+                    counts[status]["failed"] += 1
                     print(self.result["error"], flush=True)
                 if fatal:
                     break
@@ -229,10 +186,7 @@ class LatencyRound(ChainRound):
     def close(self):
         if self.observer is not None:
             self.observer.close()
-        try:
-            super().close()
-        finally:
-            self.close_data()
+        super().close()
         self.result["cleanup"].update(load_starts=self.load_counts["Chain CPU load started"],
                                       load_stops=self.load_counts["Chain CPU load stopped"])
         need(self.result["cleanup"]["load_starts"] == self.result["cleanup"]["load_stops"],
@@ -273,11 +227,9 @@ def main():
         write_json(args.results / "preflight-failure.json", {"at": utc(), "error": traceback.format_exc()})
         raise
     environment.update(run_id=uuid.uuid4().hex, started=utc(), mode=args.trace_mode, capacity=args.capacity,
+                       binaries=base["binary_evidence"](args.build),
                        planned=dict(warmup=args.warmup, samples=args.samples, rounds=args.rounds),
-                       baseline_commit="7026334651b28b8ed36c3d19b9cd6721e7c3ae4e",
                        data_backend="memfd/MAP_SHARED", data_abi=1,
-                       node_boot_id=read(pathlib.Path("/proc/sys/kernel/random/boot_id")),
-                       go_env={name: os.getenv(name) for name in ("GOMAXPROCS", "GOGC", "GOMEMLIMIT", "GODEBUG")},
                        governors={str(p): read(p) for p in pathlib.Path("/sys/devices/system/cpu").glob(
                            "cpu[0-9]*/cpufreq/scaling_governor")}, loadavg_before=read(pathlib.Path("/proc/loadavg")))
     write_json(args.results / "environment.json", environment)

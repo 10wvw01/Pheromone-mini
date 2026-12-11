@@ -86,11 +86,9 @@ def main():
         assert registered["task_input"]["queue_generation"] > 0
         # Submit as a registered NOT_READY source with no Output consumer.
         session = "not-ready-source"
-        token_key = uuid.uuid4().hex
-        (root / "data" / token_key).write_text("[17,25]")
         task = {"task_id": uuid.uuid4().hex + ":1", "source_process_id": pid_key, "target_process_id": "",
                 "app_name": "ingest", "func_name": "normalize", "so_name": "normalize.so",
-                "data_addr": "mock://batch/" + token_key, "session_id": session}
+                "data_addr": sys.argv[2], "session_id": session}
         task_input = registered["task_input"]
         result = ok(queue.rpc("TRY_WRITE", {"queue_id": task_input["queue_id"],
                                             "queue_generation": task_input["queue_generation"], "task": task}))

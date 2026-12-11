@@ -9,6 +9,13 @@ case "${1:-}" in
       go build -o "$out/$role" "./cmd/$role"
     done
     ;;
+  latency-chain)
+    shift
+    build_dir=$(mktemp -d /tmp/pheromone-latency-build.XXXXXX)
+    trap 'rm -rf -- "$build_dir"' EXIT
+    scripts/v07.sh build "$build_dir"
+    python3 -B scripts/v07-latency-chain.py "$build_dir" "$@"
+    ;;
   qat|nq)
     action=$1
     shift
@@ -57,7 +64,7 @@ if marker.exists():
 PY
     ;;
   *)
-    echo 'Usage: scripts/v07.sh build OUTPUT_DIR | start | qat | nq | e2e | recovery | stop RUN_DIR' >&2
+    echo 'Usage: scripts/v07.sh build OUTPUT_DIR | latency-chain | start | qat | nq | e2e | recovery | stop RUN_DIR' >&2
     exit 2
     ;;
 esac

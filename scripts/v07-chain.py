@@ -124,6 +124,7 @@ class ChainRound:
         self.children, self.offsets, self.leaves = {}, {}, {}
         self.records, self.samples, self.previous_cpu = [], [], {}
         self.session = f"chain-{uuid.uuid4().hex}"
+        self.placeholder = "chain-test-placeholder"
         self.phase = "prepare"
         self.result = {"round": number, "session_id": self.session, "run_dir": str(run),
                        "processes": {}, "checks": {check: "PENDING" for check in CHECKS}, "gates": {}}
@@ -214,11 +215,16 @@ class ChainRound:
         return None
 
     def start(self, name, *args):
-        child = self.deploy.start(ROLES[name], name, *args)
+        env = {"PHEROMONE_PERF_ROLE": name, "PHEROMONE_PERF_FILE": str(self.run / f"{name}.ndjson")}
+        child = self.deploy.start(ROLES[name], name, *args, env=env)
         self.children[name] = child
         self.result["processes"][name] = identify_process(child.pid)
 
     def execute(self):
+        self.prepare()
+        self.execute_chain()
+
+    def prepare(self):
         self.leaf_parent.mkdir()
         args = argparse.Namespace(delegated_path=self.leaf_parent, child_memory_max_bytes=int(MEMORY_MAX),
                                   ack_cut=False, advanced=False, historical_source=False, recovery=False,
@@ -258,9 +264,10 @@ class ChainRound:
             need(any((q["owner_process_id"], q["pid"], q["start_ticks"], q["queue_id"], q["queue_generation"])
                      == (p["process_id"], p["pid"], p["start_ticks"], p["queue_id"], p["queue_generation"]) for q in queues), p)
         need(self.shm_names().issubset({item.name for item in SHM.iterdir()}), "active POSIX SHM objects missing")
-        gates = self.result["gates"]
-        gates["warm"] = self.wait(lambda: self.ready_pair(), "both fresh caches and accepted Node snapshots")
+        self.result["gates"]["warm"] = self.wait(lambda: self.ready_pair(), "both fresh caches and accepted Node snapshots")
 
+    def execute_chain(self):
+        gates = self.result["gates"]
         self.phase = "A-local"
         self.control("business-1", "submit", app_name="chain", bucket="input", key="ready", session_id=self.session, values=[10])
         self.wait_event("Chain barrier reached", "business-1", gate="a-output")
@@ -276,7 +283,7 @@ class ChainRound:
 
         self.phase = "C-full"
         self.control("business-2", "placeholder")
-        gates["placeholder"] = self.wait_event("Chain Pool.TryEnqueue", "business-2", task_id="chain-test-placeholder",
+        gates["placeholder"] = self.wait_event("Chain Pool.TryEnqueue", "business-2", task_id=self.placeholder,
                                                result="Accepted", queue_capacity=1, queue_length=0, queue_length_after=1)
         self.control("business-1", "inspect-pool")
         self.control("business-2", "inspect-pool")
@@ -527,7 +534,7 @@ class ChainRound:
 
     def save(self):
         for file in self.run.iterdir():
-            if file.suffix in {".json", ".yaml", ".log"} and file.is_file():
+            if file.suffix in {".json", ".yaml", ".log", ".ndjson"} and file.is_file():
                 shutil.copyfile(file, self.evidence / file.name)
         if (self.run / "data").is_dir():
             shutil.copytree(self.run / "data", self.evidence / "data", copy_function=shutil.copyfile)

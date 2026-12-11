@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/contract"
 	"triggerEngine/internal/ipc"
@@ -69,6 +70,7 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 		}
 		l.mu.Unlock()
 		if item.size != 0 && ledgerBlocked == nil && snap.Writable && snap.AvailableSlots > 0 && snap.AvailableBytes >= item.size {
+			perftrace.Detail("pending.taken", perftrace.Forward(item.task))
 			req := queue.WriteRequest{QueueID: input.QueueID, QueueGeneration: input.QueueGeneration, Task: item.task}
 			err := l.writeSource(req)
 			if queue.IsCode(err, queue.CodeQueueProcessUnavailable) {
@@ -189,6 +191,9 @@ func (l *localScheduler) finishSource(req queue.WriteRequest, err error) {
 	l.bytes -= l.pending[0].size
 	l.pending[0] = sourceItem{}
 	l.pending = l.pending[1:]
+	record := perftrace.Forward(req.Task)
+	record.Value = uint64(len(l.pending))
+	perftrace.Detail("pending.removed", record)
 	if len(l.pending) == 0 {
 		l.pending = nil
 		wake(l.drained)
@@ -275,6 +280,9 @@ func (l *localScheduler) targetSession(conn *ipc.Conn, info node.RegisterRespons
 			if err != nil {
 				return nil
 			}
+			record := queue.DeliveryTrace(delivery)
+			record.Process = info.ProcessID
+			perftrace.Mark("T19", record)
 			ipc.Trace(l.log, "Local Output received", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
 				"data_addr", delivery.Task.DataAddr, "delivery_id", delivery.DeliveryID, "queue_id", delivery.QueueID)
 			settlement := l.admitTarget(delivery, info.ProcessID, accepted)
@@ -306,6 +314,7 @@ func (l *localScheduler) targetSession(conn *ipc.Conn, info node.RegisterRespons
 			if err := json.Unmarshal(event.Payload, &update); err != nil {
 				return nil
 			}
+			queue.TraceReadable("watcher", update)
 			if !snap.ApplyEvent(update) {
 				continue
 			}
@@ -322,6 +331,8 @@ func (l *localScheduler) targetSession(conn *ipc.Conn, info node.RegisterRespons
 func (l *localScheduler) admitTarget(delivery queue.Delivery, targetID string, accepted map[string]queue.ForwardTask) targetSettlement {
 	task := delivery.Task
 	result := targetSettlement{delivery: delivery}
+	record := queue.DeliveryTrace(delivery)
+	perftrace.Detail("target.validate_start", record)
 	if prior, exists := accepted[task.TaskID]; exists {
 		if prior != task {
 			result.reason = node.ReasonInvalidTask
@@ -352,9 +363,11 @@ func (l *localScheduler) admitTarget(delivery queue.Delivery, targetID string, a
 		TaskID: task.TaskID, AppName: task.AppName, SOName: task.SOName,
 		FuncName: task.FuncName, SessionID: task.SessionID, DataAddr: task.DataAddr,
 	}
+	perftrace.Detail("target.validate_end", record)
 	reason, _, _, _ := l.runtime.router.admit(ctx, invocation, fn.FunctionInfo, app.Domain, "target")
 	if reason == "TASK_ACCEPTED" {
 		accepted[task.TaskID] = task
+		perftrace.Detail("target.active", record)
 		result.terminal = true
 		l.log.Info("Local admitted forwarded task", "task_id", task.TaskID, "session_id", task.SessionID,
 			"source_process_id", task.SourceProcessID, "target_process_id", task.TargetProcessID, "data_addr", task.DataAddr)

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/api"
 	"triggerEngine/internal/config"
@@ -48,6 +49,11 @@ type submission struct {
 }
 
 func main() {
+	defer func() {
+		if err := perftrace.Flush(); err != nil {
+			slog.Error("export performance trace", "error", err)
+		}
+	}()
 	dataDir := flag.String("data-dir", "", "Shared mock Data SDK directory")
 	capacity := flag.Int("pool-capacity", 16, "Mock Task Pool capacity; zero always returns NoCapacity")
 	chain := flag.Bool("chain", false, "Run the synchronized E2E chain fixture")
@@ -95,6 +101,7 @@ func run(ctx context.Context, dataDir string, capacity int, chain bool) error {
 		}
 	}
 	if fixture != nil {
+		fixture.pending = runtime.SourcePendingCount
 		return fixture.run(ctx)
 	}
 	go execute(ctx, store, pool.tasks, logger)

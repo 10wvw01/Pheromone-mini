@@ -8,11 +8,17 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/node"
 )
 
 func main() {
+	defer func() {
+		if err := perftrace.Flush(); err != nil {
+			slog.Error("export performance trace", "error", err)
+		}
+	}()
 	manifest := flag.String("config", "", "Node Scheduler deployment YAML")
 	trace := flag.Bool("trace", false, "Emit structured debug diagnostics")
 	flag.Parse()

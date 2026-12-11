@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
@@ -91,7 +92,10 @@ func (l *localScheduler) start(digest string) {
 }
 
 func (l *localScheduler) forward(task contract.TaskInvocation) error {
+	record := perftrace.Task(task)
+	perftrace.Detail("pending.lock_request", record)
 	l.mu.Lock()
+	perftrace.Detail("pending.lock_acquired", record)
 	if l.nodeConn == nil || l.info.ProcessID == "" {
 		l.mu.Unlock()
 		return apiError(contract.ErrNodeNotReady, "NODE_NOT_READY task_id=%s", task.TaskID)
@@ -106,7 +110,10 @@ func (l *localScheduler) forward(task contract.TaskInvocation) error {
 		TaskID: task.TaskID, SourceProcessID: l.info.ProcessID, AppName: task.AppName,
 		SOName: task.SOName, FuncName: task.FuncName, DataAddr: strings.Clone(task.DataAddr), SessionID: task.SessionID,
 	}
+	record.Process = forward.SourceProcessID
+	perftrace.Detail("pending.encode_start", record)
 	payload, err := json.Marshal(forward)
+	perftrace.Detail("pending.encode_end", record)
 	if err != nil {
 		l.mu.Unlock()
 		return apiError(contract.ErrInternal, "%v", err)
@@ -123,8 +130,10 @@ func (l *localScheduler) forward(task contract.TaskInvocation) error {
 		item.firstResult = make(chan error, 1)
 	}
 	l.pending = append(l.pending, item)
+	perftrace.Mark("T08", record)
 	l.bytes += size
 	l.mu.Unlock()
+	perftrace.Detail("pending.signal", record)
 	wake(l.sourceWake)
 	if item.firstResult == nil {
 		return nil
@@ -288,4 +297,14 @@ func waitReconnect(ctx context.Context) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+// SourcePendingCount reports the instantaneous FIFO depth for diagnostics.
+func (r *Runtime) SourcePendingCount() int {
+	if r.local == nil {
+		return 0
+	}
+	r.local.mu.Lock()
+	defer r.local.mu.Unlock()
+	return len(r.local.pending)
 }

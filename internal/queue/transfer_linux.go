@@ -5,14 +5,18 @@ import (
 	"encoding/json"
 	"hash/crc32"
 	"math"
+	"triggerEngine/internal/perftrace"
 )
 
 func (s *queueStorage) transfer(req TransferRequest, sourceSubscription string, targetSubscribed bool, now uint64) (TransferResult, error) {
-	return s.transferCommitted(req, sourceSubscription, targetSubscribed, now, ledgerTicket{})
+	return s.transferCommitted(req, sourceSubscription, targetSubscribed, now, ledgerTicket{}, perftrace.Record{})
 }
 
-func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription string, targetSubscribed bool, now uint64, ticket ledgerTicket) (TransferResult, error) {
+func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription string, targetSubscribed bool, now uint64, ticket ledgerTicket, trace perftrace.Record) (TransferResult, error) {
+	perftrace.Detail("transfer.storage_lock_request", trace)
 	s.mu.Lock()
+	perftrace.Detail("transfer.storage_lock_acquired", trace)
+	perftrace.Detail("transfer.validate_start", trace)
 	defer s.mu.Unlock()
 
 	if req.SourceQueueID != TaskInputQueueID || req.TargetQueueID != outputQueuePrefix+req.TargetProcessID ||
@@ -22,7 +26,9 @@ func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription
 	if req.SourceQueueGeneration != s.input.layout.generation {
 		return TransferResult{}, queueError(CodeQueueGenerationMismatch, "source Queue Generation differs")
 	}
+	perftrace.Detail("transfer.journal_find_start", trace)
 	existing, free, err := s.journal.find(req.SourceDeliveryID)
+	perftrace.Detail("transfer.journal_find_end", trace)
 	if err != nil {
 		return TransferResult{}, err
 	}
@@ -34,7 +40,7 @@ func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription
 		if record.targetGeneration != req.TargetQueueGeneration || record.targetProcessID != req.TargetProcessID {
 			return TransferResult{}, queueError(CodeTransferIDConflict, "Transfer already fixed a different target")
 		}
-		return s.resumeTransfer(existing, record)
+		return s.resumeTransferTraced(existing, record, trace)
 	}
 	if sourceSubscription == "" {
 		return TransferResult{}, queueError(CodeSubscriptionRequired, "Task Input requires a CONSUMER subscription")
@@ -43,9 +49,11 @@ func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription
 	if err != nil {
 		return TransferResult{}, err
 	}
+	perftrace.Detail("transfer.lease_start", trace)
 	if err := checkLease(source, sourceSubscription, now); err != nil {
 		return TransferResult{}, err
 	}
+	perftrace.Detail("transfer.lease_end", trace)
 	lane := s.outputs[req.TargetQueueID]
 	if lane == nil {
 		return TransferResult{}, queueError(CodeQueueNotFound, "target Task Output is not mapped")
@@ -69,7 +77,11 @@ func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription
 	if free == nil {
 		return TransferResult{}, queueError(CodeTransferJournalFull, "Transfer Journal has no free record")
 	}
-	_, payload, err := transferPayload(source, req.TargetProcessID)
+	perftrace.Detail("transfer.validate_end", trace)
+	perftrace.Detail("transfer.payload_start", trace)
+	taskID, payload, err := transferPayload(source, req.TargetProcessID)
+	trace.TaskID = taskID
+	perftrace.Detail("transfer.payload_end", trace)
 	if err != nil {
 		return TransferResult{}, err
 	}
@@ -83,14 +95,16 @@ func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription
 	}
 	// Publish the recoverable intent before mutating the selected destination
 	// slot. No other writer can reserve it while the storage lock is held.
+	perftrace.Detail("transfer.journal_write_start", trace)
 	if ticket.row != nil {
 		if err := s.ledger.bindTransfer(ticket, &record); err != nil {
 			return TransferResult{}, err
 		}
 	}
 	writeTransferRecord(free, record)
+	perftrace.Detail("D08.prepared", trace)
 	s.journalStage(journalPrepared)
-	return s.resumeTransfer(free, record)
+	return s.resumeTransferTraced(free, record, trace)
 }
 
 func nextOutputSlot(lane *laneMemory) (uint32, uint64, error) {
@@ -133,6 +147,10 @@ func transferPayload(source []byte, targetProcessID string) (string, []byte, err
 }
 
 func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (TransferResult, error) {
+	return s.resumeTransferTraced(row, record, perftrace.Record{})
+}
+
+func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, trace perftrace.Record) (TransferResult, error) {
 	source, err := s.input.deliverySlot(record.sourceDeliveryID)
 	if err != nil {
 		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid Transfer Journal source: %v", err)
@@ -150,6 +168,8 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 		TaskID:     taskID, SourceQueueID: TaskInputQueueID, SourceDeliveryID: record.sourceDeliveryID,
 		TargetQueueID: outputQueuePrefix + record.targetProcessID, TargetQueueGeneration: record.targetGeneration,
 	}
+	trace.TaskID, trace.Transfer, trace.Queue = taskID, result.TransferID, result.TargetQueueID
+	trace.Delivery, trace.Generation = result.SourceDeliveryID, result.TargetQueueGeneration
 	state := loadState(row)
 	if state == journalPublished || state == journalAborted {
 		wantSource := SlotAcked
@@ -198,18 +218,22 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 		}
 		// A partial WRITING slot is unpublished and belongs to this intent.
 		storeState(target, SlotFree)
+		perftrace.Detail("transfer.copy_start", trace)
 		if err := lane.stageSlot(record.targetIndex, record.targetSequence, taskID, payload); err != nil {
 			return TransferResult{}, err
 		}
 		storeState(row, journalDestStaged)
+		perftrace.Detail("D09.dest_staged", trace)
 		s.journalStage(journalDestStaged)
 		state, targetState = journalDestStaged, SlotWriting
 	}
+	perftrace.Detail("transfer.crc_start", trace)
 	storedID, storedPayload, err := checkSlotPayload(target)
 	if err != nil || storedID != taskID || uint64(len(storedPayload)) != uint64(record.targetPayloadLength) ||
 		crc32.Checksum(storedPayload, controlChecksumTable) != record.targetPayloadChecksum {
 		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "staged Transfer destination failed payload validation")
 	}
+	perftrace.Detail("transfer.crc_end", trace)
 	if state == journalDestStaged && laneActiveNow && s.ownerExited(result.TargetQueueID) {
 		storeState(lane.data[laneStateOffset:], laneRetiring)
 		storeState(row, journalAborting)
@@ -220,6 +244,7 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during DEST_STAGED")
 		}
 		storeState(row, journalCommitted)
+		perftrace.Mark("T17", trace)
 		s.journalStage(journalCommitted)
 		state = journalCommitted
 	}
@@ -229,6 +254,7 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 		}
 		commitSettlement(source, SlotAcked, "")
 		storeState(row, journalSourceAcked)
+		perftrace.Detail("D10.source_acked", trace)
 		s.journalStage(journalSourceAcked)
 		sourceState = SlotAcked
 	}
@@ -238,7 +264,7 @@ func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (Transf
 	switch targetState {
 	case SlotWriting:
 		if laneActiveNow {
-			if err := lane.publishSlot(record.targetIndex); err != nil {
+			if err := lane.publishSlotTraced(record.targetIndex, "T18", trace); err != nil {
 				return TransferResult{}, err
 			}
 		} else {

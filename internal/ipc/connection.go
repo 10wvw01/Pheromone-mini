@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"triggerEngine/internal/perftrace"
 )
 
 var (
@@ -124,6 +125,7 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	}
 	// A cancelled partial write cannot safely share the stream with later frames.
 	stopWrite := context.AfterFunc(ctx, func() { _ = c.conn.Close() })
+	perftrace.Detail("rpc.client_send", perftrace.Record{Request: requestID})
 	err := WriteFrame(c.conn, body, c.maxFrame)
 	stopWrite()
 	<-c.writeGate
@@ -134,6 +136,7 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 
 	select {
 	case got := <-ch:
+		perftrace.Detail("rpc.client_decode_start", perftrace.Record{Request: requestID})
 		if got.err != nil {
 			return got.err
 		}
@@ -198,6 +201,7 @@ func (c *Conn) readLoop() {
 				delete(c.pending, response.RequestID)
 			}
 			c.mu.Unlock()
+			perftrace.Detail("rpc.client_response", perftrace.Record{Request: response.RequestID, Result: response.ErrorCode})
 			if ch != nil {
 				ch <- callResult{response: response}
 			}
@@ -211,6 +215,10 @@ func (c *Conn) readLoop() {
 		if err := decodeEnvelope(body, &event, fields...); err != nil || !validEventType(c.protocol, event.MessageType) || event.EventID == "" || event.EventSequence == 0 || !objectPayload(event.Payload) {
 			c.fail(fmt.Errorf("ipc: malformed event envelope"))
 			return
+		}
+		if event.MessageType == "READABLE" {
+			perftrace.Detail("rpc.readable_received", perftrace.Record{Event: event.EventID, Sequence: event.EventSequence,
+				Queue: event.QueueID, Generation: event.QueueGeneration})
 		}
 		select {
 		case c.events <- event:

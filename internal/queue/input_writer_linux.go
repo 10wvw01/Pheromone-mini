@@ -7,6 +7,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"triggerEngine/internal/perftrace"
 	"unicode/utf8"
 )
 
@@ -23,11 +24,16 @@ func (s *queueStorage) tryWriteInputCommitted(req WriteRequest, commit laneCommi
 	if err := validateInputTask(req.Task); err != nil {
 		return WriteResult{}, err
 	}
+	record := perftrace.Forward(req.Task)
+	perftrace.Detail("input.encode_start", record)
 	payload, err := json.Marshal(req.Task)
+	perftrace.Detail("input.encode_end", record)
 	if err != nil {
 		return WriteResult{}, err
 	}
+	perftrace.Detail("input.lock_request", record)
 	s.mu.Lock()
+	perftrace.Detail("input.lock_acquired", record)
 	defer s.mu.Unlock()
 	lane := s.input
 	if req.QueueGeneration != lane.layout.generation {
@@ -82,9 +88,11 @@ func (s *queueStorage) tryWriteInputCommitted(req WriteRequest, commit laneCommi
 		return WriteResult{}, queueError(CodeQueueRecoveryFailed, "Task Input sequence exhausted")
 	}
 	sequence++
+	perftrace.Detail("input.shm_start", record)
 	if err := lane.stageSlot(free, sequence, req.Task.TaskID, payload); err != nil {
 		return WriteResult{}, err
 	}
+	perftrace.Detail("input.shm_end", record)
 	decision := laneDecision{
 		Operation: decisionWrite, QueueID: req.QueueID, Generation: req.QueueGeneration,
 		Index: free, SlotSequence: sequence,

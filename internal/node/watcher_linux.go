@@ -8,6 +8,7 @@ import (
 	"math"
 	"sort"
 	"time"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
@@ -154,6 +155,7 @@ func (s *scheduler) waitQueue(ctx context.Context, session *queueSession, tick <
 		if err := json.Unmarshal(envelope.Payload, &event); err != nil {
 			return false, false
 		}
+		queue.TraceReadable("watcher", event)
 		switch envelope.MessageType {
 		case queue.EventWritable:
 			session.writable[event.QueueID] = event.Writable
@@ -270,6 +272,7 @@ func (s *scheduler) receive(ctx context.Context, session *queueSession) error {
 		if err != nil {
 			return err
 		}
+		perftrace.Mark("T11", queue.DeliveryTrace(delivery))
 		ipc.Trace(slog.Default(), "Node Input received", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
 			"data_addr", delivery.Task.DataAddr, "delivery_id", delivery.DeliveryID, "queue_id", delivery.QueueID)
 		session.nextOrder++
@@ -288,19 +291,40 @@ type candidate struct {
 }
 
 func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.ResourceSpec, cursor string) []candidate {
+	trace := perftrace.Forward(task)
 	now, err := ipc.MonotonicRawNowNS()
 	if err != nil {
 		return nil
 	}
+	perftrace.Detail("node.load_lock_request", trace)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	perftrace.Detail("node.load_lock_acquired", trace)
+	detailed := perftrace.Detailed()
+	var visited, ready, source, stale, insufficient uint64
 	var candidates []candidate
 	for id, entry := range s.processes {
 		report := entry.report
+		if detailed {
+			visited++
+			if entry.state == StateReady {
+				ready++
+			}
+			switch {
+			case id == task.SourceProcessID:
+				source++
+			case entry.state != StateReady:
+			case !freshReport(report, now):
+				stale++
+			case report.CPUAvailableCores < requirement.CPUCores || report.MemoryAvailableBytes < requirement.MemoryMB*config.MiB:
+				insufficient++
+			}
+		}
 		if id == task.SourceProcessID || entry.state != StateReady || !freshReport(report, now) ||
 			report.CPUAvailableCores < requirement.CPUCores || report.MemoryAvailableBytes < requirement.MemoryMB*config.MiB {
 			continue
 		}
+		perftrace.Detail("node.score_start", trace)
 		score := math.Inf(1)
 		if requirement.CPUCores > 0 {
 			score = report.CPUAvailableCores / requirement.CPUCores
@@ -308,8 +332,12 @@ func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.Reso
 		if requirement.MemoryMB > 0 {
 			score = min(score, float64(report.MemoryAvailableBytes)/float64(requirement.MemoryMB*config.MiB))
 		}
+		scoreTrace := trace
+		scoreTrace.Number, scoreTrace.Process = score, id
+		perftrace.Detail("node.score_end", scoreTrace)
 		candidates = append(candidates, candidate{output: entry.output, score: score, report: report})
 	}
+	perftrace.Detail("node.sort_start", trace)
 	sort.Slice(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
 		if a.score != b.score {
@@ -321,11 +349,25 @@ func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.Reso
 		}
 		return left < right
 	})
+	end := uint64(0)
+	if detailed {
+		end = perftrace.Now()
+	}
+	if detailed {
+		trace.Value = visited
+		perftrace.Save(end, "node.sort_end", trace)
+		trace.Value, trace.Sequence, trace.Generation, trace.Attempt = ready, source, stale, uint32(insufficient)
+		trace.Number = float64(len(candidates))
+		perftrace.Save(end, "node.counts", trace)
+		perftrace.Detail("node.load_lock_release", trace)
+	}
 	return candidates
 }
 
 func (s *scheduler) route(ctx context.Context, session *queueSession, held *heldDelivery) (bool, error) {
 	task := held.delivery.Task
+	trace := queue.DeliveryTrace(held.delivery)
+	perftrace.Detail("node.validate_start", trace)
 	function := contract.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName}
 	app := s.apps[task.AppName]
 	reason, waitForSource := s.sourceRouteState(task.SourceProcessID)
@@ -339,6 +381,7 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 	if !ok {
 		return s.reject(ctx, held, ReasonInvalidTask)
 	}
+	perftrace.Detail("node.validate_end", trace)
 	if !time.Now().Before(held.nextRenew) {
 		var lease queue.LeaseInfo
 		err := s.queue.Call(ctx, "RENEW_LEASE", queue.RenewLeaseRequest{
@@ -352,11 +395,17 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 	if waitForSource || !session.journalWritable {
 		return false, nil
 	}
-	for _, target := range s.candidates(task, fn.Resource, session.roundRobin[function]) {
+	perftrace.Mark("T12", trace)
+	candidates := s.candidates(task, fn.Resource, session.roundRobin[function])
+	perftrace.Mark("T13", trace)
+	for _, target := range candidates {
 		output := target.output
+		trace.Process, trace.Queue, trace.Generation = output.OwnerProcessID, output.QueueID, output.QueueGeneration
+		perftrace.Detail("node.output_check_start", trace)
 		if writable, observed := session.writable[output.QueueID]; observed && !writable {
 			continue
 		}
+		perftrace.Mark("T14", trace)
 		ipc.Trace(slog.Default(), "Node target selected", "task_id", task.TaskID, "session_id", task.SessionID, "data_addr", task.DataAddr,
 			"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID, "score", target.score,
 			"target_snapshot", target.report)

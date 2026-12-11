@@ -3,6 +3,7 @@ package queue
 import (
 	"encoding/binary"
 	"encoding/json"
+	"triggerEngine/internal/perftrace"
 )
 
 const (
@@ -31,6 +32,10 @@ type laneDecision struct {
 type laneCommit func(laneDecision, any) error
 
 func (s *queueStorage) applyLaneDecision(decision laneDecision) error {
+	return s.applyTracedDecision(decision, perftrace.Record{})
+}
+
+func (s *queueStorage) applyTracedDecision(decision laneDecision, record perftrace.Record) error {
 	lane := s.outputs[decision.QueueID]
 	if decision.QueueID == TaskInputQueueID {
 		lane = s.input
@@ -38,10 +43,10 @@ func (s *queueStorage) applyLaneDecision(decision laneDecision) error {
 	if lane == nil || lane.layout.generation != decision.Generation {
 		return queueError(CodeQueueRecoveryFailed, "Request Ledger decision references an unknown queue generation")
 	}
-	return lane.applyDecision(decision)
+	return lane.applyDecision(decision, record)
 }
 
-func (l *laneMemory) applyDecision(d laneDecision) error {
+func (l *laneMemory) applyDecision(d laneDecision, record perftrace.Record) error {
 	row, err := l.slot(d.Index)
 	if err != nil {
 		return err
@@ -56,7 +61,11 @@ func (l *laneMemory) applyDecision(d laneDecision) error {
 			return err
 		}
 		if state == SlotWriting {
-			if err := l.publishSlot(d.Index); err != nil {
+			stage := ""
+			if record.TaskID != "" {
+				stage = "T10"
+			}
+			if err := l.publishSlotTraced(d.Index, stage, record); err != nil {
 				return err
 			}
 		} else if state != SlotReady {
@@ -74,6 +83,9 @@ func (l *laneMemory) applyDecision(d laneDecision) error {
 		binary.LittleEndian.PutUint64(row[leaseVersionOffset:], d.LeaseVersion)
 		copy(row[leaseOwnerStart:leaseOwnerEnd], d.Owner[:])
 		publishLease(row, d.Attempt)
+		if record.Delivery != "" {
+			perftrace.Detail(receiveStage(d.QueueID)+".leased", record)
+		}
 	case decisionRenew:
 		version := binary.LittleEndian.Uint64(row[leaseVersionOffset:])
 		if state != SlotLeased || slotAttempt(row) != d.Attempt || d.Deadline == 0 ||
@@ -88,14 +100,31 @@ func (l *laneMemory) applyDecision(d laneDecision) error {
 			return queueError(CodeQueueRecoveryFailed, "cannot publish Request Ledger settlement")
 		}
 		commitSettlement(row, d.Terminal, d.ReasonCode)
+		if record.Delivery != "" && d.Terminal == SlotAcked {
+			perftrace.Detail("D14.settled", record)
+		}
 	default:
 		return queueError(CodeQueueRecoveryFailed, "unknown Request Ledger lane decision")
 	}
 	return nil
 }
 
-func (s *queueStorage) commitLaneDecision(ticket ledgerTicket) laneCommit {
+func (s *queueStorage) commitLaneDecision(ticket ledgerTicket, requestID string) laneCommit {
 	return func(decision laneDecision, result any) error {
+		var record perftrace.Record
+		if perftrace.Enabled() {
+			record = perftrace.Record{Request: requestID, Queue: decision.QueueID, Generation: decision.Generation,
+				Attempt: decision.Attempt, Sequence: decision.SlotSequence}
+			switch result := result.(type) {
+			case WriteResult:
+				record.TaskID = result.TaskID
+			case Delivery:
+				record.TaskID, record.Delivery = result.Task.TaskID, result.DeliveryID
+			case SettlementResult:
+				record.Delivery = result.DeliveryID
+			}
+		}
+		perftrace.Detail("D05.decision_start", record)
 		payload, err := json.Marshal(result)
 		if err != nil {
 			return err
@@ -103,11 +132,13 @@ func (s *queueStorage) commitLaneDecision(ticket ledgerTicket) laneCommit {
 		if err := writeLedgerResponse(ticket.row, ledgerResponse{Payload: payload, Decision: &decision}, ledgerPrepared); err != nil {
 			return err
 		}
-		if err := s.applyLaneDecision(decision); err != nil {
+		perftrace.Detail("D05.decision_prepared", record)
+		if err := s.applyTracedDecision(decision, record); err != nil {
 			return err
 		}
 		storeState(ticket.row, ledgerResolved)
 		s.ledger.advance(ticket.client)
+		perftrace.Detail("D05.decision_end", record)
 		return nil
 	}
 }

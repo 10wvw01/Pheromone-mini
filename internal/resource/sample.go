@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"time"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/timing"
 )
@@ -45,10 +46,23 @@ func (c *sampleCache[T]) get(ctx context.Context, clock timing.Clock, read func(
 }
 
 func (c *sampleCache[T]) load(ctx context.Context, clock timing.Clock, refresh bool, read func() (T, time.Time, error)) (T, time.Time, error) {
+	var trace perftrace.Record
+	if perftrace.Detailed() {
+		trace, _ = ctx.Value(perftrace.ScopeKey).(perftrace.Record)
+	}
 	for {
+		if trace.TaskID != "" {
+			perftrace.Detail("D02.cache_lock_request", trace)
+		}
 		c.mu.Lock()
+		if trace.TaskID != "" {
+			perftrace.Detail("D02.cache_lock_acquired", trace)
+		}
 		if !refresh && fresh(clock.Now(), c.time) {
 			value, at := c.value, c.time
+			if trace.TaskID != "" {
+				perftrace.Detail("D02.cache_hit", trace)
+			}
 			c.mu.Unlock()
 			return value, at, nil
 		}
@@ -56,7 +70,13 @@ func (c *sampleCache[T]) load(ctx context.Context, clock timing.Clock, refresh b
 		if c.refresh == nil {
 			c.refresh = make(chan struct{})
 			c.mu.Unlock()
+			if trace.TaskID != "" {
+				perftrace.Detail("D02.sample_start", trace)
+			}
 			value, at, err := read()
+			if trace.TaskID != "" {
+				perftrace.Detail("D02.sample_end", trace)
+			}
 			c.mu.Lock()
 			var observers []*cacheObserver[T]
 			var sequence uint64
@@ -79,11 +99,17 @@ func (c *sampleCache[T]) load(ctx context.Context, clock timing.Clock, refresh b
 		// 等待期间释放互斥锁，并允许当前请求独立取消。
 		wait := c.refresh
 		c.mu.Unlock()
+		if trace.TaskID != "" {
+			perftrace.Detail("D02.wait_start", trace)
+		}
 		select {
 		case <-ctx.Done():
 			var zero T
 			return zero, time.Time{}, ctx.Err()
 		case <-wait:
+		}
+		if trace.TaskID != "" {
+			perftrace.Detail("D02.wait_end", trace)
 		}
 	}
 }

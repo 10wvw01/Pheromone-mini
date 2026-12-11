@@ -9,8 +9,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime/metrics"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/api"
 	"triggerEngine/internal/contract"
@@ -25,22 +29,29 @@ const chainPlaceholder = "chain-test-placeholder"
 // an item before executing it. The lock makes the lengths in the enqueue trace
 // describe the same queue operation that made the capacity decision.
 type chainPool struct {
-	mu    sync.Mutex
-	tasks []contract.TaskInvocation
-	wake  chan struct{}
-	log   *slog.Logger
+	mu           sync.Mutex
+	tasks        []contract.TaskInvocation
+	wake         chan struct{}
+	busy         bool
+	observedWake uint64
+	log          *slog.Logger
 }
 
 func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueResult {
+	record := perftrace.Task(task)
+	perftrace.Detail("D03.lock_request", record)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	perftrace.Detail("D03.lock_acquired", record)
 	length, capacity := len(p.tasks), cap(p.tasks)
 	result, label := contract.EnqueueNoCapacity, "NoCapacity"
 	if length < capacity {
 		p.tasks = append(p.tasks, task)
+		perftrace.Mark("T21", record)
 		result, label = contract.EnqueueAccepted, "Accepted"
 		select {
 		case p.wake <- struct{}{}:
+			perftrace.Detail("D03.signaled", record)
 		default:
 		}
 	}
@@ -58,6 +69,11 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 			copy(p.tasks, p.tasks[1:])
 			p.tasks[len(p.tasks)-1] = contract.TaskInvocation{}
 			p.tasks = p.tasks[:len(p.tasks)-1]
+			p.busy = true
+			record := perftrace.Task(task)
+			perftrace.Mark("T22", record)
+			perftrace.Save(p.observedWake, "worker.wake_observed", record)
+			p.observedWake = 0
 			p.mu.Unlock()
 			return task, true
 		}
@@ -65,6 +81,9 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 		select {
 		case <-ctx.Done():
 		case <-p.wake:
+			if perftrace.Detailed() {
+				p.observedWake = perftrace.Now()
+			}
 		}
 	}
 	return contract.TaskInvocation{}, false
@@ -75,19 +94,34 @@ type chainFixture struct {
 	log     *slog.Logger
 	probe   *resource.Linux
 	pool    *chainPool
-	release map[string]chan struct{}
+	active  atomic.Pointer[chainSession]
+	pending func() int
 	load    chan bool
 }
 
+type chainSession struct {
+	id          string
+	release     map[string]chan struct{}
+	released    map[string]bool
+	submitted   bool
+	placeholder bool
+	loadRunning bool
+}
+
+func newChainSession(id string) *chainSession {
+	return &chainSession{id: id, released: make(map[string]bool), release: map[string]chan struct{}{
+		"a-output": make(chan struct{}), "b-output": make(chan struct{}), "b-worker": make(chan struct{}),
+	}}
+}
+
 func newChainFixture(store *mockdatasdk.Store, log *slog.Logger, probe *resource.Linux, capacity int) *chainFixture {
-	return &chainFixture{
+	fixture := &chainFixture{
 		store: store, log: log, probe: probe,
 		pool: &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan struct{}, 1), log: log},
-		release: map[string]chan struct{}{
-			"a-output": make(chan struct{}), "b-output": make(chan struct{}), "b-worker": make(chan struct{}),
-		},
 		load: make(chan bool),
 	}
+	fixture.active.Store(newChainSession(""))
+	return fixture
 }
 
 func (f *chainFixture) run(ctx context.Context) error {
@@ -121,7 +155,12 @@ func (f *chainFixture) run(ctx context.Context) error {
 			if !ok {
 				return
 			}
-			if err := f.execute(ctx, task); err != nil {
+			err := f.execute(ctx, task)
+			f.pool.mu.Lock()
+			f.pool.busy = false
+			f.pool.mu.Unlock()
+			perftrace.Mark("D15.finished", perftrace.Task(task))
+			if err != nil {
 				f.log.Error("Chain Worker failed", "task_id", task.TaskID, "error", err)
 				cancel()
 				return
@@ -136,8 +175,7 @@ func (f *chainFixture) run(ctx context.Context) error {
 
 func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 	lines := bufio.NewScanner(os.Stdin)
-	released := make(map[string]bool, len(f.release))
-	submitted := false
+	session := f.active.Load()
 	for lines.Scan() {
 		var cmd struct {
 			Action string `json:"action"`
@@ -145,40 +183,73 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 			submission
 		}
 		err := json.Unmarshal(lines.Bytes(), &cmd)
+		if err == nil && cmd.Action != "begin" && session.id != "" && cmd.SessionID != session.id {
+			err = fmt.Errorf("control %q names session %q, expected %q", cmd.Action, cmd.SessionID, session.id)
+		}
 		if err == nil {
 			switch cmd.Action {
+			case "begin":
+				f.pool.mu.Lock()
+				idle := !f.pool.busy && len(f.pool.tasks) == 0
+				f.pool.mu.Unlock()
+				if !idle || session.loadRunning || cmd.SessionID == "" || cmd.SessionID == session.id || f.pending() != 0 {
+					err = fmt.Errorf("invalid session transition to %q", cmd.SessionID)
+					break
+				}
+				session = newChainSession(cmd.SessionID)
+				f.active.Store(session)
+				ipc.Trace(f.log, "Chain session ready", "session_id", session.id)
 			case "submit":
-				if submitted || cmd.App != "chain" || cmd.Bucket != "input" || cmd.Key != "ready" || len(cmd.Values) != 1 {
+				if session.submitted || cmd.App != "chain" || cmd.Bucket != "input" || cmd.Key != "ready" || len(cmd.Values) != 1 {
 					err = fmt.Errorf("invalid or repeated initial event")
 					break
 				}
-				submitted = true
+				session.submitted = true
 				err = f.publish(cmd.submission, contract.TaskInvocation{})
 			case "release":
-				gate := f.release[cmd.Gate]
-				if gate == nil || released[cmd.Gate] {
+				gate := session.release[cmd.Gate]
+				if gate == nil || session.released[cmd.Gate] {
 					err = fmt.Errorf("invalid or repeated gate %q", cmd.Gate)
 					break
 				}
-				released[cmd.Gate] = true
+				session.released[cmd.Gate] = true
+				perftrace.Mark("D16.release", perftrace.Record{Session: session.id, Operation: cmd.Gate})
 				close(gate)
 			case "start-load", "stop-load":
 				select {
 				case f.load <- cmd.Action == "start-load":
+					session.loadRunning = cmd.Action == "start-load"
 				case <-ctx.Done():
 					return
 				}
 			case "placeholder":
-				result := f.pool.TryEnqueue(contract.TaskInvocation{TaskID: chainPlaceholder})
+				if session.placeholder {
+					err = fmt.Errorf("repeated placeholder for %q", session.id)
+					break
+				}
+				session.placeholder = true
+				id := chainPlaceholder
+				if session.id != "" {
+					id += ":" + session.id
+				}
+				result := f.pool.TryEnqueue(contract.TaskInvocation{TaskID: id, SessionID: session.id})
 				if result != contract.EnqueueAccepted {
 					err = fmt.Errorf("placeholder rejected by pool: %v", result)
 				}
 			case "inspect-pool":
 				f.pool.mu.Lock()
-				length, capacity := len(f.pool.tasks), cap(f.pool.tasks)
-				ipc.Trace(f.log, "Chain Pool inspected", "queue_capacity", capacity, "queue_length", length,
-					"available_slots", capacity-length)
+				length, capacity, busy := len(f.pool.tasks), cap(f.pool.tasks), f.pool.busy
 				f.pool.mu.Unlock()
+				ipc.Trace(f.log, "Chain Pool inspected", "queue_capacity", capacity, "queue_length", length,
+					"available_slots", capacity-length, "worker_busy", busy, "pending", f.pending(),
+					"load_running", session.loadRunning, "session_id", session.id)
+				if session.id != "" && !busy && length == 0 {
+					stats := []metrics.Sample{{Name: "/gc/cycles/total:gc-cycles"}, {Name: "/sched/goroutines:goroutines"},
+						{Name: "/cpu/classes/gc/total:cpu-seconds"}}
+					metrics.Read(stats)
+					ipc.Trace(f.log, "Chain runtime counters", "session_id", session.id, "gc_cycles", stats[0].Value.Uint64(),
+						"goroutines", stats[1].Value.Uint64(), "gc_cpu_seconds", stats[2].Value.Float64())
+				}
 			default:
 				err = fmt.Errorf("unknown chain control action %q", cmd.Action)
 			}
@@ -195,7 +266,10 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 	cancel()
 }
 
-func (f *chainFixture) barrier(ctx context.Context, name string, log *slog.Logger) error {
+func (f *chainFixture) barrier(ctx context.Context, name string, log *slog.Logger, task contract.TaskInvocation) error {
+	record := perftrace.Task(task)
+	record.Operation = name
+	perftrace.Mark("D16.enter", record)
 	ipc.Trace(log, "Chain barrier reached", "gate", name)
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
@@ -204,19 +278,22 @@ func (f *chainFixture) barrier(ctx context.Context, name string, log *slog.Logge
 		return ctx.Err()
 	case <-timer.C:
 		return fmt.Errorf("timed out at chain gate %q", name)
-	case <-f.release[name]:
+	case <-f.active.Load().release[name]:
+		perftrace.Mark("D16.exit", record)
 		ipc.Trace(log, "Chain barrier released", "gate", name)
 		return nil
 	}
 }
 
 func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation) error {
-	if task.TaskID == chainPlaceholder {
-		ipc.Trace(f.log, "Chain placeholder drained", "task_id", task.TaskID)
+	if task.TaskID == chainPlaceholder || strings.HasPrefix(task.TaskID, chainPlaceholder+":") {
+		ipc.Trace(f.log, "Chain placeholder drained", "task_id", task.TaskID, "session_id", task.SessionID)
 		return nil
 	}
 	log := f.log.With("task_id", task.TaskID, "func_name", task.FuncName, "session_id", task.SessionID, "data_addr", task.DataAddr)
 	ipc.Trace(log, "Chain Worker started")
+	record := perftrace.Task(task)
+	perftrace.Detail("worker.read_start", record)
 	values, err := f.store.Read(task.DataAddr)
 	if err != nil {
 		return err
@@ -226,6 +303,7 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	}
 	var result int64
 	var bucket, gate string
+	perftrace.Mark("T23", record)
 	switch task.FuncName {
 	case "A":
 		result, bucket, gate = values[0]+1, "a_result", "a-output"
@@ -238,9 +316,10 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	default:
 		return fmt.Errorf("unknown chain function %q", task.FuncName)
 	}
+	perftrace.Mark("T24", record)
 	ipc.Trace(log, "Chain Worker calculated", "input", values[0], "output", result)
 	if gate != "" {
-		if err := f.barrier(ctx, gate, log); err != nil {
+		if err := f.barrier(ctx, gate, log, task); err != nil {
 			return err
 		}
 	}
@@ -249,7 +328,7 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 		return err
 	}
 	if task.FuncName == "B" {
-		if err := f.barrier(ctx, "b-worker", log); err != nil {
+		if err := f.barrier(ctx, "b-worker", log, task); err != nil {
 			return err
 		}
 	}
@@ -258,9 +337,21 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 }
 
 func (f *chainFixture) publish(input submission, task contract.TaskInvocation) error {
+	start := perftrace.Now()
 	token, err := f.store.Commit(input.Values)
+	committed := perftrace.Now()
 	if err != nil {
 		return err
+	}
+	record := perftrace.Record{Session: input.SessionID, App: input.App, Data: token, Producer: task.TaskID, Result: input.Bucket}
+	if task.TaskID != "" {
+		output := perftrace.Task(task)
+		output.Data = token
+		perftrace.Save(committed, "T25", output)
+	}
+	if input.Bucket != "d_result" {
+		perftrace.Save(start, "T01", record)
+		perftrace.Save(committed, "T02", record)
 	}
 	log := f.log.With("session_id", input.SessionID, "producer_task_id", task.TaskID, "producer_func", task.FuncName,
 		"bucket", input.Bucket, "key", input.Key, "data_addr", token)
@@ -280,7 +371,7 @@ func (f *chainFixture) cpuLoad(ctx context.Context) {
 	defer func() {
 		if ticker != nil {
 			ticker.Stop()
-			ipc.Trace(f.log, "Chain CPU load stopped")
+			ipc.Trace(f.log, "Chain CPU load stopped", "session_id", f.active.Load().id)
 		}
 	}()
 	for {
@@ -291,12 +382,12 @@ func (f *chainFixture) cpuLoad(ctx context.Context) {
 			if start && ticker == nil {
 				ticker = time.NewTicker(10 * time.Millisecond)
 				tick = ticker.C
-				ipc.Trace(f.log, "Chain CPU load started")
+				ipc.Trace(f.log, "Chain CPU load started", "session_id", f.active.Load().id)
 			}
 			if !start && ticker != nil {
 				ticker.Stop()
 				ticker, tick = nil, nil
-				ipc.Trace(f.log, "Chain CPU load stopped")
+				ipc.Trace(f.log, "Chain CPU load stopped", "session_id", f.active.Load().id)
 			}
 		case <-tick:
 			// A real CPU burst in the business process cgroup. The controller

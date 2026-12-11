@@ -4,13 +4,14 @@ import (
 	"context"
 	"log/slog"
 	"time"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/ipc"
 )
 
 func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest, ticket ledgerTicket, now uint64) (any, error) {
 	storage, subscriptions := s.storage, s.subscriptions
-	commit := storage.commitLaneDecision(ticket)
+	commit := storage.commitLaneDecision(ticket, req.RequestID)
 	switch req.MessageType {
 	case "CREATE_TASK_OUTPUT":
 		input, err := decodeQueuePayload[CreateTaskOutputRequest](req)
@@ -120,12 +121,16 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		}
 		return result, err
 	case "TRANSFER":
+		at := perftrace.Now()
 		input, err := decodeQueuePayload[TransferRequest](req)
 		if err != nil {
 			return nil, err
 		}
 		sub, _ := subscriptions.consumer(TaskInputQueueID, "", peer)
-		result, err := storage.transferCommitted(input, sub.id, subscriptions.hasConsumer(input.TargetQueueID), now, ticket)
+		record := transferTrace(input)
+		record.Request = req.RequestID
+		perftrace.Save(at, "T16", record)
+		result, err := storage.transferCommitted(input, sub.id, subscriptions.hasConsumer(input.TargetQueueID), now, ticket, record)
 		if err == nil {
 			if lane := storage.outputs[input.TargetQueueID]; result.Status == TransferCommitted && lane != nil {
 				ipc.Trace(slog.Default(), "Queue Transfer committed", "task_id", result.TaskID, "transfer_id", result.TransferID,

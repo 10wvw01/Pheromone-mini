@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
@@ -261,10 +262,16 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 
 	var sessionID string
 	dispatch := func(action config.Action, path, rule string) error {
+		match := perftrace.Event(event)
+		match.Func, match.SO = action.Function.FuncName, action.Function.SOName
+		perftrace.Mark("T04", match)
 		if sessionID == "" {
 			sessionID = strings.Clone(event.SessionID)
 		}
+		perftrace.Detail("task_id.start", match)
 		taskID, err := r.nextTaskID()
+		match.TaskID = taskID
+		perftrace.Detail("task_id.end", match)
 		if err != nil {
 			return apiError(contract.ErrInternal, "generate TaskID: %v", err)
 		}
@@ -273,6 +280,7 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 			TaskID: taskID, AppName: app.Name, FuncName: fn.FuncName, SOName: fn.SOName,
 			DataAddr: event.DataAddr, SessionID: sessionID,
 		}
+		perftrace.Mark("T05", perftrace.Task(task))
 		return r.router.submit(task, fn, app.Domain, taskLogFields{
 			bucket: event.Bucket, key: event.Key, sourceSO: source.SOName,
 			sourceFunc: source.FuncName, route: path, trigger: rule,

@@ -159,6 +159,7 @@ func (b *subscriptionBook) publish(lane *laneMemory, queueID, eventType string) 
 		ReadyCount: snapshot.ReadyCount, AvailableSlots: snapshot.AvailableSlots,
 		AvailableBytes: snapshot.AvailableBytes, Writable: snapshot.Writable,
 	}
+	TraceReadable("published", event)
 	for _, sub := range b.byID {
 		if sub.queueID == queueID && sub.mask[eventType] {
 			sub.peer.enqueue(event)

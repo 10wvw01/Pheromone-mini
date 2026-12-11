@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/ipc"
 )
@@ -39,11 +40,31 @@ type baseSample struct {
 
 // sampleBase 按 V0.6 §14.2 分别计算每个约束域的可用核数，取其中最小值，并使用最新的内存样本。
 func (l *Linux) sampleBase(ctx context.Context) (Snapshot, time.Time, error) {
-	a, b, elapsed, at, err := pair(ctx, l.clock, func() (baseSample, error) { return l.readBase(true) })
+	var trace perftrace.Record
+	if perftrace.Detailed() {
+		trace, _ = ctx.Value(perftrace.ScopeKey).(perftrace.Record)
+	}
+	a, b, elapsed, at, err := pair(ctx, l.clock, func() (baseSample, error) {
+		if trace.TaskID != "" {
+			perftrace.Detail("D02.sys_read_start", trace)
+		}
+		sample, err := l.readBase(true)
+		if trace.TaskID != "" {
+			perftrace.Detail("D02.sys_read_end", trace)
+		}
+		return sample, err
+	})
 	if err != nil {
 		return Snapshot{}, at, err
 	}
-	return baseSnapshot(a, b, elapsed, at)
+	if trace.TaskID != "" {
+		perftrace.Detail("D02.cpu_compute_start", trace)
+	}
+	snapshot, at, err := baseSnapshot(a, b, elapsed, at)
+	if trace.TaskID != "" {
+		perftrace.Detail("D02.cpu_compute_end", trace)
+	}
+	return snapshot, at, err
 }
 
 func baseSnapshot(a, b baseSample, elapsed time.Duration, at time.Time) (Snapshot, time.Time, error) {

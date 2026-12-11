@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/ipc"
 	"triggerEngine/internal/process"
@@ -97,6 +98,7 @@ func (s *queueService) servePeer(parent context.Context, conn net.Conn) error {
 						case <-ctx.Done():
 							return
 						case event := <-peer.outbox:
+							TraceReadable("send_start", event)
 							payload, err := json.Marshal(event)
 							if err != nil {
 								cancel()
@@ -110,6 +112,7 @@ func (s *queueService) servePeer(parent context.Context, conn net.Conn) error {
 								cancel()
 								return
 							}
+							TraceReadable("sent", event)
 						}
 					}
 				}()
@@ -130,7 +133,10 @@ func (s *queueService) servePeer(parent context.Context, conn net.Conn) error {
 }
 
 func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (any, error) {
+	trace := perftrace.Record{Request: req.RequestID, Operation: req.MessageType}
+	perftrace.Detail("D04.lock_request", trace)
 	s.mu.Lock()
+	perftrace.Detail("D04.lock_acquired", trace)
 	defer s.mu.Unlock()
 
 	if s.fault != nil {
@@ -144,7 +150,9 @@ func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (
 	if err != nil {
 		return nil, err
 	}
+	perftrace.Detail("D05.admit_start", trace)
 	ticket, cached, err := s.storage.ledger.admit(req, rawNow)
+	perftrace.Detail("D05.admit_end", trace)
 	if err != nil {
 		return nil, queueRPCError(err)
 	}
@@ -174,9 +182,11 @@ func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (
 				return nil, err
 			}
 		}
+		perftrace.Detail("D05.resolve_start", trace)
 		if resolveErr := s.storage.ledger.resolve(ticket, response); resolveErr != nil {
 			return nil, queueRPCError(resolveErr)
 		}
+		perftrace.Detail("D05.resolve_end", trace)
 	}
 	if err != nil {
 		return nil, queueRPCError(err)

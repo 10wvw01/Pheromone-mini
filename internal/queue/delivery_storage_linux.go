@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"triggerEngine/internal/perftrace"
 	"unicode/utf8"
 	"unsafe"
 )
@@ -283,7 +284,7 @@ func commitSettlement(row []byte, target uint32, reason string) {
 }
 
 func (l *laneMemory) commitDirect(decision laneDecision, _ any) error {
-	return l.applyDecision(decision)
+	return l.applyDecision(decision, perftrace.Record{})
 }
 
 func formatDeliveryID(generation uint64, index uint32, sequence uint64, attempt uint32) string {

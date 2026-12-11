@@ -3,6 +3,7 @@ package api
 
 import (
 	"triggerEngine/internal/contract"
+	"triggerEngine/internal/perftrace"
 	"triggerEngine/internal/wiring"
 )
 
@@ -55,5 +56,13 @@ func TriggerInit(appJSONPath string) error {
 // 函数产出时，SDK 从协程池提供的本次调用上下文透传 sourceFunction。外部 Actor 产出时传 FunctionIdentity{}。
 // event.DataAddr 必须是非空不透明 token；由 Data SDK 负责 token 解析、寻址和数据生命周期。
 func EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) error {
-	return wiring.Instance().Notify(event, sourceFunction)
+	at := perftrace.Now()
+	record := perftrace.Event(event)
+	perftrace.Save(at, "T03", record)
+	err := wiring.Instance().Notify(event, sourceFunction)
+	if err != nil {
+		record.Result = "error"
+	}
+	perftrace.Detail("D01.return", record)
+	return err
 }

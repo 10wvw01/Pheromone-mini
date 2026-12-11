@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/ipc"
 )
@@ -52,7 +53,37 @@ func (c *Client) connect(ctx context.Context) (*ipc.Conn, error) {
 	return conn, nil
 }
 
-func (c *Client) Call(ctx context.Context, method string, request, result any) error {
+func (c *Client) Call(ctx context.Context, method string, request, result any) (callErr error) {
+	if perftrace.Enabled() {
+		at := perftrace.Now()
+		start, end, trace := callTrace(request)
+		if start != "" && (start[0] == 'T' || perftrace.Detailed()) {
+			trace.Operation = method
+			defer func() {
+				if trace.Request == "" {
+					perftrace.Save(at, start, trace)
+				}
+				trace.Result = "ok"
+				if qerr, ok := callErr.(*Error); ok {
+					trace.Result = qerr.Code
+				} else if callErr != nil {
+					trace.Result = "error"
+				}
+				if delivery, ok := result.(*Delivery); ok {
+					trace.TaskID, trace.Delivery, trace.Attempt = delivery.Task.TaskID, delivery.DeliveryID, delivery.Attempt
+				}
+				if transfer, ok := result.(*TransferResult); ok {
+					trace.Transfer, trace.TaskID = transfer.TransferID, transfer.TaskID
+				}
+				perftrace.Detail(end, trace)
+			}()
+			return c.callRequest(ctx, method, request, result, at, start, &trace)
+		}
+	}
+	return c.callRequest(ctx, method, request, result, 0, "", nil)
+}
+
+func (c *Client) callRequest(ctx context.Context, method string, request, result any, at uint64, stage string, trace *perftrace.Record) error {
 	payload, err := json.Marshal(request)
 	if err != nil {
 		return err
@@ -73,6 +104,10 @@ func (c *Client) Call(ctx context.Context, method string, request, result any) e
 		}
 		c.pending = &req
 	}
+	if trace != nil {
+		trace.Request = c.pending.RequestID
+		perftrace.Save(at, stage, *trace)
+	}
 	return c.call(ctx, conn, result)
 }
 
@@ -88,6 +123,7 @@ func (c *Client) Resume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	perftrace.Detail("rpc.resume", perftrace.Record{Request: c.pending.RequestID, Operation: c.pending.MessageType})
 	return c.call(ctx, conn, nil)
 }
 

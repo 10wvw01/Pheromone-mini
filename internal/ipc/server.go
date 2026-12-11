@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"triggerEngine/internal/perftrace"
 )
 
 type IncomingRequest struct {
@@ -100,7 +101,12 @@ func serveConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFra
 			serveErr = err
 			break
 		}
+		var received uint64
+		if perftrace.Detailed() {
+			received = perftrace.Now()
+		}
 		request, err := decodeRequest(protocol, body)
+		perftrace.Save(received, "D04.arrived", perftrace.Record{Request: request.RequestID, Operation: request.MessageType})
 		if err != nil {
 			var rpcErr *RPCError
 			if errors.As(err, &rpcErr) {
@@ -143,6 +149,7 @@ func serveConn(ctx context.Context, conn net.Conn, protocol ProtocolKind, maxFra
 					response.ErrorMessage = callErr.Error()
 				}
 			}
+			perftrace.Detail("rpc.server_response", perftrace.Record{Request: req.RequestID, Operation: req.MessageType, Result: response.ErrorCode})
 			if err := peer.sendResponse(response); err != nil {
 				_ = conn.Close()
 			}

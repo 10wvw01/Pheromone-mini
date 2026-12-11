@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"reflect"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/contract"
@@ -54,6 +55,12 @@ func (r *router) submit(task contract.TaskInvocation, function contract.Function
 		"key", fields.key, "trigger_name", fields.trigger, "route_path", fields.route, "source_so_name", fields.sourceSO,
 		"source_func_name", fields.sourceFunc)
 	reason, dimension, snapshot, err := r.admit(r.ctx, task, function, domain, "source")
+	if local != nil && (reason == "RESOURCE_PROBE_FAILED" || reason == "RESOURCE_INSUFFICIENT" || reason == "POOL_NO_CAPACITY") {
+		record := perftrace.Task(task)
+		record.Reason, record.Result = reason, dimension
+		perftrace.Mark("T07", record)
+
+	}
 	switch reason {
 	case "TASK_ACCEPTED":
 		r.logTask(task, fields, slog.LevelDebug, reason, "pool_result", contract.EnqueueAccepted)
@@ -87,14 +94,38 @@ func (r *router) logTask(task contract.TaskInvocation, f taskLogFields, level sl
 }
 
 func (r *router) admit(ctx context.Context, task contract.TaskInvocation, fn contract.FunctionInfo, domain config.Domain, role string) (string, string, resource.Snapshot, error) {
-	snapshot, err := r.probe.Read(ctx, domain, fn)
+	record := perftrace.Task(task)
+	record.Operation = role
+	probeCtx := ctx
+	if perftrace.Detailed() {
+		probeCtx = context.WithValue(ctx, perftrace.ScopeKey, record)
+	}
+	perftrace.Detail("D02.start", record)
+	snapshot, err := r.probe.Read(probeCtx, domain, fn)
+	perftrace.Detail("D02.end", record)
 	if err == nil {
 		err = ctx.Err()
 	}
 	dimension := ""
 	if err == nil {
+		perftrace.Detail("D02.evaluate_start", record)
 		dimension, err = resource.Evaluate(fn.Resource, snapshot)
 	}
+	admittedAt := perftrace.Now()
+	record.Reason, record.Value, record.Number = dimension, snapshot.SampledAtMonotonicRawNS, snapshot.CPUAvailable
+	if err != nil {
+		record.Result = "probe_error"
+	} else if dimension != "" {
+		record.Result = "insufficient"
+	} else {
+		record.Result = "passed"
+	}
+	stage := "T06"
+	if role == "target" {
+		stage = "T20"
+	}
+	perftrace.Save(admittedAt, stage, record)
+	perftrace.Detail("D02.evaluate_end", record)
 	ipc.Trace(r.log, "Resource admission", "role", role, "task_id", task.TaskID, "session_id", task.SessionID,
 		"func_name", task.FuncName, "data_addr", task.DataAddr, "passed", err == nil && dimension == "", "dimension", dimension, "error", err,
 		"cpu_limit", snapshot.CPULimit, "cpu_used", snapshot.CPUUsed, "cpu_available", snapshot.CPUAvailable,
@@ -106,7 +137,11 @@ func (r *router) admit(ctx context.Context, task contract.TaskInvocation, fn con
 	if dimension != "" {
 		return "RESOURCE_INSUFFICIENT", dimension, snapshot, nil
 	}
-	switch r.pool.TryEnqueue(task) {
+	perftrace.Detail("D03.enter", record)
+	result := r.pool.TryEnqueue(task)
+	record.Value = uint64(result)
+	perftrace.Detail("D03.return", record)
+	switch result {
 	case contract.EnqueueAccepted:
 		return "TASK_ACCEPTED", "", snapshot, nil
 	case contract.EnqueueNoCapacity:

@@ -8,11 +8,17 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/queue"
 )
 
 func main() {
+	defer func() {
+		if err := perftrace.Flush(); err != nil {
+			slog.Error("export performance trace", "error", err)
+		}
+	}()
 	configPath := flag.String("config", "", "Queue Process deployment YAML")
 	trace := flag.Bool("trace", false, "Emit structured debug diagnostics")
 	flag.Parse()

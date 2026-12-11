@@ -6,6 +6,7 @@ import (
 	"hash/crc32"
 	"math"
 	"sync/atomic"
+	"triggerEngine/internal/perftrace"
 	"unsafe"
 )
 
@@ -141,6 +142,10 @@ func (l *laneMemory) stageSlot(index uint32, sequence uint64, taskID string, pay
 }
 
 func (l *laneMemory) publishSlot(index uint32) error {
+	return l.publishSlotTraced(index, "", perftrace.Record{})
+}
+
+func (l *laneMemory) publishSlotTraced(index uint32, stage string, record perftrace.Record) error {
 	row, err := l.slot(index)
 	if err != nil {
 		return err
@@ -152,6 +157,9 @@ func (l *laneMemory) publishSlot(index uint32) error {
 		return err
 	}
 	storeState(row, SlotReady)
+	if stage != "" {
+		perftrace.Mark(stage, record)
+	}
 	return nil
 }
 

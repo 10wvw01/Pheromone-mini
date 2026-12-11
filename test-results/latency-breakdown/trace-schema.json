@@ -1,0 +1,54 @@
+{
+  "clock": "CLOCK_MONOTONIC_RAW",
+  "raw_timestamp_type": "uint64 ns",
+  "record_encoding": "NDJSON in gzip, sorted offline by timestamp and scoped by process",
+  "modes": {
+    "1": "T01–T25, D15, D16",
+    "detail": "T01–T25, D01–D16, supplemental operation boundaries",
+    "disabled": "no perftrace output"
+  },
+  "record": {
+    "stage": "operation identifier",
+    "timestamp_ns": "integer from clock_gettime",
+    "task_id": "invocation identity when available",
+    "session_id": "chain identity when available",
+    "data_addr": "input token for T01–T24; produced token for T25",
+    "producer_task_id": "SDK producer TaskID on downstream T01/T02",
+    "app_name": "application identity",
+    "func_name": "function identity",
+    "so_name": "function library identity",
+    "request_id": "existing RPC RequestID",
+    "delivery_id": "existing lease identity; scope with QueueID and generation",
+    "transfer_id": "existing Transfer Journal identity",
+    "queue_id": "lane identity when relevant",
+    "queue_generation": "lane generation when relevant",
+    "event_id": "existing IPC event identity on queue notifications",
+    "event_sequence": "stream sequence on READABLE; slot sequence in lane decision records",
+    "attempt": "existing lease attempt on Delivery/lane decision records",
+    "operation": "RPC method, admission role or chain barrier name",
+    "process_id": "Node-assigned target/source identifier where present",
+    "reason_code": "route refusal or resource dimension",
+    "result": "operation-specific outcome, bucket name or CPU dimension",
+    "value": "stage-specific count/value; T06/T20 store sampledAt ns",
+    "number": "stage-specific floating-point measurement; T06/T20 store available CPU cores"
+  },
+  "node_counts_record": {
+    "value": "READY count",
+    "event_sequence": "source exclusions",
+    "queue_generation": "stale snapshot exclusions",
+    "attempt": "resource exclusions",
+    "number": "valid candidate count",
+    "registered_and_traversed": "from node.sort_end.value; the full locked map is traversed"
+  },
+  "file_header": ["stage=meta", "pid", "process_role", "mode", "recorded", "dropped", "clock_errors"],
+  "derived_attributes": {
+    "run_id": "environment.json and sessions.ndjson.gz",
+    "round_id": "round directory and deployment.json",
+    "chain_index": "sessions.ndjson.gz",
+    "sample_phase": "sessions.ndjson.gz; warmup or measurement",
+    "process_id": "deployment.json / processes for business processes",
+    "boot_and_clock_domain": "environment.json and deployment.json / processes",
+    "resource_evidence": "sessions.ndjson.gz, resource-samples.csv.gz and resource-probe.csv.gz",
+    "route_type": "sessions.ndjson.gz / tasks and task-latency.csv.gz"
+  }
+}

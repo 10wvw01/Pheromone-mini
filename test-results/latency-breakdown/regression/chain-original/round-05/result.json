@@ -1,0 +1,2006 @@
+{
+  "round": 5,
+  "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+  "run_dir": "/tmp/ph-chain-8qzp049m",
+  "processes": {
+    "queue": {
+      "pid": 815664,
+      "start_ticks": 18287291,
+      "cgroup": "/system.slice/tat_agent.service"
+    },
+    "node": {
+      "pid": 815670,
+      "start_ticks": 18287293,
+      "cgroup": "/system.slice/tat_agent.service"
+    },
+    "business-1": {
+      "pid": 815678,
+      "start_ticks": 18287295,
+      "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "limits": {
+        "cpu.max": "40000 100000",
+        "cpu.stat": "usage_usec 2809\nuser_usec 1649\nsystem_usec 1160\ncore_sched.force_idle_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.max": "268435456",
+        "memory.current": "405504",
+        "cgroup.controllers": "cpu memory",
+        "cgroup.subtree_control": ""
+      },
+      "cpu_domains": [
+        "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+      ],
+      "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "queue_generation": 2,
+      "pool_capacity": 16,
+      "workers": 1
+    },
+    "business-2": {
+      "pid": 815690,
+      "start_ticks": 18287307,
+      "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+      "limits": {
+        "cpu.max": "40000 100000",
+        "cpu.stat": "usage_usec 3054\nuser_usec 2290\nsystem_usec 763\ncore_sched.force_idle_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.max": "268435456",
+        "memory.current": "487424",
+        "cgroup.controllers": "cpu memory",
+        "cgroup.subtree_control": ""
+      },
+      "cpu_domains": [
+        "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+      ],
+      "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+      "queue_generation": 3,
+      "pool_capacity": 1,
+      "workers": 1
+    }
+  },
+  "checks": {
+    "CHECK-01": "PASS",
+    "CHECK-02": "PASS",
+    "CHECK-03": "PASS",
+    "CHECK-04": "PASS",
+    "CHECK-05": "PASS"
+  },
+  "gates": {
+    "warm": {
+      "business-1": {
+        "local": {
+          "time": "2026-12-11T11:42:35.137276052+08:00",
+          "level": "DEBUG",
+          "msg": "Chain cached snapshot",
+          "pid": 815678,
+          "sequence": 2,
+          "sampled_at_monotonic_raw_ns": 182874668406340,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.01802026858127918,
+          "cpu_available": 0.3819797314187208,
+          "memory_available": 267509760,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182874668426568,
+          "process": "business-1"
+        },
+        "node": {
+          "time": "2026-12-11T11:42:35.137479211+08:00",
+          "level": "DEBUG",
+          "msg": "Node accepted resource snapshot",
+          "pid": 815670,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "sequence": 2,
+          "cpu_available": 0.3819797314187208,
+          "memory_available": 267509760,
+          "sampled_at_monotonic_raw_ns": 182874668406340,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182874668629830,
+          "process": "node"
+        }
+      },
+      "business-2": {
+        "local": {
+          "time": "2026-12-11T11:42:35.151796549+08:00",
+          "level": "DEBUG",
+          "msg": "Chain cached snapshot",
+          "pid": 815690,
+          "sequence": 1,
+          "sampled_at_monotonic_raw_ns": 182874682922914,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.010404397652791648,
+          "cpu_available": 0.38959560234720836,
+          "memory_available": 267993088,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874682945952,
+          "process": "business-2"
+        },
+        "node": {
+          "time": "2026-12-11T11:42:35.15216917+08:00",
+          "level": "DEBUG",
+          "msg": "Node accepted resource snapshot",
+          "pid": 815670,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "sequence": 1,
+          "cpu_available": 0.38959560234720836,
+          "memory_available": 267993088,
+          "sampled_at_monotonic_raw_ns": 182874682922914,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874683323867,
+          "process": "node"
+        }
+      }
+    },
+    "B": {
+      "business-1": {
+        "local": {
+          "time": "2026-12-11T11:42:35.339127935+08:00",
+          "level": "DEBUG",
+          "msg": "Chain cached snapshot",
+          "pid": 815678,
+          "sequence": 4,
+          "sampled_at_monotonic_raw_ns": 182874870246080,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.31367823790392785,
+          "cpu_available": 0.08632176209607217,
+          "memory_available": 267517952,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182874870282017,
+          "process": "business-1"
+        },
+        "node": {
+          "time": "2026-12-11T11:42:35.339350063+08:00",
+          "level": "DEBUG",
+          "msg": "Node accepted resource snapshot",
+          "pid": 815670,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "sequence": 4,
+          "cpu_available": 0.08632176209607217,
+          "memory_available": 267517952,
+          "sampled_at_monotonic_raw_ns": 182874870246080,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182874870502297,
+          "process": "node"
+        }
+      },
+      "business-2": {
+        "local": {
+          "time": "2026-12-11T11:42:35.253200616+08:00",
+          "level": "DEBUG",
+          "msg": "Chain cached snapshot",
+          "pid": 815690,
+          "sequence": 2,
+          "sampled_at_monotonic_raw_ns": 182874784331980,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.02079725410767463,
+          "cpu_available": 0.3792027458923254,
+          "memory_available": 267685888,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874784352338,
+          "process": "business-2"
+        },
+        "node": {
+          "time": "2026-12-11T11:42:35.253381378+08:00",
+          "level": "DEBUG",
+          "msg": "Node accepted resource snapshot",
+          "pid": 815670,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "sequence": 2,
+          "cpu_available": 0.3792027458923254,
+          "memory_available": 267685888,
+          "sampled_at_monotonic_raw_ns": 182874784331980,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874784535422,
+          "process": "node"
+        }
+      }
+    },
+    "placeholder": {
+      "time": "2026-12-11T11:42:35.359563865+08:00",
+      "level": "DEBUG",
+      "msg": "Chain Pool.TryEnqueue",
+      "pid": 815690,
+      "task_id": "chain-test-placeholder",
+      "func_name": "",
+      "session_id": "",
+      "data_addr": "",
+      "queue_length": 0,
+      "queue_capacity": 1,
+      "available_slots": 1,
+      "queue_length_after": 1,
+      "result": "Accepted",
+      "monotonic_raw_ns": 182874890711144,
+      "process": "business-2"
+    },
+    "C_pool_P1": {
+      "time": "2026-12-11T11:42:35.370299041+08:00",
+      "level": "DEBUG",
+      "msg": "Chain Pool inspected",
+      "pid": 815678,
+      "queue_capacity": 16,
+      "queue_length": 0,
+      "available_slots": 16,
+      "worker_busy": false,
+      "pending": 0,
+      "load_running": false,
+      "session_id": "",
+      "monotonic_raw_ns": 182874901445751,
+      "process": "business-1"
+    },
+    "C_pool_P2": {
+      "time": "2026-12-11T11:42:35.370294631+08:00",
+      "level": "DEBUG",
+      "msg": "Chain Pool inspected",
+      "pid": 815690,
+      "queue_capacity": 1,
+      "queue_length": 1,
+      "available_slots": 0,
+      "worker_busy": true,
+      "pending": 0,
+      "load_running": false,
+      "session_id": "",
+      "monotonic_raw_ns": 182874901445731,
+      "process": "business-2"
+    },
+    "C": {
+      "business-1": {
+        "local": {
+          "time": "2026-12-11T11:42:35.541209605+08:00",
+          "level": "DEBUG",
+          "msg": "Chain cached snapshot",
+          "pid": 815678,
+          "sequence": 6,
+          "sampled_at_monotonic_raw_ns": 182875072328718,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.014022584577218878,
+          "cpu_available": 0.38597741542278113,
+          "memory_available": 267214848,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182875072361765,
+          "process": "business-1"
+        },
+        "node": {
+          "time": "2026-12-11T11:42:35.541437132+08:00",
+          "level": "DEBUG",
+          "msg": "Node accepted resource snapshot",
+          "pid": 815670,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "sequence": 6,
+          "cpu_available": 0.38597741542278113,
+          "memory_available": 267214848,
+          "sampled_at_monotonic_raw_ns": 182875072328718,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182875072593104,
+          "process": "node"
+        }
+      },
+      "business-2": {
+        "local": {
+          "time": "2026-12-11T11:42:35.455821471+08:00",
+          "level": "DEBUG",
+          "msg": "Chain cached snapshot",
+          "pid": 815690,
+          "sequence": 4,
+          "sampled_at_monotonic_raw_ns": 182874986950889,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.019004608419783124,
+          "cpu_available": 0.3809953915802169,
+          "memory_available": 267120640,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874986976376,
+          "process": "business-2"
+        },
+        "node": {
+          "time": "2026-12-11T11:42:35.456022511+08:00",
+          "level": "DEBUG",
+          "msg": "Node accepted resource snapshot",
+          "pid": 815670,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "sequence": 4,
+          "cpu_available": 0.3809953915802169,
+          "memory_available": 267120640,
+          "sampled_at_monotonic_raw_ns": 182874986950889,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874987179128,
+          "process": "node"
+        }
+      }
+    }
+  },
+  "registered_outputs": [
+    {
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "owner_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "pid": 815678,
+      "start_ticks": 18287295,
+      "node_boot_id": "d005eb62-f597-47d4-b495-312fbf0f2393",
+      "config_digest": "6f4d1b1e9db93312beca349da7b64563260191f3964f8dd1d0bd3d9124b0bd9d",
+      "queue_generation": 2,
+      "capacity": 64,
+      "queue_state": "ACTIVE",
+      "subscription_state": "SUBSCRIBED"
+    },
+    {
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+      "owner_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+      "pid": 815690,
+      "start_ticks": 18287307,
+      "node_boot_id": "d005eb62-f597-47d4-b495-312fbf0f2393",
+      "config_digest": "6f4d1b1e9db93312beca349da7b64563260191f3964f8dd1d0bd3d9124b0bd9d",
+      "queue_generation": 3,
+      "capacity": 64,
+      "queue_state": "ACTIVE",
+      "subscription_state": "SUBSCRIBED"
+    }
+  ],
+  "settled_queues": [
+    {
+      "subscription_id": "7JWPRNR7KEFLOAWKJYUOH2IVG3",
+      "queue_id": "pq://v1/task-input",
+      "queue_generation": 1,
+      "mode": "OBSERVER",
+      "queue_state": "ACTIVE",
+      "capacity": 128,
+      "ready_count": 0,
+      "available_slots": 128,
+      "available_bytes": 524288,
+      "writable": true,
+      "event_sequence": 6
+    },
+    {
+      "subscription_id": "Z6RXTGCZJYYWZ26XRIG2OPKUQ7",
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "queue_generation": 2,
+      "mode": "OBSERVER",
+      "queue_state": "ACTIVE",
+      "capacity": 64,
+      "ready_count": 0,
+      "available_slots": 64,
+      "available_bytes": 262144,
+      "writable": true,
+      "event_sequence": 3
+    },
+    {
+      "subscription_id": "U6LJN36QMF3NDVCDAOYP2AXF35",
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+      "queue_generation": 3,
+      "mode": "OBSERVER",
+      "queue_state": "ACTIVE",
+      "capacity": 64,
+      "ready_count": 0,
+      "available_slots": 64,
+      "available_bytes": 262144,
+      "writable": true,
+      "event_sequence": 3
+    }
+  ],
+  "cleanup": {
+    "exit_codes": {
+      "queue": 0,
+      "node": 0,
+      "business-1": 0,
+      "business-2": 0
+    },
+    "cgroup_removed": true,
+    "sockets_removed": true,
+    "shm_names": [
+      "ph-chain-8qzp049m_control",
+      "ph-chain-8qzp049m_task_input",
+      "pheromone_output_5f3444346d614b8a8822cca065552f51e5006b055a60f6759b83d7b20885f3cf",
+      "pheromone_output_d394ba4b37eaedae2020e1915b73d592d60e4b0a085616067be0e0aa0749205c"
+    ],
+    "shm_removed": true,
+    "load_starts": 1,
+    "load_stops": 1
+  },
+  "tasks": {
+    "A": {
+      "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+      "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+      "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+      "source": "business-1",
+      "execution": "business-1",
+      "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "execution_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "input": 10,
+      "output": 11,
+      "execution_count": 1,
+      "timeline": [
+        {
+          "time": "2026-12-11T11:42:35.158495271+08:00",
+          "level": "DEBUG",
+          "msg": "Chain data committed",
+          "pid": 815678,
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "producer_task_id": "",
+          "producer_func": "",
+          "bucket": "input",
+          "key": "ready",
+          "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+          "values": [
+            10
+          ],
+          "monotonic_raw_ns": 182874689647345,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.158512809+08:00",
+          "level": "DEBUG",
+          "msg": "Chain EventTriggerNotify entered",
+          "pid": 815678,
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "producer_task_id": "",
+          "producer_func": "",
+          "bucket": "input",
+          "key": "ready",
+          "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+          "monotonic_raw_ns": 182874689669063,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.158545265+08:00",
+          "level": "DEBUG",
+          "msg": "Trigger matched",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+          "app_name": "chain",
+          "func_name": "A",
+          "so_name": "a.so",
+          "bucket": "input",
+          "key": "ready",
+          "trigger_name": "trigger_a",
+          "route_path": "TRIGGER",
+          "source_so_name": "",
+          "source_func_name": "",
+          "monotonic_raw_ns": 182874689701049,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.158565743+08:00",
+          "level": "DEBUG",
+          "msg": "Resource admission",
+          "pid": 815678,
+          "role": "source",
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "func_name": "A",
+          "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+          "passed": true,
+          "dimension": "",
+          "error": null,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.01802026858127918,
+          "cpu_available": 0.3819797314187208,
+          "memory_available": 267509760,
+          "sampled_at_monotonic_raw_ns": 182874668406340,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182874689716778,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.158598859+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Pool.TryEnqueue",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+          "func_name": "A",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+          "queue_length": 0,
+          "queue_capacity": 16,
+          "available_slots": 16,
+          "queue_length_after": 1,
+          "result": "Accepted",
+          "monotonic_raw_ns": 182874689754804,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.158662604+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker started",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+          "func_name": "A",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+          "monotonic_raw_ns": 182874689818309,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.158685801+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker calculated",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+          "func_name": "A",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+          "input": 10,
+          "output": 11,
+          "monotonic_raw_ns": 182874689842227,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.349268463+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker finished",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+          "func_name": "A",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+          "input": 10,
+          "output": 11,
+          "monotonic_raw_ns": 182874880427217,
+          "process": "business-1"
+        }
+      ],
+      "source_admission": {
+        "time": "2026-12-11T11:42:35.158565743+08:00",
+        "level": "DEBUG",
+        "msg": "Resource admission",
+        "pid": 815678,
+        "role": "source",
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "func_name": "A",
+        "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+        "passed": true,
+        "dimension": "",
+        "error": null,
+        "cpu_limit": 0.4,
+        "cpu_used": 0.01802026858127918,
+        "cpu_available": 0.3819797314187208,
+        "memory_available": 267509760,
+        "sampled_at_monotonic_raw_ns": 182874668406340,
+        "cpu_domains": [
+          "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+        ],
+        "memory_domains": [
+          "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+        ],
+        "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "monotonic_raw_ns": 182874689716778,
+        "process": "business-1"
+      },
+      "source_pool": {
+        "time": "2026-12-11T11:42:35.158598859+08:00",
+        "level": "DEBUG",
+        "msg": "Chain Pool.TryEnqueue",
+        "pid": 815678,
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+        "func_name": "A",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+        "queue_length": 0,
+        "queue_capacity": 16,
+        "available_slots": 16,
+        "queue_length_after": 1,
+        "result": "Accepted",
+        "monotonic_raw_ns": 182874689754804,
+        "process": "business-1"
+      },
+      "reason": "N/A",
+      "task_input": "N/A",
+      "transfer": "N/A",
+      "target_admission": "N/A",
+      "target_pool": "N/A",
+      "output_ack": "N/A",
+      "dispatch": "local",
+      "output_data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461"
+    },
+    "B": {
+      "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+      "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+      "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+      "source": "business-1",
+      "execution": "business-2",
+      "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "execution_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+      "input": 11,
+      "output": 13,
+      "execution_count": 1,
+      "timeline": [
+        {
+          "time": "2026-12-11T11:42:35.348287494+08:00",
+          "level": "DEBUG",
+          "msg": "Chain data committed",
+          "pid": 815678,
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+          "producer_func": "A",
+          "bucket": "a_result",
+          "key": "ready",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "values": [
+            11
+          ],
+          "monotonic_raw_ns": 182874879444956,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.348343468+08:00",
+          "level": "DEBUG",
+          "msg": "Chain EventTriggerNotify entered",
+          "pid": 815678,
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+          "producer_func": "A",
+          "bucket": "a_result",
+          "key": "ready",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "monotonic_raw_ns": 182874879501261,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.348363816+08:00",
+          "level": "DEBUG",
+          "msg": "Trigger matched",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "app_name": "chain",
+          "func_name": "B",
+          "so_name": "b.so",
+          "bucket": "a_result",
+          "key": "ready",
+          "trigger_name": "trigger_b",
+          "route_path": "TRIGGER",
+          "source_so_name": "a.so",
+          "source_func_name": "A",
+          "monotonic_raw_ns": 182874879520789,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.348383564+08:00",
+          "level": "DEBUG",
+          "msg": "Resource admission",
+          "pid": 815678,
+          "role": "source",
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "func_name": "B",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "passed": false,
+          "dimension": "cpu",
+          "error": null,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.31367823790392785,
+          "cpu_available": 0.08632176209607217,
+          "memory_available": 267517952,
+          "sampled_at_monotonic_raw_ns": 182874870246080,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182874879541667,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.349067833+08:00",
+          "level": "DEBUG",
+          "msg": "Queue Input written",
+          "pid": 815664,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "queue_id": "pq://v1/task-input",
+          "queue_generation": 1,
+          "accepted": true,
+          "monotonic_raw_ns": 182874880215456,
+          "process": "queue"
+        },
+        {
+          "time": "2026-12-11T11:42:35.350810934+08:00",
+          "level": "DEBUG",
+          "msg": "Node Input received",
+          "pid": 815670,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "delivery_id": "1:0:1:1",
+          "queue_id": "pq://v1/task-input",
+          "monotonic_raw_ns": 182874881965087,
+          "process": "node"
+        },
+        {
+          "time": "2026-12-11T11:42:35.350996155+08:00",
+          "level": "DEBUG",
+          "msg": "Node target selected",
+          "pid": 815670,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "score": 1.8960137294616268,
+          "target_snapshot": {
+            "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+            "node_boot_id": "d005eb62-f597-47d4-b495-312fbf0f2393",
+            "sequence": 2,
+            "sampled_at_monotonic_raw_ns": 182874784331980,
+            "cpu_available_cores": 0.3792027458923254,
+            "memory_available_bytes": 267685888,
+            "cpu_resource_domain_ids": [
+              "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+            ],
+            "memory_resource_domain_ids": [
+              "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+            ],
+            "cgroup_version": 2,
+            "cgroup_path": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307"
+          },
+          "monotonic_raw_ns": 182874882153731,
+          "process": "node"
+        },
+        {
+          "time": "2026-12-11T11:42:35.351262848+08:00",
+          "level": "DEBUG",
+          "msg": "Queue Transfer committed",
+          "pid": 815664,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "transfer_id": "pq://v1/task-input#1:0:1:1",
+          "source_delivery_id": "1:0:1:1",
+          "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "queue_generation": 3,
+          "status": "COMMITTED",
+          "monotonic_raw_ns": 182874882415367,
+          "process": "queue"
+        },
+        {
+          "time": "2026-12-11T11:42:35.351459298+08:00",
+          "level": "DEBUG",
+          "msg": "Node Transfer confirmed",
+          "pid": 815670,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "transfer_id": "pq://v1/task-input#1:0:1:1",
+          "status": "COMMITTED",
+          "monotonic_raw_ns": 182874882616609,
+          "process": "node"
+        },
+        {
+          "time": "2026-12-11T11:42:35.352237367+08:00",
+          "level": "DEBUG",
+          "msg": "Local Output received",
+          "pid": 815690,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "delivery_id": "3:0:1:1",
+          "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874883392668,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.352259416+08:00",
+          "level": "DEBUG",
+          "msg": "Resource admission",
+          "pid": 815690,
+          "role": "target",
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "func_name": "B",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "passed": true,
+          "dimension": "",
+          "error": null,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.02079725410767463,
+          "cpu_available": 0.3792027458923254,
+          "memory_available": 267685888,
+          "sampled_at_monotonic_raw_ns": 182874784331980,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874883417856,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.352300251+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Pool.TryEnqueue",
+          "pid": 815690,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "func_name": "B",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "queue_length": 0,
+          "queue_capacity": 1,
+          "available_slots": 1,
+          "queue_length_after": 1,
+          "result": "Accepted",
+          "monotonic_raw_ns": 182874883458652,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.352384552+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker started",
+          "pid": 815690,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "func_name": "B",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "monotonic_raw_ns": 182874883542925,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.35241816+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker calculated",
+          "pid": 815690,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "func_name": "B",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "input": 11,
+          "output": 13,
+          "monotonic_raw_ns": 182874883576812,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.352491172+08:00",
+          "level": "DEBUG",
+          "msg": "Queue Output acknowledged",
+          "pid": 815664,
+          "delivery_id": "3:0:1:1",
+          "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "queue_generation": 3,
+          "final_state": "ACKED",
+          "monotonic_raw_ns": 182874883648335,
+          "process": "queue"
+        },
+        {
+          "time": "2026-12-11T11:42:35.35269608+08:00",
+          "level": "DEBUG",
+          "msg": "Local Output ACK confirmed",
+          "pid": 815690,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "delivery_id": "3:0:1:1",
+          "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182874883782772,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.560498302+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker finished",
+          "pid": 815690,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "func_name": "B",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+          "input": 11,
+          "output": 13,
+          "monotonic_raw_ns": 182875091658865,
+          "process": "business-2"
+        }
+      ],
+      "source_admission": {
+        "time": "2026-12-11T11:42:35.348383564+08:00",
+        "level": "DEBUG",
+        "msg": "Resource admission",
+        "pid": 815678,
+        "role": "source",
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "func_name": "B",
+        "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+        "passed": false,
+        "dimension": "cpu",
+        "error": null,
+        "cpu_limit": 0.4,
+        "cpu_used": 0.31367823790392785,
+        "cpu_available": 0.08632176209607217,
+        "memory_available": 267517952,
+        "sampled_at_monotonic_raw_ns": 182874870246080,
+        "cpu_domains": [
+          "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+        ],
+        "memory_domains": [
+          "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+        ],
+        "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "monotonic_raw_ns": 182874879541667,
+        "process": "business-1"
+      },
+      "source_pool": "N/A",
+      "reason": "RESOURCE_INSUFFICIENT",
+      "task_input": {
+        "time": "2026-12-11T11:42:35.349067833+08:00",
+        "level": "DEBUG",
+        "msg": "Queue Input written",
+        "pid": 815664,
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+        "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "queue_id": "pq://v1/task-input",
+        "queue_generation": 1,
+        "accepted": true,
+        "monotonic_raw_ns": 182874880215456,
+        "process": "queue"
+      },
+      "transfer": {
+        "time": "2026-12-11T11:42:35.351262848+08:00",
+        "level": "DEBUG",
+        "msg": "Queue Transfer committed",
+        "pid": 815664,
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+        "transfer_id": "pq://v1/task-input#1:0:1:1",
+        "source_delivery_id": "1:0:1:1",
+        "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+        "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+        "queue_generation": 3,
+        "status": "COMMITTED",
+        "monotonic_raw_ns": 182874882415367,
+        "process": "queue"
+      },
+      "target_admission": {
+        "time": "2026-12-11T11:42:35.352259416+08:00",
+        "level": "DEBUG",
+        "msg": "Resource admission",
+        "pid": 815690,
+        "role": "target",
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "func_name": "B",
+        "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+        "passed": true,
+        "dimension": "",
+        "error": null,
+        "cpu_limit": 0.4,
+        "cpu_used": 0.02079725410767463,
+        "cpu_available": 0.3792027458923254,
+        "memory_available": 267685888,
+        "sampled_at_monotonic_raw_ns": 182874784331980,
+        "cpu_domains": [
+          "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+        ],
+        "memory_domains": [
+          "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+        ],
+        "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+        "monotonic_raw_ns": 182874883417856,
+        "process": "business-2"
+      },
+      "target_pool": {
+        "time": "2026-12-11T11:42:35.352300251+08:00",
+        "level": "DEBUG",
+        "msg": "Chain Pool.TryEnqueue",
+        "pid": 815690,
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+        "func_name": "B",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+        "queue_length": 0,
+        "queue_capacity": 1,
+        "available_slots": 1,
+        "queue_length_after": 1,
+        "result": "Accepted",
+        "monotonic_raw_ns": 182874883458652,
+        "process": "business-2"
+      },
+      "output_ack": {
+        "time": "2026-12-11T11:42:35.352491172+08:00",
+        "level": "DEBUG",
+        "msg": "Queue Output acknowledged",
+        "pid": 815664,
+        "delivery_id": "3:0:1:1",
+        "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+        "queue_generation": 3,
+        "final_state": "ACKED",
+        "monotonic_raw_ns": 182874883648335,
+        "process": "queue"
+      },
+      "cpu_stat_evidence": {
+        "phase": "B-cpu",
+        "process": "business-1",
+        "cgroup": "/sys/fs/cgroup/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "monotonic_raw_ns": 182874879025269,
+        "cpu_max": "40000 100000",
+        "usage_usec": 59685,
+        "delta_usage_usec": 13332,
+        "delta_ns": 41824238,
+        "cpu_used_cores": 0.3187625319079334,
+        "cpu_stat": "usage_usec 59685\nuser_usec 55666\nsystem_usec 4018\ncore_sched.force_idle_usec 0\nnr_periods 4\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0"
+      },
+      "dispatch": "cross-process",
+      "output_data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338"
+    },
+    "C": {
+      "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+      "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+      "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+      "source": "business-2",
+      "execution": "business-1",
+      "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+      "execution_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "input": 13,
+      "output": 16,
+      "execution_count": 1,
+      "timeline": [
+        {
+          "time": "2026-12-11T11:42:35.549155859+08:00",
+          "level": "DEBUG",
+          "msg": "Chain data committed",
+          "pid": 815690,
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "producer_func": "B",
+          "bucket": "b_result",
+          "key": "ready",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "values": [
+            13
+          ],
+          "monotonic_raw_ns": 182875080315704,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.549200083+08:00",
+          "level": "DEBUG",
+          "msg": "Chain EventTriggerNotify entered",
+          "pid": 815690,
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+          "producer_func": "B",
+          "bucket": "b_result",
+          "key": "ready",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "monotonic_raw_ns": 182875080359760,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.549227811+08:00",
+          "level": "DEBUG",
+          "msg": "Trigger matched",
+          "pid": 815690,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "app_name": "chain",
+          "func_name": "C",
+          "so_name": "c.so",
+          "bucket": "b_result",
+          "key": "ready",
+          "trigger_name": "trigger_c",
+          "route_path": "TRIGGER",
+          "source_so_name": "b.so",
+          "source_func_name": "B",
+          "monotonic_raw_ns": 182875080387718,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.549248868+08:00",
+          "level": "DEBUG",
+          "msg": "Resource admission",
+          "pid": 815690,
+          "role": "source",
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "func_name": "C",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "passed": true,
+          "dimension": "",
+          "error": null,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.019004608419783124,
+          "cpu_available": 0.3809953915802169,
+          "memory_available": 267120640,
+          "sampled_at_monotonic_raw_ns": 182874986950889,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "monotonic_raw_ns": 182875080409476,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.549280105+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Pool.TryEnqueue",
+          "pid": 815690,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "func_name": "C",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "queue_length": 1,
+          "queue_capacity": 1,
+          "available_slots": 0,
+          "queue_length_after": 1,
+          "result": "NoCapacity",
+          "monotonic_raw_ns": 182875080437853,
+          "process": "business-2"
+        },
+        {
+          "time": "2026-12-11T11:42:35.549595753+08:00",
+          "level": "DEBUG",
+          "msg": "Queue Input written",
+          "pid": 815664,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "queue_id": "pq://v1/task-input",
+          "queue_generation": 1,
+          "accepted": true,
+          "monotonic_raw_ns": 182875080750094,
+          "process": "queue"
+        },
+        {
+          "time": "2026-12-11T11:42:35.550135858+08:00",
+          "level": "DEBUG",
+          "msg": "Node Input received",
+          "pid": 815670,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "delivery_id": "1:0:2:1",
+          "queue_id": "pq://v1/task-input",
+          "monotonic_raw_ns": 182875081293065,
+          "process": "node"
+        },
+        {
+          "time": "2026-12-11T11:42:35.5503125+08:00",
+          "level": "DEBUG",
+          "msg": "Node target selected",
+          "pid": 815670,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "score": 1.9298870771139056,
+          "target_snapshot": {
+            "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+            "node_boot_id": "d005eb62-f597-47d4-b495-312fbf0f2393",
+            "sequence": 6,
+            "sampled_at_monotonic_raw_ns": 182875072328718,
+            "cpu_available_cores": 0.38597741542278113,
+            "memory_available_bytes": 267214848,
+            "cpu_resource_domain_ids": [
+              "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+            ],
+            "memory_resource_domain_ids": [
+              "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+            ],
+            "cgroup_version": 2,
+            "cgroup_path": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295"
+          },
+          "monotonic_raw_ns": 182875081472699,
+          "process": "node"
+        },
+        {
+          "time": "2026-12-11T11:42:35.550561064+08:00",
+          "level": "DEBUG",
+          "msg": "Queue Transfer committed",
+          "pid": 815664,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "transfer_id": "pq://v1/task-input#1:0:2:1",
+          "source_delivery_id": "1:0:2:1",
+          "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "queue_generation": 2,
+          "status": "COMMITTED",
+          "monotonic_raw_ns": 182875081719696,
+          "process": "queue"
+        },
+        {
+          "time": "2026-12-11T11:42:35.550689311+08:00",
+          "level": "DEBUG",
+          "msg": "Node Transfer confirmed",
+          "pid": 815670,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+          "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "transfer_id": "pq://v1/task-input#1:0:2:1",
+          "status": "COMMITTED",
+          "monotonic_raw_ns": 182875081848715,
+          "process": "node"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551134675+08:00",
+          "level": "DEBUG",
+          "msg": "Local Output received",
+          "pid": 815678,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "delivery_id": "2:0:1:1",
+          "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182875082293425,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551161892+08:00",
+          "level": "DEBUG",
+          "msg": "Resource admission",
+          "pid": 815678,
+          "role": "target",
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "func_name": "C",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "passed": true,
+          "dimension": "",
+          "error": null,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.014022584577218878,
+          "cpu_available": 0.38597741542278113,
+          "memory_available": 267214848,
+          "sampled_at_monotonic_raw_ns": 182875072328718,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182875082322712,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.55118409+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Pool.TryEnqueue",
+          "pid": 815678,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "func_name": "C",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "queue_length": 0,
+          "queue_capacity": 16,
+          "available_slots": 16,
+          "queue_length_after": 1,
+          "result": "Accepted",
+          "monotonic_raw_ns": 182875082345110,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551206778+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker started",
+          "pid": 815678,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "func_name": "C",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "monotonic_raw_ns": 182875082367438,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551254432+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker calculated",
+          "pid": 815678,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "func_name": "C",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "input": 13,
+          "output": 16,
+          "monotonic_raw_ns": 182875082403455,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551322325+08:00",
+          "level": "DEBUG",
+          "msg": "Queue Output acknowledged",
+          "pid": 815664,
+          "delivery_id": "2:0:1:1",
+          "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "queue_generation": 2,
+          "final_state": "ACKED",
+          "monotonic_raw_ns": 182875082482227,
+          "process": "queue"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551530824+08:00",
+          "level": "DEBUG",
+          "msg": "Local Output ACK confirmed",
+          "pid": 815678,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "delivery_id": "2:0:1:1",
+          "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182875082691598,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551558512+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker finished",
+          "pid": 815678,
+          "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "func_name": "C",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+          "input": 13,
+          "output": 16,
+          "monotonic_raw_ns": 182875082719695,
+          "process": "business-1"
+        }
+      ],
+      "source_admission": {
+        "time": "2026-12-11T11:42:35.549248868+08:00",
+        "level": "DEBUG",
+        "msg": "Resource admission",
+        "pid": 815690,
+        "role": "source",
+        "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "func_name": "C",
+        "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+        "passed": true,
+        "dimension": "",
+        "error": null,
+        "cpu_limit": 0.4,
+        "cpu_used": 0.019004608419783124,
+        "cpu_available": 0.3809953915802169,
+        "memory_available": 267120640,
+        "sampled_at_monotonic_raw_ns": 182874986950889,
+        "cpu_domains": [
+          "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+        ],
+        "memory_domains": [
+          "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58960"
+        ],
+        "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+        "monotonic_raw_ns": 182875080409476,
+        "process": "business-2"
+      },
+      "source_pool": {
+        "time": "2026-12-11T11:42:35.549280105+08:00",
+        "level": "DEBUG",
+        "msg": "Chain Pool.TryEnqueue",
+        "pid": 815690,
+        "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "func_name": "C",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+        "queue_length": 1,
+        "queue_capacity": 1,
+        "available_slots": 0,
+        "queue_length_after": 1,
+        "result": "NoCapacity",
+        "monotonic_raw_ns": 182875080437853,
+        "process": "business-2"
+      },
+      "reason": "POOL_NO_CAPACITY",
+      "task_input": {
+        "time": "2026-12-11T11:42:35.549595753+08:00",
+        "level": "DEBUG",
+        "msg": "Queue Input written",
+        "pid": 815664,
+        "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+        "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815690-18287307",
+        "queue_id": "pq://v1/task-input",
+        "queue_generation": 1,
+        "accepted": true,
+        "monotonic_raw_ns": 182875080750094,
+        "process": "queue"
+      },
+      "transfer": {
+        "time": "2026-12-11T11:42:35.550561064+08:00",
+        "level": "DEBUG",
+        "msg": "Queue Transfer committed",
+        "pid": 815664,
+        "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "transfer_id": "pq://v1/task-input#1:0:2:1",
+        "source_delivery_id": "1:0:2:1",
+        "target_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "queue_generation": 2,
+        "status": "COMMITTED",
+        "monotonic_raw_ns": 182875081719696,
+        "process": "queue"
+      },
+      "target_admission": {
+        "time": "2026-12-11T11:42:35.551161892+08:00",
+        "level": "DEBUG",
+        "msg": "Resource admission",
+        "pid": 815678,
+        "role": "target",
+        "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "func_name": "C",
+        "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+        "passed": true,
+        "dimension": "",
+        "error": null,
+        "cpu_limit": 0.4,
+        "cpu_used": 0.014022584577218878,
+        "cpu_available": 0.38597741542278113,
+        "memory_available": 267214848,
+        "sampled_at_monotonic_raw_ns": 182875072328718,
+        "cpu_domains": [
+          "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+        ],
+        "memory_domains": [
+          "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+        ],
+        "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "monotonic_raw_ns": 182875082322712,
+        "process": "business-1"
+      },
+      "target_pool": {
+        "time": "2026-12-11T11:42:35.55118409+08:00",
+        "level": "DEBUG",
+        "msg": "Chain Pool.TryEnqueue",
+        "pid": 815678,
+        "task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "func_name": "C",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+        "queue_length": 0,
+        "queue_capacity": 16,
+        "available_slots": 16,
+        "queue_length_after": 1,
+        "result": "Accepted",
+        "monotonic_raw_ns": 182875082345110,
+        "process": "business-1"
+      },
+      "output_ack": {
+        "time": "2026-12-11T11:42:35.551322325+08:00",
+        "level": "DEBUG",
+        "msg": "Queue Output acknowledged",
+        "pid": 815664,
+        "delivery_id": "2:0:1:1",
+        "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "queue_generation": 2,
+        "final_state": "ACKED",
+        "monotonic_raw_ns": 182875082482227,
+        "process": "queue"
+      },
+      "dispatch": "cross-process",
+      "output_data_addr": "mock://batch/18def8051373b1f95bba895ca2446324"
+    },
+    "D": {
+      "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+      "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+      "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+      "source": "business-1",
+      "execution": "business-1",
+      "source_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "execution_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+      "input": 16,
+      "output": 20,
+      "execution_count": 1,
+      "timeline": [
+        {
+          "time": "2026-12-11T11:42:35.5513737+08:00",
+          "level": "DEBUG",
+          "msg": "Chain data committed",
+          "pid": 815678,
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "producer_task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "producer_func": "C",
+          "bucket": "c_result",
+          "key": "ready",
+          "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+          "values": [
+            16
+          ],
+          "monotonic_raw_ns": 182875082534053,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.55138184+08:00",
+          "level": "DEBUG",
+          "msg": "Chain EventTriggerNotify entered",
+          "pid": 815678,
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "producer_task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+          "producer_func": "C",
+          "bucket": "c_result",
+          "key": "ready",
+          "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+          "monotonic_raw_ns": 182875082543082,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551392519+08:00",
+          "level": "DEBUG",
+          "msg": "Trigger matched",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+          "app_name": "chain",
+          "func_name": "D",
+          "so_name": "d.so",
+          "bucket": "c_result",
+          "key": "ready",
+          "trigger_name": "trigger_d",
+          "route_path": "TRIGGER",
+          "source_so_name": "c.so",
+          "source_func_name": "C",
+          "monotonic_raw_ns": 182875082552981,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551403096+08:00",
+          "level": "DEBUG",
+          "msg": "Resource admission",
+          "pid": 815678,
+          "role": "source",
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "func_name": "D",
+          "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+          "passed": true,
+          "dimension": "",
+          "error": null,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.014022584577218878,
+          "cpu_available": 0.38597741542278113,
+          "memory_available": 267214848,
+          "sampled_at_monotonic_raw_ns": 182875072328718,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+          ],
+          "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+          "monotonic_raw_ns": 182875082563970,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551530664+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Pool.TryEnqueue",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+          "func_name": "D",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+          "queue_length": 0,
+          "queue_capacity": 16,
+          "available_slots": 16,
+          "queue_length_after": 1,
+          "result": "Accepted",
+          "monotonic_raw_ns": 182875082691469,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.55156562+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker started",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+          "func_name": "D",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+          "monotonic_raw_ns": 182875082727095,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551631664+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker calculated",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+          "func_name": "D",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+          "input": 16,
+          "output": 20,
+          "monotonic_raw_ns": 182875082792719,
+          "process": "business-1"
+        },
+        {
+          "time": "2026-12-11T11:42:35.551755191+08:00",
+          "level": "DEBUG",
+          "msg": "Chain Worker finished",
+          "pid": 815678,
+          "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+          "func_name": "D",
+          "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+          "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+          "input": 16,
+          "output": 20,
+          "monotonic_raw_ns": 182875082916558,
+          "process": "business-1"
+        }
+      ],
+      "source_admission": {
+        "time": "2026-12-11T11:42:35.551403096+08:00",
+        "level": "DEBUG",
+        "msg": "Resource admission",
+        "pid": 815678,
+        "role": "source",
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "func_name": "D",
+        "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+        "passed": true,
+        "dimension": "",
+        "error": null,
+        "cpu_limit": 0.4,
+        "cpu_used": 0.014022584577218878,
+        "cpu_available": 0.38597741542278113,
+        "memory_available": 267214848,
+        "sampled_at_monotonic_raw_ns": 182875072328718,
+        "cpu_domains": [
+          "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+        ],
+        "memory_domains": [
+          "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:58915"
+        ],
+        "cgroup": "/ph-lat-regression.OysQuC/ph-chain-8qzp049m/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-815678-18287295",
+        "monotonic_raw_ns": 182875082563970,
+        "process": "business-1"
+      },
+      "source_pool": {
+        "time": "2026-12-11T11:42:35.551530664+08:00",
+        "level": "DEBUG",
+        "msg": "Chain Pool.TryEnqueue",
+        "pid": 815678,
+        "task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+        "func_name": "D",
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+        "queue_length": 0,
+        "queue_capacity": 16,
+        "available_slots": 16,
+        "queue_length_after": 1,
+        "result": "Accepted",
+        "monotonic_raw_ns": 182875082691469,
+        "process": "business-1"
+      },
+      "reason": "N/A",
+      "task_input": "N/A",
+      "transfer": "N/A",
+      "target_admission": "N/A",
+      "target_pool": "N/A",
+      "output_ack": "N/A",
+      "dispatch": "local",
+      "output_data_addr": "mock://batch/e3b3e62fe52ad388fd829bf985804cee"
+    }
+  },
+  "counts": {
+    "business_tasks": 4,
+    "duplicate_executions": 0,
+    "local_dispatches": 2,
+    "cpu_dispatches": 1,
+    "full_queue_dispatches": 1,
+    "data_errors": 0,
+    "transfers": 2,
+    "output_acks": 2
+  },
+  "final_result": 20,
+  "data": {
+    "input": {
+      "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+      "value": 10,
+      "commit": {
+        "time": "2026-12-11T11:42:35.158495271+08:00",
+        "level": "DEBUG",
+        "msg": "Chain data committed",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "",
+        "producer_func": "",
+        "bucket": "input",
+        "key": "ready",
+        "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+        "values": [
+          10
+        ],
+        "monotonic_raw_ns": 182874689647345,
+        "process": "business-1"
+      },
+      "notify": {
+        "time": "2026-12-11T11:42:35.158512809+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify entered",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "",
+        "producer_func": "",
+        "bucket": "input",
+        "key": "ready",
+        "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+        "monotonic_raw_ns": 182874689669063,
+        "process": "business-1"
+      },
+      "returned": {
+        "time": "2026-12-11T11:42:35.158629957+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify returned",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "",
+        "producer_func": "",
+        "bucket": "input",
+        "key": "ready",
+        "data_addr": "mock://batch/63ba71c9769f8aa4f2f540f2864212f9",
+        "monotonic_raw_ns": 182874689786512,
+        "process": "business-1"
+      }
+    },
+    "a_result": {
+      "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+      "value": 11,
+      "commit": {
+        "time": "2026-12-11T11:42:35.348287494+08:00",
+        "level": "DEBUG",
+        "msg": "Chain data committed",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+        "producer_func": "A",
+        "bucket": "a_result",
+        "key": "ready",
+        "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+        "values": [
+          11
+        ],
+        "monotonic_raw_ns": 182874879444956,
+        "process": "business-1"
+      },
+      "notify": {
+        "time": "2026-12-11T11:42:35.348343468+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify entered",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+        "producer_func": "A",
+        "bucket": "a_result",
+        "key": "ready",
+        "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+        "monotonic_raw_ns": 182874879501261,
+        "process": "business-1"
+      },
+      "returned": {
+        "time": "2026-12-11T11:42:35.349259254+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify returned",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:1",
+        "producer_func": "A",
+        "bucket": "a_result",
+        "key": "ready",
+        "data_addr": "mock://batch/a53bb170bbce0e90db119aac0905a461",
+        "monotonic_raw_ns": 182874880416508,
+        "process": "business-1"
+      }
+    },
+    "b_result": {
+      "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+      "value": 13,
+      "commit": {
+        "time": "2026-12-11T11:42:35.549155859+08:00",
+        "level": "DEBUG",
+        "msg": "Chain data committed",
+        "pid": 815690,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+        "producer_func": "B",
+        "bucket": "b_result",
+        "key": "ready",
+        "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+        "values": [
+          13
+        ],
+        "monotonic_raw_ns": 182875080315704,
+        "process": "business-2"
+      },
+      "notify": {
+        "time": "2026-12-11T11:42:35.549200083+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify entered",
+        "pid": 815690,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+        "producer_func": "B",
+        "bucket": "b_result",
+        "key": "ready",
+        "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+        "monotonic_raw_ns": 182875080359760,
+        "process": "business-2"
+      },
+      "returned": {
+        "time": "2026-12-11T11:42:35.549782654+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify returned",
+        "pid": 815690,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:2",
+        "producer_func": "B",
+        "bucket": "b_result",
+        "key": "ready",
+        "data_addr": "mock://batch/02a1a06b87a00171f4f2868dfe62f338",
+        "monotonic_raw_ns": 182875080941897,
+        "process": "business-2"
+      }
+    },
+    "c_result": {
+      "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+      "value": 16,
+      "commit": {
+        "time": "2026-12-11T11:42:35.5513737+08:00",
+        "level": "DEBUG",
+        "msg": "Chain data committed",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "producer_func": "C",
+        "bucket": "c_result",
+        "key": "ready",
+        "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+        "values": [
+          16
+        ],
+        "monotonic_raw_ns": 182875082534053,
+        "process": "business-1"
+      },
+      "notify": {
+        "time": "2026-12-11T11:42:35.55138184+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify entered",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "producer_func": "C",
+        "bucket": "c_result",
+        "key": "ready",
+        "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+        "monotonic_raw_ns": 182875082543082,
+        "process": "business-1"
+      },
+      "returned": {
+        "time": "2026-12-11T11:42:35.551554652+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify returned",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "b2628137-ddcb-4fb7-9fa1-7764efb6d034:1",
+        "producer_func": "C",
+        "bucket": "c_result",
+        "key": "ready",
+        "data_addr": "mock://batch/18def8051373b1f95bba895ca2446324",
+        "monotonic_raw_ns": 182875082715786,
+        "process": "business-1"
+      }
+    },
+    "d_result": {
+      "data_addr": "mock://batch/e3b3e62fe52ad388fd829bf985804cee",
+      "value": 20,
+      "commit": {
+        "time": "2026-12-11T11:42:35.551719585+08:00",
+        "level": "DEBUG",
+        "msg": "Chain data committed",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+        "producer_func": "D",
+        "bucket": "d_result",
+        "key": "ready",
+        "data_addr": "mock://batch/e3b3e62fe52ad388fd829bf985804cee",
+        "values": [
+          20
+        ],
+        "monotonic_raw_ns": 182875082880461,
+        "process": "business-1"
+      },
+      "notify": {
+        "time": "2026-12-11T11:42:35.551725315+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify entered",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+        "producer_func": "D",
+        "bucket": "d_result",
+        "key": "ready",
+        "data_addr": "mock://batch/e3b3e62fe52ad388fd829bf985804cee",
+        "monotonic_raw_ns": 182875082886680,
+        "process": "business-1"
+      },
+      "returned": {
+        "time": "2026-12-11T11:42:35.551732913+08:00",
+        "level": "DEBUG",
+        "msg": "Chain EventTriggerNotify returned",
+        "pid": 815678,
+        "session_id": "chain-51981a4f039142568a4c8d760ce98eb7",
+        "producer_task_id": "2a63ca7d-e52e-442e-95d1-e55ef9d061e4:3",
+        "producer_func": "D",
+        "bucket": "d_result",
+        "key": "ready",
+        "data_addr": "mock://batch/e3b3e62fe52ad388fd829bf985804cee",
+        "monotonic_raw_ns": 182875082894400,
+        "process": "business-1"
+      }
+    }
+  },
+  "status": "PASS",
+  "errors": {}
+}

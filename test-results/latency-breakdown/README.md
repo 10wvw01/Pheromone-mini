@@ -13,5 +13,10 @@
 ```bash
 round=test-results/latency-breakdown/formal/round-01
 task='从 task-latency.csv.gz 复制 TaskID'
-zgrep -F "$task" "$round"/task-latency.csv.gz "$round"/raw-traces/*.ndjson.gz
+zgrep -F "$task," "$round"/task-latency.csv.gz
+zgrep -F "\"task_id\":\"$task\"" "$round"/raw-traces/*.ndjson.gz
 ```
+
+正式入口用 `--trace-mode 1`，详细诊断用 `--trace-mode detail`。控制器为每个进程设置角色和独立的输出文件。
+直接启动组件时，可通过 `PHEROMONE_PERF_TRACE=1`（或 `detail`）及 `PHEROMONE_PERF_FILE=/path/to/process.ndjson` 启用，
+并使用 `PHEROMONE_PERF_CAPACITY` 指定进程缓冲区容量。正常退出时批量写入；中途强制终止可能来不及导出缓冲区。

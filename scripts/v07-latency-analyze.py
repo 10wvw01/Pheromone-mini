@@ -96,7 +96,7 @@ def table(path, rows):
     columns = list(dict.fromkeys(key for row in rows for key in row))
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "wt", newline="") as file:
-        writer = csv.DictWriter(file, columns)
+        writer = csv.DictWriter(file, columns, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 

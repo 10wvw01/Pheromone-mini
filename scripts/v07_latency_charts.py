@@ -59,7 +59,9 @@ def draw(root, formal, detail):
         ax.set_axisbelow(True)
         fig.text(.02, .02, note, fontsize=8, color="#455362")
         fig.tight_layout(rect=(0, .07, 1, 1))
-        fig.savefig(out / (name + ".svg"), metadata={"Date": None})
+        path = out / (name + ".svg")
+        fig.savefig(path, metadata={"Date": None})
+        path.write_text("\n".join(line.rstrip() for line in path.read_text().splitlines()) + "\n")
         plt.close(fig)
 
     def grouped(samples, funcs, keys, labels, title, name, note, size=(9, 4.6)):

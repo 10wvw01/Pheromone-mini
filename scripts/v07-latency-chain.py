@@ -174,7 +174,7 @@ class LatencyRound(ChainRound):
         with gzip.open(self.evidence / "sessions.ndjson.gz", "wt", compresslevel=4) as sessions, \
                 gzip.open(self.evidence / "resource-samples.csv.gz", "wt", newline="", compresslevel=4) as cpu:
             fields = ["session_id", "chain_index", "sample_phase", *self.samples[0].keys()]
-            cpu_writer = csv.DictWriter(cpu, fields)
+            cpu_writer = csv.DictWriter(cpu, fields, lineterminator="\n")
             cpu_writer.writeheader()
             for index in range(1, warmup + samples + 1):
                 status = "warmup" if index <= warmup else "measurement"

@@ -1,0 +1,33 @@
+# Development/E2E fixture only. Replace socket_group with deployment group.
+# Tests must isolate socket/lock/SHM names per concurrent test run.
+queue:
+  instance:
+    lock_path: /tmp/ph-chain-y5jbld_p/queue.lock
+    control_shm_name: /ph-chain-y5jbld_p_control
+    abi_version: 2
+  task_input:
+    capacity_slots: 128
+    max_inflight: 16
+    lease_duration_ms: 3000
+    renew_interval_ms: 500
+  task_output:
+    capacity_slots_per_process: 64
+    max_inflight_per_process: 8
+    lease_duration_ms: 3000
+    renew_interval_ms: 500
+  message:
+    max_payload_bytes: 4096
+    max_frame_bytes: 8192
+  transfer_journal:
+    capacity_records: 32
+  idempotency:
+    request_result_cache_entries_per_client: 64
+    request_result_retention_ms: 30000
+    max_outstanding_requests_per_client: 16
+    max_request_sequence_window: 64
+    max_client_instances: 16
+  ipc:
+    socket_path: /tmp/ph-chain-y5jbld_p/queue.sock
+    socket_dir_mode: "0700"
+    socket_mode: "0600"
+    socket_group: root

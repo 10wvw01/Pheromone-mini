@@ -1,0 +1,120 @@
+{
+  "case": "E2E-CHAIN-01",
+  "os_release": {
+    "NAME": "Ubuntu",
+    "ID": "ubuntu",
+    "PRETTY_NAME": "Ubuntu 24.04.4 LTS",
+    "VERSION_ID": "24.04",
+    "VERSION": "24.04.4 LTS (Noble Numbat)",
+    "VERSION_CODENAME": "noble",
+    "ID_LIKE": "debian",
+    "HOME_URL": "https://www.ubuntu.com/",
+    "SUPPORT_URL": "https://help.ubuntu.com/",
+    "BUG_REPORT_URL": "https://bugs.launchpad.net/ubuntu/",
+    "PRIVACY_POLICY_URL": "https://www.ubuntu.com/legal/terms-and-policies/privacy-policy",
+    "UBUNTU_CODENAME": "noble",
+    "LOGO": "ubuntu-logo"
+  },
+  "kernel": "6.8.0-138-generic",
+  "architecture": "x86_64",
+  "cpu_model": "AMD EPYC 9754 128-Core Processor",
+  "logical_cpus": 2,
+  "allowed_cpus": [
+    0,
+    1
+  ],
+  "memory_bytes": {
+    "MemTotal": 3837673472,
+    "MemAvailable": 3100553216
+  },
+  "go": "go version go1.24.13 linux/amd64",
+  "commit": "c19890809461cf3a4264527a6713358b7bd2508d",
+  "git_status": [
+    " M api/api.go",
+    " M cmd/business-process/chain_linux.go",
+    " M cmd/business-process/main.go",
+    " M cmd/node-scheduler/main.go",
+    " M cmd/queue-process/main.go",
+    " M internal/engine/engine.go",
+    " M internal/engine/local_linux.go",
+    " M internal/engine/local_queue_linux.go",
+    " M internal/engine/router.go",
+    " M internal/ipc/clock_linux.go",
+    " M internal/ipc/connection.go",
+    " M internal/ipc/server.go",
+    " M internal/node/watcher_linux.go",
+    " M internal/queue/client_linux.go",
+    " M internal/queue/delivery_storage_linux.go",
+    " M internal/queue/input_writer_linux.go",
+    " M internal/queue/lane_abi_linux.go",
+    " M internal/queue/lane_decision_linux.go",
+    " M internal/queue/service_dispatch_linux.go",
+    " M internal/queue/service_linux.go",
+    " M internal/queue/subscription_linux.go",
+    " M internal/queue/transfer_linux.go",
+    " M internal/resource/base_linux.go",
+    " M internal/resource/sample.go",
+    " M scripts/v07-chain.py",
+    " M scripts/v07.sh"
+  ],
+  "cgroup_version": 2,
+  "delegated_path": "/sys/fs/cgroup/ph-lat-smoke.wuP49f",
+  "ancestor_domains": {
+    "/sys/fs/cgroup/ph-lat-smoke.wuP49f": {
+      "cpu.max": "max 100000",
+      "cpu.stat": "usage_usec 0\nuser_usec 0\nsystem_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.max": "max",
+      "memory.current": "0",
+      "cgroup.controllers": "cpu memory pids",
+      "cgroup.subtree_control": "cpu memory"
+    },
+    "/sys/fs/cgroup": {
+      "cpu.stat": "usage_usec 7022776000\nuser_usec 5027723000\nsystem_usec 1995053000\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "cpuset.cpus.effective": "0-1",
+      "cgroup.controllers": "cpuset cpu io memory hugetlb pids rdma misc",
+      "cgroup.subtree_control": "cpu memory pids"
+    },
+    "/sys/fs/cgroup/system.slice/tat_agent.service": {
+      "cpu.stat": "usage_usec 3385904029\nuser_usec 3067951739\nsystem_usec 317952290\ncore_sched.force_idle_usec 0",
+      "memory.max": "max",
+      "memory.current": "3022323712",
+      "cgroup.controllers": "memory pids",
+      "cgroup.subtree_control": ""
+    },
+    "/sys/fs/cgroup/system.slice": {
+      "cpu.max": "max 100000",
+      "cpu.stat": "usage_usec 5926689036\nuser_usec 4466519067\nsystem_usec 1460169968\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.max": "max",
+      "memory.current": "3272704000",
+      "cgroup.controllers": "cpu memory pids",
+      "cgroup.subtree_control": "memory pids"
+    }
+  },
+  "requested_cpu_max": "40000 100000",
+  "requested_memory_max": "268435456",
+  "pool_capacities": {
+    "business-1": 16,
+    "business-2": 1
+  },
+  "run_id": "2db05b95030c47ffac41c5b610b7d2ef",
+  "started": "2026-12-11T03:10:00.293449+00:00",
+  "mode": "detail",
+  "capacity": 131072,
+  "planned": {
+    "warmup": 3,
+    "samples": 10,
+    "rounds": 1
+  },
+  "baseline_commit": "c19890809461cf3a4264527a6713358b7bd2508d",
+  "node_boot_id": "d005eb62-f597-47d4-b495-312fbf0f2393",
+  "go_env": {
+    "GOMAXPROCS": "2",
+    "GOGC": null,
+    "GOMEMLIMIT": null,
+    "GODEBUG": null
+  },
+  "governors": {},
+  "loadavg_before": "0.39 0.32 0.19 3/239 797363",
+  "finished": "2026-12-11T03:10:06.116594+00:00",
+  "loadavg_after": "0.44 0.33 0.20 4/239 797424"
+}

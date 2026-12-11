@@ -136,7 +136,6 @@ class LatencyRound(ChainRound):
             for index in range(1, warmup + samples + 1):
                 status = "warmup" if index <= warmup else "measurement"
                 self.session = f"chain-{uuid.uuid4().hex}"
-                self.placeholder = f"chain-test-placeholder:{self.session}"
                 self.samples = []
                 self.control_records = []
                 self.records = startup + [r for r in self.records if r["msg"] in {
@@ -147,10 +146,7 @@ class LatencyRound(ChainRound):
                 counts[status]["attempted"] += 1
                 fatal = False
                 try:
-                    for name in BUSINESSES:
-                        self.control(name, "begin")
-                    for name in BUSINESSES:
-                        self.wait_event("Chain session ready", name, session_id=self.session)
+                    self.begin_session()
                     self.execute_chain()
                     self.settle_workers()
                 except (Exception, KeyboardInterrupt):

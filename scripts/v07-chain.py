@@ -145,7 +145,6 @@ class ChainRound:
         self.children, self.offsets, self.leaves = {}, {}, {}
         self.records, self.samples, self.previous_cpu = [], [], {}
         self.session = f"chain-{uuid.uuid4().hex}"
-        self.placeholder = "chain-test-placeholder"
         self.shm_fd = None
         self.control_records = []
         self.clock_domain = clock_namespaces(os.getpid())
@@ -253,10 +252,18 @@ class ChainRound:
 
     def execute(self):
         self.prepare()
+        self.begin_session()
         self.execute_chain()
         self.settle_workers()
         self.validate()
         self.reclaim_data()
+
+    def begin_session(self):
+        self.placeholder = f"chain-test-placeholder:{self.session}"
+        for name in BUSINESSES:
+            self.control(name, "begin")
+        for name in BUSINESSES:
+            self.wait_event("Chain session ready", name, session_id=self.session)
 
     def prepare(self):
         self.leaf_parent.mkdir()

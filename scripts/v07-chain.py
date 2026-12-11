@@ -5,6 +5,7 @@ import csv
 import hashlib
 import json
 import math
+import mmap
 import os
 import pathlib
 import platform
@@ -12,6 +13,7 @@ import runpy
 import shutil
 import signal
 import subprocess
+import struct
 import tempfile
 import time
 import traceback
@@ -125,6 +127,7 @@ class ChainRound:
         self.records, self.samples, self.previous_cpu = [], [], {}
         self.session = f"chain-{uuid.uuid4().hex}"
         self.placeholder = "chain-test-placeholder"
+        self.shm_fd = None
         self.phase = "prepare"
         self.result = {"round": number, "session_id": self.session, "run_dir": str(run),
                        "processes": {}, "checks": {check: "PENDING" for check in CHECKS}, "gates": {}}
@@ -216,7 +219,8 @@ class ChainRound:
 
     def start(self, name, *args):
         env = {"PHEROMONE_PERF_ROLE": name, "PHEROMONE_PERF_FILE": str(self.run / f"{name}.ndjson")}
-        child = self.deploy.start(ROLES[name], name, *args, env=env)
+        fds = (self.shm_fd,) if name in BUSINESSES else ()
+        child = self.deploy.start(ROLES[name], name, *args, env=env, pass_fds=fds)
         self.children[name] = child
         self.result["processes"][name] = identify_process(child.pid)
 
@@ -239,8 +243,11 @@ class ChainRound:
         self.deploy.socket("node.sock")
 
         self.phase = "warm"
+        self.shm_fd = os.memfd_create("pheromone-chain-data", os.MFD_CLOEXEC)
+        self.result["data_backend"] = "memfd/MAP_SHARED"
         for name, capacity in BUSINESSES.items():
-            self.start(name, "--chain", "--data-dir", str(self.run / "data"), "--pool-capacity", str(capacity))
+            init = ("--shm-init",) if name == "business-1" else ()
+            self.start(name, "--chain", "--shm-fd", str(self.shm_fd), *init, "--pool-capacity", str(capacity))
             registration = self.wait_event("Local registered", name)
             self.wait_event("Local process state", name, state="READY")
             self.wait_event("Chain pool ready", name, queue_capacity=capacity, queue_length=0, workers=1)
@@ -497,8 +504,8 @@ class ChainRound:
             tokens = {x["data_addr"] for x in (commit, notify, returned)}
             need(len(tokens) == 1 and commit["values"] == [value], (commit, notify, returned))
             token = tokens.pop()
-            blob = (self.run / "data" / token.removeprefix("mock://batch/")).read_text()
-            need(json.loads(blob) == [value], (token, blob))
+            blob = self.read_shm(token)
+            need(blob == value, (token, blob))
             producer = funcs[i - 1] if i else ""
             need(commit["producer_func"] == producer and commit["producer_task_id"] == (tasks[producer]["task_id"] if i else ""),
                  commit)
@@ -533,18 +540,54 @@ class ChainRound:
                         "transfers": 2, "output_acks": 2}, counts)
         checks[self.phase] = "PASS"
 
+    def read_shm(self, token):
+        # Independent read-only mapping, not a value echoed from producer logs.
+        need(token.startswith("shm://v1/"), token)
+        slot, gen, key, length, bucket = struct.unpack("<IIQII", bytes.fromhex(token.removeprefix("shm://v1/")))
+        with mmap.mmap(self.shm_fd, 0, access=mmap.ACCESS_READ) as region:
+            magic, version = struct.unpack_from("<IH", region, 0)
+            slot_size, slot_count, bucket_count, ring_cap = struct.unpack_from("<IIII", region, 8)
+            stride, slots_off, total = (struct.unpack_from("<Q", region, off)[0] for off in (24, 56, 64))
+            need((magic, version, slot_size, slot_count, bucket_count, ring_cap) ==
+                 (0x53484D50, 1, 64, 32, 8, 16), "invalid business SHM ABI")
+            need(total == len(region) and slot < slot_count and bucket < bucket_count and length == 8, token)
+            off = slots_off + slot * stride
+            state, actual_gen, actual_key, actual_bucket, actual_len = struct.unpack_from("<IIQII", region, off)
+            need((state, actual_gen, actual_key, actual_bucket, actual_len) == (3, gen, key, bucket, length), token)
+            return struct.unpack_from("<q", region, off + 64)[0]
+
+    def reclaim_data(self):
+        refs = [entry["data_addr"] for entry in self.result["data"].values()]
+        self.control("business-1", "reclaim-data", session_id=self.session, refs=refs)
+        record = self.wait_event("Chain SHM reclaimed", "business-1", session_id=self.session)
+        need(record["free_slots"] == 32 and record["alloc_fail"] == 0 and
+             record["ring_full"] == 0 and record["double_free"] == 0, record)
+        with mmap.mmap(self.shm_fd, 0, access=mmap.ACCESS_READ) as region:
+            stride, slots_off = (struct.unpack_from("<Q", region, off)[0] for off in (24, 56))
+            for token in refs:
+                slot, gen = struct.unpack_from("<II", bytes.fromhex(token.removeprefix("shm://v1/")))
+                need(struct.unpack_from("<II", region, slots_off + slot * stride) == (0, (gen + 1) & 0xffffffff),
+                     f"slot was not reclaimed: {token}")
+        self.result["data_reclaim"] = record
+
+    def close_data(self):
+        if self.shm_fd is not None:
+            os.close(self.shm_fd)
+            self.shm_fd = None
+
     def save(self):
         for file in self.run.iterdir():
             if file.suffix in {".json", ".yaml", ".log", ".ndjson"} and file.is_file():
                 shutil.copyfile(file, self.evidence / file.name)
-        if (self.run / "data").is_dir():
-            shutil.copytree(self.run / "data", self.evidence / "data", copy_function=shutil.copyfile)
         if self.samples:
             with (self.evidence / "cpu-samples.csv").open("w", newline="") as file:
                 writer = csv.DictWriter(file, self.samples[0].keys())
                 writer.writeheader()
                 writer.writerows(self.samples)
-        write_json(self.evidence / "result.json", self.result)
+        try:
+            write_json(self.evidence / "result.json", self.result)
+        finally:
+            self.close_data()
 
 
 def ordered(*records):

@@ -74,12 +74,12 @@ class Deployment:
         self.raw_id = uuid.uuid4().hex
         self.raw_sequence = 0
 
-    def start(self, role, name, *args, env=None, input_file=None):
+    def start(self, role, name, *args, env=None, input_file=None, pass_fds=()):
         with (self.run / f"{name}.log").open("w") as log:
             p = subprocess.Popen(
                 [str(self.run / role), *args],
                 stdin=(input_file if input_file is not None else subprocess.PIPE) if role == "business-process" else subprocess.DEVNULL,
-                stdout=log, stderr=subprocess.STDOUT, env=dict(self.env, **(env or {})), text=True,
+                stdout=log, stderr=subprocess.STDOUT, env=dict(self.env, **(env or {})), text=True, pass_fds=pass_fds,
             )
         self.processes.append(p)
         print(f"{name} PID={p.pid}", flush=True)

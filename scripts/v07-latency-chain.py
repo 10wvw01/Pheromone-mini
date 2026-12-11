@@ -203,18 +203,17 @@ class LatencyRound(ChainRound):
                 else:
                     try:
                         self.validate()
+                        self.reclaim_data()
                         self.result["status"] = "PASS"
                         counts[status]["functional_pass"] += 1
                     except Exception:
+                        fatal = True
                         self.result.update(status="FAIL", failure_phase=self.phase, error=traceback.format_exc())
                 self.result["control"] = self.control_records
                 payload = {key: value for key, value in self.result.items() if key not in persistent}
                 sessions.write(json.dumps(payload, allow_nan=False, separators=(",", ":")) + "\n")
                 cpu_writer.writerows(dict(s, session_id=self.session, chain_index=index, sample_phase=status)
                                      for s in self.samples)
-                if not fatal:
-                    for entry in self.result.get("data", {}).values():
-                        (self.run / "data" / entry["data_addr"].removeprefix("mock://batch/")).unlink()
                 if index % 25 == 0 or index in (warmup, warmup + samples) or self.result["status"] != "PASS":
                     sessions.flush()
                     cpu.flush()
@@ -230,7 +229,10 @@ class LatencyRound(ChainRound):
     def close(self):
         if self.observer is not None:
             self.observer.close()
-        super().close()
+        try:
+            super().close()
+        finally:
+            self.close_data()
         self.result["cleanup"].update(load_starts=self.load_counts["Chain CPU load started"],
                                       load_stops=self.load_counts["Chain CPU load stopped"])
         need(self.result["cleanup"]["load_starts"] == self.result["cleanup"]["load_stops"],
@@ -246,8 +248,6 @@ class LatencyRound(ChainRound):
                 shutil.copyfile(file, configs / file.name)
             elif file.suffix in {".log", ".ndjson"}:
                 compress(file, traces / (file.name + ".gz"))
-        if (self.run / "data").exists() and any((self.run / "data").iterdir()):
-            shutil.copytree(self.run / "data", self.evidence / "unsettled-data")
 
 
 def main():

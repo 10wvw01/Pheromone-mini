@@ -67,4 +67,4 @@ E2E-CHAIN-01 使用独立的 cgroup v2 委派目录与四个 Linux 进程，验�
 
 ### SHM Pool / DataSDK 改造分支
 
-本分支从 `feature/v07-latency-breakdown` 派生。A/B/C/D 每个任务实际循环累加 1～20000，输出为输入加 200010000（初始输入 10，最终 800040010）。T23～T24 保持纯函数体计时。原 test-results 与原验收文档均为历史基线，不代表本分支的性能。当前共享内存数据面尚未接入；详细范围与待确认项见 [改造设计草案](docs/V0.7-shm-pool-datasdk-plan.md)。
+本分支从 `feature/v07-latency-breakdown` 派生。A/B/C/D 每个任务实际循环累加 1～20000，输出为输入加 200010000（初始输入 10，最终 800040010）。T23～T24 保持纯函数体计时。原 test-results 与原验收文档均为历史基线，不代表本分支的性能。Chain 模式已接入 M02/M03 `shm` 包：控制器创建匿名 memfd，两个业务进程共享 MAP_SHARED 映射，业务数据不再逐对象写文件。非 Chain 模式继续使用旧 MockDataSDK。具体接口、适配边界与验证命令见 [改造设计](docs/V0.7-shm-pool-datasdk-plan.md)。本分支尚未完成正式实机性能验收。

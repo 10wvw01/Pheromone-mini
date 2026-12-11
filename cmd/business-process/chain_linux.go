@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -20,12 +21,14 @@ import (
 	"triggerEngine/internal/contract"
 	"triggerEngine/internal/ipc"
 	"triggerEngine/internal/resource"
-	"triggerEngine/testsupport/mockdatasdk"
+	"triggerEngine/shm"
 )
 
 const chainPlaceholder = "chain-test-placeholder"
 
 const chainSumLimit int64 = 20000
+
+var chainDataConfig = shm.PoolConfig{SlotSize: 64, SlotCount: 32, BucketCount: 8, RingCap: 16}
 
 // chainSum performs the actual loop for each task, rather than using a
 // precomputed arithmetic-series constant. Keep the loop inside T23–T24.
@@ -104,13 +107,15 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 }
 
 type chainFixture struct {
-	store   *mockdatasdk.Store
-	log     *slog.Logger
-	probe   *resource.Linux
-	pool    *chainPool
-	active  atomic.Pointer[chainSession]
-	pending func() int
-	load    chan bool
+	dataPool *shm.ShmPool
+	sdk      *shm.DataSdk
+	sequence atomic.Uint64
+	log      *slog.Logger
+	probe    *resource.Linux
+	pool     *chainPool
+	active   atomic.Pointer[chainSession]
+	pending  func() int
+	load     chan bool
 }
 
 type chainSession struct {
@@ -128,9 +133,9 @@ func newChainSession(id string) *chainSession {
 	}}
 }
 
-func newChainFixture(store *mockdatasdk.Store, log *slog.Logger, probe *resource.Linux, capacity int) *chainFixture {
+func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Linux, capacity int) *chainFixture {
 	fixture := &chainFixture{
-		store: store, log: log, probe: probe,
+		dataPool: dataPool, sdk: shm.NewDataSdk(dataPool), log: log, probe: probe,
 		pool: &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan struct{}, 1), log: log},
 		load: make(chan bool),
 	}
@@ -192,8 +197,9 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 	session := f.active.Load()
 	for lines.Scan() {
 		var cmd struct {
-			Action string `json:"action"`
-			Gate   string `json:"gate"`
+			Action string   `json:"action"`
+			Gate   string   `json:"gate"`
+			Refs   []string `json:"refs"`
 			submission
 		}
 		err := json.Unmarshal(lines.Bytes(), &cmd)
@@ -249,6 +255,29 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 				result := f.pool.TryEnqueue(contract.TaskInvocation{TaskID: id, SessionID: session.id})
 				if result != contract.EnqueueAccepted {
 					err = fmt.Errorf("placeholder rejected by pool: %v", result)
+				}
+			case "reclaim-data":
+				f.pool.mu.Lock()
+				idle := !f.pool.busy && len(f.pool.tasks) == 0
+				f.pool.mu.Unlock()
+				if !idle || f.pending() != 0 || len(cmd.Refs) != 5 {
+					err = fmt.Errorf("data reclaim requires a settled five-object chain")
+					break
+				}
+				for _, token := range cmd.Refs {
+					var ref shm.ObjRef
+					ref, err = shm.ParseObjRef(token)
+					if err == nil {
+						err = f.sdk.Consume(&ref)
+					}
+					if err != nil {
+						break
+					}
+				}
+				if err == nil {
+					stats := f.sdk.Stats()
+					ipc.Trace(f.log, "Chain SHM reclaimed", "session_id", session.id, "free_slots", stats.FreeSlots,
+						"alloc_fail", stats.AllocFail, "ring_full", stats.RingFull, "double_free", stats.DoubleFree)
 				}
 			case "inspect-pool":
 				f.pool.mu.Lock()
@@ -308,13 +337,22 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	ipc.Trace(log, "Chain Worker started")
 	record := perftrace.Task(task)
 	perftrace.Detail("worker.read_start", record)
-	values, err := f.store.Read(task.DataAddr)
+	ref, err := shm.ParseObjRef(task.DataAddr)
 	if err != nil {
 		return err
 	}
-	if len(values) != 1 {
-		return fmt.Errorf("expected one chain value, got %d", len(values))
+	if err := f.sdk.Pin(&ref); err != nil {
+		return err
 	}
+	defer f.sdk.Unpin(&ref)
+	payload, err := f.sdk.Get(&ref)
+	if err != nil {
+		return err
+	}
+	if len(payload) != 8 {
+		return fmt.Errorf("expected one int64, got %d bytes", len(payload))
+	}
+	input := int64(binary.LittleEndian.Uint64(payload))
 	var result int64
 	var bucket, gate string
 	perftrace.Mark("T23", record)
@@ -330,9 +368,9 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	default:
 		return fmt.Errorf("unknown chain function %q", task.FuncName)
 	}
-	result = values[0] + chainSum(chainSumLimit)
+	result = input + chainSum(chainSumLimit)
 	perftrace.Mark("T24", record)
-	ipc.Trace(log, "Chain Worker calculated", "input", values[0], "output", result)
+	ipc.Trace(log, "Chain Worker calculated", "input", input, "output", result)
 	if gate != "" {
 		if err := f.barrier(ctx, gate, log, task); err != nil {
 			return err
@@ -347,37 +385,57 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 			return err
 		}
 	}
-	ipc.Trace(log, "Chain Worker finished", "input", values[0], "output", result)
+	ipc.Trace(log, "Chain Worker finished", "input", input, "output", result)
 	return nil
 }
 
 func (f *chainFixture) publish(input submission, task contract.TaskInvocation) error {
-	start := perftrace.Now()
-	token, err := f.store.Commit(input.Values)
-	committed := perftrace.Now()
-	if err != nil {
+	if len(input.Values) != 1 {
+		return fmt.Errorf("chain data requires exactly one int64")
+	}
+	var payload [8]byte
+	binary.LittleEndian.PutUint64(payload[:], uint64(input.Values[0]))
+	// Numeric physical bucket routing is separate from the named App trigger.
+	// This fixture has one publisher per causal edge; the hook drains the
+	// just-published ring entry before making the task visible.
+	key := uint64(os.Getpid())<<32 | f.sequence.Add(1)
+	var hookErr error
+	var start uint64
+	writer := shm.NewDataSdkWithHook(f.dataPool, shm.WriteHookFunc(func(ref *shm.ObjRef, _ *shm.DataSdk) {
+		committed := perftrace.Now()
+		token := ref.String()
+		record := perftrace.Record{Session: input.SessionID, App: input.App, Data: token, Producer: task.TaskID, Result: input.Bucket}
+		if task.TaskID != "" {
+			output := perftrace.Task(task)
+			output.Data = token
+			perftrace.Save(committed, "T25", output)
+		}
+		if input.Bucket != "d_result" {
+			perftrace.Save(start, "T01", record)
+			perftrace.Save(committed, "T02", record)
+		}
+		idx, ok := f.dataPool.PopBucket(ref.Bucket)
+		if !ok || idx != ref.Slot {
+			hookErr = fmt.Errorf("unexpected SHM bucket entry for %s", token)
+			return
+		}
+		log := f.log.With("session_id", input.SessionID, "producer_task_id", task.TaskID, "producer_func", task.FuncName,
+			"bucket", input.Bucket, "key", input.Key, "data_addr", token)
+		ipc.Trace(log, "Chain data committed", "values", input.Values)
+		ipc.Trace(log, "Chain EventTriggerNotify entered")
+		hookErr = api.EventTriggerNotify(api.DataReadyEvent{AppName: input.App, Bucket: input.Bucket, Key: input.Key,
+			SessionID: input.SessionID, DataAddr: token}, api.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName})
+		if hookErr == nil {
+			ipc.Trace(log, "Chain EventTriggerNotify returned")
+		}
+	}))
+	start = perftrace.Now()
+	if _, err := writer.Put(key, payload[:]); err != nil {
 		return err
 	}
-	record := perftrace.Record{Session: input.SessionID, App: input.App, Data: token, Producer: task.TaskID, Result: input.Bucket}
-	if task.TaskID != "" {
-		output := perftrace.Task(task)
-		output.Data = token
-		perftrace.Save(committed, "T25", output)
-	}
-	if input.Bucket != "d_result" {
-		perftrace.Save(start, "T01", record)
-		perftrace.Save(committed, "T02", record)
-	}
-	log := f.log.With("session_id", input.SessionID, "producer_task_id", task.TaskID, "producer_func", task.FuncName,
-		"bucket", input.Bucket, "key", input.Key, "data_addr", token)
-	ipc.Trace(log, "Chain data committed", "values", input.Values)
-	ipc.Trace(log, "Chain EventTriggerNotify entered")
-	err = api.EventTriggerNotify(api.DataReadyEvent{AppName: input.App, Bucket: input.Bucket, Key: input.Key,
-		SessionID: input.SessionID, DataAddr: token}, api.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName})
-	if err == nil {
-		ipc.Trace(log, "Chain EventTriggerNotify returned")
-	}
-	return err
+	// The hook has no error return in M03. Preserve trigger errors explicitly;
+	// do not recycle a potentially dispatched object on ambiguous failure.
+	return hookErr
 }
 
 func (f *chainFixture) cpuLoad(ctx context.Context) {

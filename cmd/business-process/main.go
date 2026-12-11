@@ -21,6 +21,7 @@ import (
 	"triggerEngine/internal/resource"
 	"triggerEngine/internal/timing"
 	"triggerEngine/internal/wiring"
+	"triggerEngine/shm"
 	"triggerEngine/testsupport/mockdatasdk"
 )
 
@@ -57,25 +58,40 @@ func main() {
 	dataDir := flag.String("data-dir", "", "Shared mock Data SDK directory")
 	capacity := flag.Int("pool-capacity", 16, "Mock Task Pool capacity; zero always returns NoCapacity")
 	chain := flag.Bool("chain", false, "Run the synchronized E2E chain fixture")
+	shmFD := flag.Int("shm-fd", -1, "Inherited business data SHM descriptor (chain mode)")
+	shmInit := flag.Bool("shm-init", false, "Initialize the inherited business data SHM descriptor")
 	flag.Parse()
 	if *capacity < 0 || (*chain && *capacity == 0) {
 		log.Fatal("invalid mock Task Pool capacity")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *dataDir, *capacity, *chain); err != nil {
+	if err := run(ctx, *dataDir, *capacity, *chain, *shmFD, *shmInit); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, dataDir string, capacity int, chain bool) error {
+func run(ctx context.Context, dataDir string, capacity int, chain bool, shmFD int, shmInit bool) error {
 	cfg, err := config.LoadNodeSchedulerConfig(os.Getenv("PHEROMONE_NODE_CONFIG"))
 	if err != nil {
 		return err
 	}
-	store, err := mockdatasdk.Open(dataDir)
-	if err != nil {
-		return err
+	var store *mockdatasdk.Store
+	var dataPool *shm.ShmPool
+	if chain {
+		if shmFD < 0 {
+			return fmt.Errorf("chain mode requires --shm-fd")
+		}
+		dataPool, err = shm.OpenShmPoolFD(chainDataConfig, shmFD, shmInit)
+		if err != nil {
+			return err
+		}
+		defer dataPool.Close()
+	} else {
+		store, err = mockdatasdk.Open(dataDir)
+		if err != nil {
+			return err
+		}
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("pid", os.Getpid())
 	deps := engine.Dependencies{Logger: logger, AppConfigPaths: cfg.AppConfigPaths, NodeConfig: &cfg}
@@ -84,7 +100,7 @@ func run(ctx context.Context, dataDir string, capacity int, chain bool) error {
 	if chain {
 		logger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})).With("pid", os.Getpid())
 		probe := resource.NewLinux(timing.System{}, nil)
-		fixture = newChainFixture(store, logger, probe, capacity)
+		fixture = newChainFixture(dataPool, logger, probe, capacity)
 		deps.Pool, deps.Logger, deps.Probe = fixture.pool, logger, probe
 	} else {
 		pool = taskPool{tasks: make(chan contract.TaskInvocation, capacity)}

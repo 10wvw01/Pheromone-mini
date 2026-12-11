@@ -198,6 +198,19 @@ func (s *DataSdk) Set(r *ObjRef, bytes []byte) error {
 }
 
 func (s *DataSdk) Delete(r *ObjRef) error {
+	if r == nil {
+		return ErrStaleRef
+	}
+	state, gen, _, _, ok := s.pool.SlotState(r.Slot)
+	if !ok {
+		return BadIndexError{r.Slot}
+	}
+	if gen != r.Gen {
+		return ErrStaleRef
+	}
+	if state == Free {
+		return ErrAlreadyFree
+	}
 	if _, err := s.checked(r); err != nil {
 		return err
 	}

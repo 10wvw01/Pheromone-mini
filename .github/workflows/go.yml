@@ -14,12 +14,13 @@ jobs:
           cache: false
       - name: Format, build and verify
         run: |
-          unformatted=$(gofmt -l api cmd internal tests examples mockpool testsupport)
+          unformatted=$(gofmt -l api cmd internal tests examples mockpool testsupport shm)
           if [ -n "$unformatted" ]; then
             printf "Unformatted files:\n%s\n" "$unformatted"
-            gofmt -d api cmd internal tests examples mockpool testsupport
+            gofmt -d api cmd internal tests examples mockpool testsupport shm
             exit 1
           fi
+          python3 -m py_compile scripts/v07-e2e.py scripts/v07-chain.py scripts/v07-latency-chain.py
           go mod verify
           go build ./...
           go run ./examples

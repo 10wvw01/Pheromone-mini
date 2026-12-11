@@ -274,7 +274,8 @@ def main():
         raise
     environment.update(run_id=uuid.uuid4().hex, started=utc(), mode=args.trace_mode, capacity=args.capacity,
                        planned=dict(warmup=args.warmup, samples=args.samples, rounds=args.rounds),
-                       baseline_commit="c19890809461cf3a4264527a6713358b7bd2508d",
+                       baseline_commit="7026334651b28b8ed36c3d19b9cd6721e7c3ae4e",
+                       data_backend="memfd/MAP_SHARED", data_abi=1,
                        node_boot_id=read(pathlib.Path("/proc/sys/kernel/random/boot_id")),
                        go_env={name: os.getenv(name) for name in ("GOMAXPROCS", "GOGC", "GOMEMLIMIT", "GODEBUG")},
                        governors={str(p): read(p) for p in pathlib.Path("/sys/devices/system/cpu").glob(

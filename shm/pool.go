@@ -27,11 +27,15 @@ var (
 
 type TooLargeError struct{ Size, Capacity uint32 }
 
-func (e TooLargeError) Error() string { return fmt.Sprintf("payload %d exceeds slot size %d", e.Size, e.Capacity) }
+func (e TooLargeError) Error() string {
+	return fmt.Sprintf("payload %d exceeds slot size %d", e.Size, e.Capacity)
+}
 
 type BadStateError struct{ Expected, Actual uint32 }
 
-func (e BadStateError) Error() string { return fmt.Sprintf("expected slot state %d, got %d", e.Expected, e.Actual) }
+func (e BadStateError) Error() string {
+	return fmt.Sprintf("expected slot state %d, got %d", e.Expected, e.Actual)
+}
 
 type BadIndexError struct{ Index uint32 }
 
@@ -55,7 +59,7 @@ func NewShmPool(cfg PoolConfig) (*ShmPool, error) {
 	}
 	raw := make([]byte, l.total+63)
 	off := int((-uintptr(unsafe.Pointer(&raw[0]))) & 63)
-	b := raw[off:off+l.total]
+	b := raw[off : off+l.total]
 	initialize(b, cfg, l)
 	return &ShmPool{cfg: cfg, l: l, data: b}, nil
 }
@@ -83,7 +87,7 @@ func (p *ShmPool) slot(idx uint32) ([]byte, bool) {
 		return nil, false
 	}
 	off := p.l.slots + int(idx)*p.l.stride
-	return p.data[off:off+p.l.stride], true
+	return p.data[off : off+p.l.stride], true
 }
 
 func (p *ShmPool) freeRing() Ring { return newRing(p.data[p.l.free:], p.cfg.SlotCount) }
@@ -94,7 +98,7 @@ func (p *ShmPool) bucketRing(bucket uint32) Ring {
 
 func (p *ShmPool) meta(bucket uint32) []byte {
 	off := p.l.meta + int(bucket)*metaSize
-	return p.data[off:off+metaSize]
+	return p.data[off : off+metaSize]
 }
 
 func (p *ShmPool) Alloc() (uint32, bool) {
@@ -209,7 +213,7 @@ func (p *ShmPool) SlotBytes(idx uint32) []byte {
 	if n > p.cfg.SlotSize {
 		return nil
 	}
-	return s[slotHeader:slotHeader+int(n):slotHeader+int(n)]
+	return s[slotHeader : slotHeader+int(n) : slotHeader+int(n)]
 }
 
 // release checks generation again while holding exclusive reclamation rights.

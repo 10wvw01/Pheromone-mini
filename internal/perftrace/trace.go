@@ -159,17 +159,19 @@ func Flush() (err error) {
 		id = *registered
 	}
 	meta := struct {
-		Stage       string `json:"stage"`
-		PID         int    `json:"pid"`
-		Role        string `json:"process_role"`
-		ProcessID   string `json:"process_id"`
-		GOMAXPROCS  int    `json:"gomaxprocs"`
-		Clock       string `json:"clock"`
-		Mode        string `json:"mode"`
-		Count       uint64 `json:"recorded"`
-		Dropped     uint64 `json:"dropped"`
-		ClockErrors uint64 `json:"clock_errors"`
-	}{"meta", pid, role, id, runtime.GOMAXPROCS(0), "CLOCK_MONOTONIC_RAW", mode, n, count - n, buffer.failed.Load()}
+		Stage        string `json:"stage"`
+		PID          int    `json:"pid"`
+		Role         string `json:"process_role"`
+		ProcessID    string `json:"process_id"`
+		GOMAXPROCS   int    `json:"gomaxprocs"`
+		Clock        string `json:"clock"`
+		Mode         string `json:"mode"`
+		HotPathDebug bool   `json:"hotpath_debug"`
+		Count        uint64 `json:"recorded"`
+		Dropped      uint64 `json:"dropped"`
+		ClockErrors  uint64 `json:"clock_errors"`
+	}{"meta", pid, role, id, runtime.GOMAXPROCS(0), "CLOCK_MONOTONIC_RAW", mode,
+		os.Getenv("PHEROMONE_HOTPATH_DEBUG") != "0", n, count - n, buffer.failed.Load()}
 	if err = enc.Encode(meta); err != nil {
 		return err
 	}

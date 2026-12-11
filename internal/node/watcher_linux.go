@@ -273,8 +273,10 @@ func (s *scheduler) receive(ctx context.Context, session *queueSession) error {
 			return err
 		}
 		perftrace.Mark("T11", queue.DeliveryTrace(delivery))
-		ipc.Trace(slog.Default(), "Node Input received", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
-			"data_addr", delivery.Task.DataAddr, "delivery_id", delivery.DeliveryID, "queue_id", delivery.QueueID)
+		if ipc.HotPathDebug() {
+			ipc.Trace(slog.Default(), "Node Input received", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
+				"data_addr", delivery.Task.DataAddr, "delivery_id", delivery.DeliveryID, "queue_id", delivery.QueueID)
+		}
 		session.nextOrder++
 		session.held[delivery.DeliveryID] = &heldDelivery{delivery: delivery, order: session.nextOrder, nextRenew: time.Now().Add(renewAfter(delivery))}
 	}
@@ -405,10 +407,15 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 		if writable, observed := session.writable[output.QueueID]; observed && !writable {
 			continue
 		}
+		if !ipc.HotPathDebug() {
+			trace.Value = target.report.SampledAtMonotonicRawNS
+		}
 		perftrace.Mark("T14", trace)
-		ipc.Trace(slog.Default(), "Node target selected", "task_id", task.TaskID, "session_id", task.SessionID, "data_addr", task.DataAddr,
-			"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID, "score", target.score,
-			"target_snapshot", target.report)
+		if ipc.HotPathDebug() {
+			ipc.Trace(slog.Default(), "Node target selected", "task_id", task.TaskID, "session_id", task.SessionID, "data_addr", task.DataAddr,
+				"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID, "score", target.score,
+				"target_snapshot", target.report)
+		}
 		var result queue.TransferResult
 		err := s.queue.Call(ctx, "TRANSFER", queue.TransferRequest{
 			SourceQueueID: held.delivery.QueueID, SourceQueueGeneration: held.delivery.QueueGeneration,
@@ -419,13 +426,15 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 		case err == nil:
 			if result.Status == queue.TransferCommitted {
 				session.roundRobin[function] = output.OwnerProcessID
-				ipc.Trace(slog.Default(), "Node Transfer confirmed", "task_id", task.TaskID, "session_id", task.SessionID,
-					"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID,
-					"data_addr", task.DataAddr, "transfer_id", result.TransferID, "status", result.Status)
-				slog.Info("Node transferred task", "task_id", task.TaskID, "session_id", task.SessionID,
-					"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID,
-					"target_pid", output.PID, "data_addr", task.DataAddr,
-					"source_delivery_id", held.delivery.DeliveryID, "source_attempt", held.delivery.Attempt)
+				if ipc.HotPathDebug() {
+					ipc.Trace(slog.Default(), "Node Transfer confirmed", "task_id", task.TaskID, "session_id", task.SessionID,
+						"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID,
+						"data_addr", task.DataAddr, "transfer_id", result.TransferID, "status", result.Status)
+					slog.Info("Node transferred task", "task_id", task.TaskID, "session_id", task.SessionID,
+						"source_process_id", task.SourceProcessID, "target_process_id", output.OwnerProcessID,
+						"target_pid", output.PID, "data_addr", task.DataAddr,
+						"source_delivery_id", held.delivery.DeliveryID, "source_attempt", held.delivery.Attempt)
+				}
 			}
 			return result.Status != queue.TransferInProgress, nil
 		case queue.IsCode(err, queue.CodeQueueFull):

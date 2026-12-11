@@ -50,10 +50,12 @@ func (r *router) submit(task contract.TaskInvocation, function contract.Function
 	if local != nil && local.cfg.Cgroup.Mode == "NODE_MANAGED" && local.infoSnapshot().ProcessID == "" {
 		return apiError(contract.ErrNodeNotReady, "NODE_NOT_READY task_id=%s", task.TaskID)
 	}
-	ipc.Trace(r.log, "Trigger matched", "task_id", task.TaskID, "session_id", task.SessionID, "data_addr", task.DataAddr,
-		"app_name", task.AppName, "func_name", task.FuncName, "so_name", task.SOName, "bucket", fields.bucket,
-		"key", fields.key, "trigger_name", fields.trigger, "route_path", fields.route, "source_so_name", fields.sourceSO,
-		"source_func_name", fields.sourceFunc)
+	if ipc.HotPathDebug() {
+		ipc.Trace(r.log, "Trigger matched", "task_id", task.TaskID, "session_id", task.SessionID, "data_addr", task.DataAddr,
+			"app_name", task.AppName, "func_name", task.FuncName, "so_name", task.SOName, "bucket", fields.bucket,
+			"key", fields.key, "trigger_name", fields.trigger, "route_path", fields.route, "source_so_name", fields.sourceSO,
+			"source_func_name", fields.sourceFunc)
+	}
 	reason, dimension, snapshot, err := r.admit(r.ctx, task, function, domain, "source")
 	if local != nil && (reason == "RESOURCE_PROBE_FAILED" || reason == "RESOURCE_INSUFFICIENT" || reason == "POOL_NO_CAPACITY") {
 		record := perftrace.Task(task)
@@ -63,7 +65,9 @@ func (r *router) submit(task contract.TaskInvocation, function contract.Function
 	}
 	switch reason {
 	case "TASK_ACCEPTED":
-		r.logTask(task, fields, slog.LevelDebug, reason, "pool_result", contract.EnqueueAccepted)
+		if ipc.HotPathDebug() {
+			r.logTask(task, fields, slog.LevelDebug, reason, "pool_result", contract.EnqueueAccepted)
+		}
 		return nil
 	case "POOL_ERROR":
 		r.logTask(task, fields, slog.LevelError, reason, "pool_result", contract.EnqueueError)
@@ -71,11 +75,15 @@ func (r *router) submit(task contract.TaskInvocation, function contract.Function
 	case "RESOURCE_PROBE_FAILED":
 		r.logTask(task, fields, slog.LevelInfo, reason, "probe_failure_reason", resource.Reason(err), "error", err)
 	case "RESOURCE_INSUFFICIENT":
-		r.logTask(task, fields, slog.LevelInfo, reason, "dimension", dimension, "cpu_available", snapshot.CPUAvailable,
-			"memory_available", snapshot.MemoryAvailable, "sample_time", snapshot.SampleTime, "source", snapshot.Source,
-			"disk_available", snapshot.DiskAvailable, "network_available", snapshot.NetworkAvailable, "resource_request", function.Resource)
+		if ipc.HotPathDebug() {
+			r.logTask(task, fields, slog.LevelInfo, reason, "dimension", dimension, "cpu_available", snapshot.CPUAvailable,
+				"memory_available", snapshot.MemoryAvailable, "sample_time", snapshot.SampleTime, "source", snapshot.Source,
+				"disk_available", snapshot.DiskAvailable, "network_available", snapshot.NetworkAvailable, "resource_request", function.Resource)
+		}
 	case "POOL_NO_CAPACITY":
-		r.logTask(task, fields, slog.LevelInfo, reason, "pool_result", contract.EnqueueNoCapacity)
+		if ipc.HotPathDebug() {
+			r.logTask(task, fields, slog.LevelInfo, reason, "pool_result", contract.EnqueueNoCapacity)
+		}
 	}
 	if local == nil {
 		return apiError(contract.ErrNodeNotReady, "NODE_NOT_READY task_id=%s", task.TaskID)
@@ -126,11 +134,13 @@ func (r *router) admit(ctx context.Context, task contract.TaskInvocation, fn con
 	}
 	perftrace.Save(admittedAt, stage, record)
 	perftrace.Detail("D02.evaluate_end", record)
-	ipc.Trace(r.log, "Resource admission", "role", role, "task_id", task.TaskID, "session_id", task.SessionID,
-		"func_name", task.FuncName, "data_addr", task.DataAddr, "passed", err == nil && dimension == "", "dimension", dimension, "error", err,
-		"cpu_limit", snapshot.CPULimit, "cpu_used", snapshot.CPUUsed, "cpu_available", snapshot.CPUAvailable,
-		"memory_available", snapshot.MemoryAvailable, "sampled_at_monotonic_raw_ns", snapshot.SampledAtMonotonicRawNS,
-		"cpu_domains", snapshot.CPUResourceDomainIDs, "memory_domains", snapshot.MemoryResourceDomainIDs, "cgroup", snapshot.CgroupPath)
+	if ipc.HotPathDebug() {
+		ipc.Trace(r.log, "Resource admission", "role", role, "task_id", task.TaskID, "session_id", task.SessionID,
+			"func_name", task.FuncName, "data_addr", task.DataAddr, "passed", err == nil && dimension == "", "dimension", dimension, "error", err,
+			"cpu_limit", snapshot.CPULimit, "cpu_used", snapshot.CPUUsed, "cpu_available", snapshot.CPUAvailable,
+			"memory_available", snapshot.MemoryAvailable, "sampled_at_monotonic_raw_ns", snapshot.SampledAtMonotonicRawNS,
+			"cpu_domains", snapshot.CPUResourceDomainIDs, "memory_domains", snapshot.MemoryResourceDomainIDs, "cgroup", snapshot.CgroupPath)
+	}
 	if err != nil {
 		return "RESOURCE_PROBE_FAILED", "", snapshot, err
 	}

@@ -53,9 +53,11 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		}
 		result, err := storage.tryWriteInputCommitted(input, commit)
 		if err == nil && !result.Duplicate {
-			ipc.Trace(slog.Default(), "Queue Input written", "task_id", input.Task.TaskID, "session_id", input.Task.SessionID,
-				"data_addr", input.Task.DataAddr, "source_process_id", input.Task.SourceProcessID,
-				"queue_id", result.QueueID, "queue_generation", result.QueueGeneration, "accepted", result.Accepted)
+			if ipc.HotPathDebug() {
+				ipc.Trace(slog.Default(), "Queue Input written", "task_id", input.Task.TaskID, "session_id", input.Task.SessionID,
+					"data_addr", input.Task.DataAddr, "source_process_id", input.Task.SourceProcessID,
+					"queue_id", result.QueueID, "queue_generation", result.QueueGeneration, "accepted", result.Accepted)
+			}
 			subscriptions.publish(storage.input, TaskInputQueueID, EventReadable)
 		}
 		return result, err
@@ -102,8 +104,10 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		}
 		result, err := s.settle(peer, input.QueueID, input.QueueGeneration, input.DeliveryID, "", now, commit)
 		if err == nil && !result.Duplicate {
-			ipc.Trace(slog.Default(), "Queue Output acknowledged", "delivery_id", result.DeliveryID,
-				"queue_id", result.QueueID, "queue_generation", result.QueueGeneration, "final_state", result.FinalState)
+			if ipc.HotPathDebug() {
+				ipc.Trace(slog.Default(), "Queue Output acknowledged", "delivery_id", result.DeliveryID,
+					"queue_id", result.QueueID, "queue_generation", result.QueueGeneration, "final_state", result.FinalState)
+			}
 		}
 		return result, err
 	case "REJECT":
@@ -133,9 +137,11 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		result, err := storage.transferCommitted(input, sub.id, subscriptions.hasConsumer(input.TargetQueueID), now, ticket, record)
 		if err == nil {
 			if lane := storage.outputs[input.TargetQueueID]; result.Status == TransferCommitted && lane != nil {
-				ipc.Trace(slog.Default(), "Queue Transfer committed", "task_id", result.TaskID, "transfer_id", result.TransferID,
-					"source_delivery_id", result.SourceDeliveryID, "target_process_id", input.TargetProcessID,
-					"queue_id", result.TargetQueueID, "queue_generation", result.TargetQueueGeneration, "status", result.Status)
+				if ipc.HotPathDebug() {
+					ipc.Trace(slog.Default(), "Queue Transfer committed", "task_id", result.TaskID, "transfer_id", result.TransferID,
+						"source_delivery_id", result.SourceDeliveryID, "target_process_id", input.TargetProcessID,
+						"queue_id", result.TargetQueueID, "queue_generation", result.TargetQueueGeneration, "status", result.Status)
+				}
 				subscriptions.publish(lane, input.TargetQueueID, EventReadable)
 			}
 			s.notifyReady(storage.input, TaskInputQueueID)

@@ -2,6 +2,7 @@
 
 import argparse
 from collections import defaultdict
+import csv
 import gzip
 import json
 from pathlib import Path
@@ -11,6 +12,14 @@ ROLES = ("queue", "node", *BUSINESS)
 SRC = (BUSINESS[0], BUSINESS[0], BUSINESS[1], BUSINESS[0])
 DST = (BUSINESS[0], BUSINESS[1], BUSINESS[0], BUSINESS[0])
 ARTIFACT = "collection-status.json"
+SUPPRESSED_DIAGNOSTICS = {
+    "Chain Pool.TryEnqueue", "Chain data committed", "Chain EventTriggerNotify entered",
+    "Chain EventTriggerNotify returned", "Chain Worker started", "Chain barrier released",
+    "Trigger matched", "Resource admission", "TASK_ACCEPTED", "RESOURCE_INSUFFICIENT", "POOL_NO_CAPACITY",
+    "Source Pending waiting for Task Input capacity", "Local Output received", "Local admitted forwarded task",
+    "Local acknowledged forwarded task", "Node Input received", "Node target selected", "Node Transfer confirmed",
+    "Node transferred task", "Queue Input written", "Queue Output acknowledged", "Queue Transfer committed",
+}
 
 
 def read_rows(path):
@@ -75,7 +84,8 @@ class Check:
             self.require(task["source"] == src and task["execution"] == dst and task["execution_count"] == 1,
                          "actual execution process and count")
             self.require(task["dispatch"] == ("cross-process" if cross else "local"), "dispatch")
-            if cross:
+            quiet = dep.get("hotpath_debug") is False
+            if cross and not quiet:
                 self.require(task["reason"] == {"B": "RESOURCE_INSUFFICIENT", "C": "POOL_NO_CAPACITY"}[fn]
                              and task["output_ack"]["final_state"] == "ACKED", "referral reason and ACK")
             self.require((task["input"], task["output"]) ==
@@ -122,8 +132,13 @@ class Check:
                 self.require(bool(target_delivery) and bool(ack[0].get("request_id")) and
                              len({r.get("request_id") for r in ack}) == 1, "Output ACK identity")
                 self.order("Output ACK order", stages[21], *ack)
+                if quiet:
+                    self.require(task["output_ack"]["delivery_id"] == target_delivery and
+                                 ack[-1].get("result") == "ok", "live ACK control agrees with the terminal trace")
 
             self.order("main stages", *(stages[i] for i in sorted(stages)))
+            if quiet:
+                self.check_quiet_route(session, fn, task_rows, stages, dep)
             for i in (1, 2, 3, 4, 5, 6, 21, 22, 23, 24, 25):
                 record = stages[i]
                 if record:
@@ -171,6 +186,90 @@ class Check:
         started, stopped = [self.one(by_session[sid], stage, process_role=BUSINESS[0])
                             for stage in ("cpu_load.started", "cpu_load.stopped")]
         self.order("CPU load control order", started, stopped)
+        if dep.get("hotpath_debug") is False:
+            pid = f"chain-test-placeholder:{sid}"
+            put = self.one(by_task[pid], "T21", process_role=BUSINESS[1])
+            taken = self.one(by_task[pid], "T22", process_role=BUSINESS[1])
+            self.require(put.get("queue_depth") == {"capacity": 1, "before": 0, "after": 1},
+                         "placeholder fills the actual target pool")
+            self.order("placeholder stays queued across the full-pool attempt", put, taken)
+            c_task = session["tasks"]["C"]["task_id"]
+            rejected = self.one(by_task[c_task], "task_queue.enqueue_return", process_role=BUSINESS[1], result="NoCapacity")
+            self.order("placeholder queued during C enqueue refusal", put, rejected, taken)
+
+    def check_quiet_route(self, session, fn, task_rows, stages, dep):
+        source = stages[6]
+        cross = fn in "BC"
+        src, dst = SRC["ABCD".index(fn)], DST["ABCD".index(fn)]
+        for row, role, state in [(source, src, "insufficient" if fn == "B" else "passed")] + (
+                [(stages[20], dst, "passed")] if cross else []):
+            if not row:
+                continue
+            snapshot = self.resource_snapshots.get((role, row.get("value")), {})
+            self.require(row.get("result") == state and row.get("process_role") == role and
+                         snapshot.get("cpu_available") == row.get("number", 0) and snapshot.get("cpu_limit") == 0.4 and
+                         snapshot.get("cpu_domains") == dep["processes"][role]["cpu_domains"] and
+                         snapshot.get("memory_available", 0) >= 8 * 1024 * 1024,
+                         f"actual resource decision and cache snapshot on {role}")
+            if state == "passed":
+                self.require(row.get("number", 0) >= 0.2, "CPU adequate on successful admission")
+            else:
+                self.require(row.get("reason_code") == "cpu" and row.get("number", 0) < 0.2 and
+                             0.25 <= snapshot.get("cpu_used", -1) <= 0.35, "actual CPU refusal")
+                self.require(any(0 <= row["timestamp_ns"] - int(s["monotonic_raw_ns"]) < 200_000_000 and
+                                 float(s["cpu_used_cores"]) > 0.2 for s in self.cpu_samples[session["session_id"]]),
+                             "CPU refusal corroborated by kernel cpu.stat")
+        if not cross:
+            self.require(not any(r["stage"] in ("T07", "T09", "T11", "T17", "T19", "T20") for r in task_rows),
+                         "local task has no forwarding stages")
+            return
+        refusal, selected = stages[7], stages[14]
+        expected = {"B": "RESOURCE_INSUFFICIENT", "C": "POOL_NO_CAPACITY"}[fn]
+        self.require(refusal.get("reason_code") == expected, "actual source forwarding reason")
+        target = dep["processes"][dst]
+        report = self.node_reports.get((target["process_id"], selected.get("value")), {})
+        self.require(selected.get("related_process_id") == target["process_id"] and
+                     report.get("cpu_available", 0) >= 0.2 and report.get("memory_available", 0) >= 8 * 1024 * 1024 and
+                     report.get("cpu_domains") == target["cpu_domains"], "actual Node target and accepted resource report")
+        if fn == "C":
+            self.require(selected.get("value", 0) >= session["gates"]["C"][dst]["node"]["sampled_at_monotonic_raw_ns"],
+                         "C used a Node report at or after the recovery gate")
+
+    def check_quiet_logs(self, folder, mode, samples):
+        self.resource_snapshots, self.node_reports = {}, {}
+        retained_worker_controls = {"Chain Worker calculated": {"C"}, "Chain Worker finished": {"B", "D"}}
+        for role in ROLES:
+            path = (folder / f"{role}.log" if mode == "smoke" else folder / "raw-traces" / f"{role}.log.gz")
+            if not path.is_file():
+                self.missing.append(f"{self.context}: {path.name}")
+                continue
+            open_log = gzip.open if mode != "smoke" else open
+            with open_log(path, "rt", encoding="utf-8") as stream:
+                for line in stream:
+                    if not line.startswith("{"):
+                        continue
+                    row = json.loads(line)
+                    msg = row["msg"]
+                    self.require(msg not in SUPPRESSED_DIAGNOSTICS and
+                                 (msg not in retained_worker_controls or row.get("func_name") in retained_worker_controls[msg]),
+                                 f"{role} emitted a suppressed diagnostic: {msg}")
+                    if msg == "Chain cached snapshot":
+                        self.resource_snapshots[role, row["sampled_at_monotonic_raw_ns"]] = row
+                    elif msg == "Node accepted resource snapshot":
+                        self.node_reports[row["process_id"], row["sampled_at_monotonic_raw_ns"]] = row
+        self.cpu_samples = defaultdict(list)
+        cpu_path = folder / ("cpu-samples.csv" if mode == "smoke" else "resource-samples.csv.gz")
+        if mode == "smoke" and not cpu_path.is_file():
+            cpu_path = cpu_path.with_suffix(".csv.gz")
+        if not cpu_path.is_file():
+            self.missing.append(f"{self.context}: {cpu_path.name}")
+            return
+        open_cpu = gzip.open if cpu_path.suffix == ".gz" else open
+        with open_cpu(cpu_path, "rt", newline="", encoding="utf-8") as stream:
+            for sample in csv.DictReader(stream):
+                if sample["process"] == BUSINESS[0] and sample["phase"] == "B-cpu" and sample["cpu_used_cores"]:
+                    sid = samples[0]["session_id"] if mode == "smoke" else sample["session_id"]
+                    self.cpu_samples[sid].append(sample)
 
     def check_enqueue(self, rows, role, appended, taken, accepted):
         expected = "Accepted" if accepted else "NoCapacity"
@@ -226,6 +325,9 @@ class Check:
 
     def run(self, folder, samples, dep, mode):
         self.context = str(folder)
+        quiet = dep.get("hotpath_debug") is False
+        if quiet:
+            self.check_quiet_logs(folder, mode, samples)
         by_task, by_session, by_delivery = defaultdict(list), defaultdict(list), defaultdict(list)
         files = {}
         for role in ROLES:
@@ -241,6 +343,9 @@ class Check:
             self.require(meta["stage"] == "meta" and meta["clock"] == "CLOCK_MONOTONIC_RAW" and meta["mode"] == "1"
                          and meta["pid"] == proc.get("pid") and meta["process_id"] == proc.get("process_id"),
                          f"{role} trace metadata")
+            if quiet:
+                self.require(meta.get("hotpath_debug") is False and meta["gomaxprocs"] == 2,
+                             f"{role} quiet capture configuration")
             self.dropped += meta["dropped"]
             self.clock_errors += meta["clock_errors"]
             wake_sent = {}
@@ -274,6 +379,7 @@ class Check:
                 failed += 1
         self.context = str(folder)
         return {"attempted": len(samples), "successful": len(samples) - failed, "failed": failed,
+                "hotpath_debug": not quiet,
                 "successful_tasks": task_count, "trace_files": files}
 
 

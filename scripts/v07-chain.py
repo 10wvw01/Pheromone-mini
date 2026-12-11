@@ -120,6 +120,7 @@ def preflight(delegated):
             "boot_id": read(pathlib.Path("/proc/sys/kernel/random/boot_id")),
             "namespaces": clock_namespaces(os.getpid()),
             "go_env": {name: os.getenv(name) for name in ("GOMAXPROCS", "GOGC", "GOMEMLIMIT", "GODEBUG")},
+            "hotpath_debug": os.getenv("PHEROMONE_HOTPATH_DEBUG") != "0",
             "shm_pool": SHM_CONFIG, "payload_bytes": 8, "data_backend": "memfd/MAP_SHARED",
             "requested_cpu_max": CPU_MAX, "requested_memory_max": MEMORY_MAX, "pool_capacities": BUSINESSES}
 
@@ -142,6 +143,7 @@ class ChainRound:
         self.build, self.run, self.evidence = build, run, evidence
         self.leaf_parent = parent / run.name
         self.deploy = Deployment(run, self.leaf_parent)
+        self.hotpath_debug = self.deploy.env.get("PHEROMONE_HOTPATH_DEBUG") != "0"
         self.children, self.offsets, self.leaves = {}, {}, {}
         self.records, self.samples, self.previous_cpu = [], [], {}
         self.session = f"chain-{uuid.uuid4().hex}"
@@ -150,6 +152,7 @@ class ChainRound:
         self.clock_domain = clock_namespaces(os.getpid())
         self.phase = "prepare"
         self.result = {"round": number, "session_id": self.session, "run_dir": str(run),
+                       "hotpath_debug": self.hotpath_debug,
                        "processes": {}, "checks": {check: "PENDING" for check in CHECKS}, "gates": {}}
 
     def collect(self):
@@ -333,8 +336,11 @@ class ChainRound:
 
         self.phase = "C-full"
         self.control("business-2", "placeholder")
-        gates["placeholder"] = self.wait_event("Chain Pool.TryEnqueue", "business-2", task_id=self.placeholder,
-                                               result="Accepted", queue_capacity=1, queue_length=0, queue_length_after=1)
+        if self.hotpath_debug:
+            gates["placeholder"] = self.wait_event("Chain Pool.TryEnqueue", "business-2", task_id=self.placeholder,
+                                                   result="Accepted", queue_capacity=1, queue_length=0, queue_length_after=1)
+        else:
+            gates["placeholder"] = self.wait_event("Chain placeholder enqueued", "business-2", task_id=self.placeholder)
         self.control("business-1", "inspect-pool")
         self.control("business-2", "inspect-pool")
         gates["C_pool_P1"] = self.wait_event("Chain Pool inspected", "business-1", queue_capacity=16,
@@ -351,8 +357,11 @@ class ChainRound:
         self.wait_event("Chain placeholder drained", "business-2")
         self.wait_event("Chain Worker finished", "business-1", func_name="D", session_id=self.session)
         for fn, name in (("B", "business-2"), ("C", "business-1")):
-            worker = self.one("Chain Worker started", name, func_name=fn, session_id=self.session)
-            self.wait_event("Local Output ACK confirmed", name, task_id=worker["task_id"])
+            if self.hotpath_debug:
+                worker = self.one("Chain Worker started", name, func_name=fn, session_id=self.session)
+                self.wait_event("Local Output ACK confirmed", name, task_id=worker["task_id"])
+            else:
+                self.wait_event("Local Output ACK confirmed", name, func_name=fn, session_id=self.session)
         self.result["settled_queues"] = self.wait(self.settled_queues, "all Input and Output slots free")
         self.sample_cpu()
 
@@ -385,7 +394,10 @@ class ChainRound:
                 candidates = self.events("Chain Pool inspected", name, queue_length=0, worker_busy=False,
                                          pending=0, load_running=False, session_id=self.session)
                 if not candidates or candidates[-1]["monotonic_raw_ns"] < start:
-                    self.control(name, "inspect-pool")
+                    if self.hotpath_debug:
+                        self.control(name, "inspect-pool")
+                    else:
+                        self.control(name, "inspect-pool", evidence=True)
                     return None
                 return candidates[-1]
 
@@ -393,6 +405,8 @@ class ChainRound:
             counters[name] = self.wait(
                 lambda: next((r for r in reversed(self.events("Chain runtime counters", name, session_id=self.session))
                               if r["monotonic_raw_ns"] >= checks[name]["monotonic_raw_ns"]), None), "settled runtime counters")
+            if not self.hotpath_debug:
+                self.wait_event("Chain session evidence", name, session_id=self.session)
         self.result["runtime_counters"] = counters
         self.result["settled_workers"] = checks
         self.result["settled_resources"] = self.wait(self.ready_pair, "both idle business caches and Node reports")
@@ -432,6 +446,9 @@ class ChainRound:
              and result["load_starts"] == result["load_stops"], result)
 
     def validate(self):
+        if not self.hotpath_debug:
+            self.validate_quiet()
+            return
         checks = self.result["checks"]
         tasks = self.result["tasks"] = {}
         session = self.session
@@ -609,6 +626,46 @@ class ChainRound:
                         "cpu_dispatches": 1, "full_queue_dispatches": 1, "data_errors": 0,
                         "transfers": 2, "output_acks": 2}, counts)
         checks[self.phase] = "PASS"
+
+    def validate_quiet(self):
+        self.phase = "settled-session-validation"
+        session = self.session
+        evidence = {name: self.one("Chain session evidence", name, session_id=session) for name in BUSINESSES}
+        self.result["business_evidence"] = evidence
+        workers = {row["func_name"]: dict(row, execution=name)
+                   for name, event in evidence.items() for row in event["executions"]}
+        need(sum(len(event["executions"]) for event in evidence.values()) == 4 and set(workers) == set("ABCD"), workers)
+        tasks = self.result["tasks"] = {}
+        publications = [("input", evidence["business-1"]["initial_data_addr"])]
+        need(not evidence["business-2"]["initial_data_addr"], evidence["business-2"])
+        for fn, source, target in zip("ABCD", ("business-1", "business-1", "business-2", "business-1"),
+                                       ("business-1", "business-2", "business-1", "business-1")):
+            worker = workers[fn]
+            need(worker["execution"] == target and worker["data_addr"] == publications[-1][1], worker)
+            acks = self.events("Local Output ACK confirmed", session_id=session, task_id=worker["task_id"])
+            if target != source:
+                need(len(acks) == 1 and acks[0]["process"] == target and acks[0]["func_name"] == fn, acks)
+            else:
+                need(not acks, acks)
+            tasks[fn] = dict(worker, session_id=session, source=source,
+                             source_process_id=self.result["processes"][source]["process_id"],
+                             execution_process_id=self.result["processes"][target]["process_id"],
+                             dispatch="cross-process" if acks else "local",
+                             output_ack=acks[0] if acks else NA, execution_count=1)
+            publications.append((f"{fn.lower()}_result", worker["output_data_addr"]))
+        need(len({t["task_id"] for t in tasks.values()}) == 4 and len({t for _, t in publications}) == 5, tasks)
+        data = self.result["data"] = {bucket: {"data_addr": token, "value": self.read_shm(token)}
+                                      for bucket, token in publications}
+        values = [row["value"] for row in data.values()]
+        need(values == [10, 200010010, 400020010, 600030010, 800040010] and
+             [(t["input"], t["output"]) for t in tasks.values()] == list(zip(values, values[1:])), (values, tasks))
+        need(not any(self.events(message) for message in (
+            "RESOURCE_PROBE_FAILED", "Local rejected forwarded task", "Queue delivery rejected")), "unexpected routing failure")
+        self.result["counts"] = {"business_tasks": 4, "local_dispatches": 2, "output_acks": 2,
+                                 "data_errors": 0, "duplicate_executions": 0}
+        self.result["final_result"] = values[-1]
+        self.result["checks"].update(dict.fromkeys(("CHECK-01", "CHECK-04", "CHECK-05"), "PASS"))
+        self.result["checks"].update(dict.fromkeys(("CHECK-02", "CHECK-03"), "PERFTRACE"))
 
     def read_shm(self, token):
         # Independent read-only mapping, not a value echoed from producer logs.

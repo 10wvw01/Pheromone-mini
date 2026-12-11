@@ -6,6 +6,17 @@
 
 三轮均完成 50 条预热链和 100 条正式链，全部通过。300 条正式链包含 1,200 个业务 Task。必需点位缺失、Trace 丢点和时钟读取错误均为 0。 [采集状态](collection-status.json) · [实机资源清理](resource-cleanup.json)
 
+## 预热和打点状态
+
+| 状态 | 原始记录 |
+|---|---|
+| 预热完成前，关闭打点 | 未采集 |
+| 预热完成后，关闭打点 | 未采集 |
+| 预热完成前，开启打点 | 150 条预热链，阶段为 `warmup` |
+| 预热完成后，开启打点 | 300 条正式链，阶段为 `measurement` |
+
+三轮均以 PerfTrace 正式模式 `1` 连续记录。预热链属于同轮部署的预热阶段，未另设零预热、关闭打点或 `detail` 对照轮次。各轮数据位于 [第 1 轮](formal/round-01/) · [第 2 轮](formal/round-02/) · [第 3 轮](formal/round-03/)。
+
 ## 运行方式
 
 在 Linux 仓库根目录使用 Go 1.24.13 和已授权的空 cgroup v2 委派目录。结果目录需使用新路径。
@@ -26,7 +37,7 @@ python3 -B scripts/v07-check-raw.py "$OUT"
 - `smoke/round-01/` 保存冒烟的结果、配置、各进程日志、CPU 原始采样及四份原始 Trace。
 - `formal/round-*/deployment.json` 记录进程身份、时钟域、memfd 和资源配置。`configs/` 保存该轮部署配置。
 - `formal/round-*/raw-traces/` 保存各进程的 NDJSON Trace 和结构化业务、资源、调度日志，均为逐文件无损 gzip。
-- `formal/round-*/sessions.ndjson.gz` 一行对应一次业务链，保留 `session_id`、`chain_index`、`sample_phase`、任务、控制命令、业务校验、结算与回收证据。`resource-samples.csv.gz` 保留各 cgroup 的 CPU 计数器和采样上下文。
+- `formal/round-*/sessions.ndjson.gz` 一行对应一次业务链，保留 `session_id`、`chain_index`、`sample_phase`、任务、控制命令、业务校验、结算与回收证据。`resource-samples.csv.gz` 保留各 cgroup 的 CPU 计数器和采样上下文。内存限额和部署时的 `memory.current` 见 `deployment.json`，采样期间的可用内存原始值见资源快照及准入日志。
 - `formal/round-*/run.json` 保存该轮计划、尝试、业务通过、失败与清理状态。
 - `collection-status.json` 保存采集及完整性检查结果。`tests/` 保存基础检查证据。
 - [打点源码索引](source-index.md) · [原始 Trace 字段](trace-schema.json)

@@ -375,6 +375,25 @@
       "successful_tasks": 1200
     }
   },
+  "trace_coverage": {
+    "mode": "1",
+    "clock": "CLOCK_MONOTONIC_RAW",
+    "before_warmup_complete": {
+      "trace_off": {"collected": false, "reason": "No trace-disabled comparison run was performed."},
+      "trace_on": {"collected": true, "sample_phase": "warmup", "chains": 150}
+    },
+    "after_warmup_complete": {
+      "trace_off": {"collected": false, "reason": "No trace-disabled comparison run was performed."},
+      "trace_on": {"collected": true, "sample_phase": "measurement", "chains": 300}
+    },
+    "standalone_zero_warmup_comparison": {"collected": false, "reason": "Warmup and measurement used the same continuous formal trace."},
+    "standalone_detail_comparison": {"collected": false, "reason": "Only the formal trace mode was used."}
+  },
+  "initial_smoke_attempt": {
+    "status": "FAIL",
+    "path": "attempts/smoke-initial/",
+    "reason": "The harness did not open a session before submission, causing the worker settlement check to time out. A subsequent smoke attempt passed after the harness fix."
+  },
   "status": "PASS",
   "errors": [],
   "missing_points": [],

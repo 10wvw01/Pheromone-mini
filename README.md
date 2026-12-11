@@ -64,3 +64,7 @@ E2E-CHAIN-01 使用独立的 cgroup v2 委派目录与四个 Linux 进程，验�
 ### SHM 兼容性
 
 当前发布布局为 ABI 2。已有 ABI 1 开发期对象须由运维保存证据后显式清理，或者为 ABI 2 配置全新的 Control SHM 名称。使用相同名称遇到布局或摘要不一致时，Queue 启动会失败并保留已有对象。
+
+### SHM Pool / DataSDK 改造分支
+
+本分支从 `feature/v07-latency-breakdown` 派生。A/B/C/D 每个任务实际循环累加 1～20000，输出为输入加 200010000（初始输入 10，最终 800040010）。T23～T24 保持纯函数体计时。原 test-results 与原验收文档均为历史基线，不代表本分支的性能。当前共享内存数据面尚未接入；详细范围与待确认项见 [改造设计草案](docs/V0.7-shm-pool-datasdk-plan.md)。

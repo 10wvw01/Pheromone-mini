@@ -25,6 +25,20 @@ import (
 
 const chainPlaceholder = "chain-test-placeholder"
 
+const chainSumLimit int64 = 20000
+
+// chainSum performs the actual loop for each task, rather than using a
+// precomputed arithmetic-series constant. Keep the loop inside T23–T24.
+//
+//go:noinline
+func chainSum(limit int64) int64 {
+	var sum int64
+	for i := int64(1); i <= limit; i++ {
+		sum += i
+	}
+	return sum
+}
+
 // chainPool is the fixture's bounded waiting queue. The single worker removes
 // an item before executing it. The lock makes the lengths in the enqueue trace
 // describe the same queue operation that made the capacity decision.
@@ -306,16 +320,17 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	perftrace.Mark("T23", record)
 	switch task.FuncName {
 	case "A":
-		result, bucket, gate = values[0]+1, "a_result", "a-output"
+		bucket, gate = "a_result", "a-output"
 	case "B":
-		result, bucket, gate = values[0]+2, "b_result", "b-output"
+		bucket, gate = "b_result", "b-output"
 	case "C":
-		result, bucket = values[0]+3, "c_result"
+		bucket = "c_result"
 	case "D":
-		result, bucket = values[0]+4, "d_result"
+		bucket = "d_result"
 	default:
 		return fmt.Errorf("unknown chain function %q", task.FuncName)
 	}
+	result = values[0] + chainSum(chainSumLimit)
 	perftrace.Mark("T24", record)
 	ipc.Trace(log, "Chain Worker calculated", "input", values[0], "output", result)
 	if gate != "" {

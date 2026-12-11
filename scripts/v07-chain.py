@@ -392,7 +392,8 @@ class ChainRound:
                          "timeline": [start, calculation, end]}
         ordered(*started)
         self.result["final_result"] = tasks["D"]["output"]
-        need([(t["input"], t["output"]) for t in tasks.values()] == [(10, 11), (11, 13), (13, 16), (16, 20)], tasks)
+        expected_values = tuple(10 + i * 200_010_000 for i in range(5))
+        need([(t["input"], t["output"]) for t in tasks.values()] == list(zip(expected_values, expected_values[1:])), tasks)
         checks[self.phase] = "PASS"
 
         for fn, check in zip(funcs, ("CHECK-04", "CHECK-02", "CHECK-03", "CHECK-04")):
@@ -483,7 +484,7 @@ class ChainRound:
         self.phase = "CHECK-05"
         need(len({task["task_id"] for task in tasks.values()}) == 4, tasks)
         buckets = ("input", "a_result", "b_result", "c_result", "d_result")
-        expected_values = (10, 11, 13, 16, 20)
+        expected_values = tuple(10 + i * 200_010_000 for i in range(5))
         data = self.result["data"] = {}
         commits = self.events("Chain data committed")
         need(len(commits) == len(buckets), commits)

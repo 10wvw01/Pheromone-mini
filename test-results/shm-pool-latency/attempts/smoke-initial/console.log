@@ -1,0 +1,19 @@
+queue PID=913140
+node PID=913149
+business-1 PID=913156
+business-2 PID=913164
+Traceback (most recent call last):
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 711, in main
+    round_test.execute()
+    ~~~~~~~~~~~~~~~~~~^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 257, in execute
+    self.settle_workers()
+    ~~~~~~~~~~~~~~~~~~~^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 385, in settle_workers
+    checks[name] = self.wait(idle, f"{name} idle with no Source Pending")
+                   ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 208, in wait
+    raise RuntimeError(f"{self.phase}: timed out waiting for {description}")
+RuntimeError: D-local-and-settle: timed out waiting for business-1 idle with no Source Pending
+
+Round 1: FAIL (/tmp/pheromone-shm-evidence.5QGplh/smoke/round-01)

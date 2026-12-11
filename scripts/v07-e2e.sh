@@ -5,11 +5,11 @@ if [[ $(go env GOVERSION) != go1.24.13 ]]; then
   echo 'Pheromone-mini V0.7.0 requires Go 1.24.13' >&2
   exit 1
 fi
-run_dir=$(mktemp -d /tmp/pheromone-v07.XXXXXX)
 if [[ ${1:-} == --chain && -n ${PHEROMONE_V07_BUILD:-} ]]; then
   shift
   exec python3 -B scripts/v07-chain.py "$PHEROMONE_V07_BUILD" "$@"
 fi
+run_dir=$(mktemp -d /tmp/pheromone-v07.XXXXXX)
 if [[ ${1:-} == --chain ]]; then
   trap 'rm -rf -- "$run_dir"' EXIT
 fi

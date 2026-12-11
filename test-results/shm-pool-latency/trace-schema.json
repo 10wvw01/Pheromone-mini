@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pheromone-mini V0.7 SHM chain raw PerfTrace NDJSON",
+  "description": "First line is process metadata. Following lines are unfiltered records in buffer order. Timestamps use Linux CLOCK_MONOTONIC_RAW in nanoseconds. Cross-process comparison uses the boot and namespace evidence in environment.json and deployment.json.",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": ["stage", "pid", "process_role", "process_id", "gomaxprocs", "clock", "mode", "recorded", "dropped", "clock_errors"],
+      "properties": {
+        "stage": {"const": "meta"},
+        "pid": {"type": "integer"},
+        "process_role": {"type": "string"},
+        "process_id": {"type": "string"},
+        "gomaxprocs": {"type": "integer"},
+        "clock": {"const": "CLOCK_MONOTONIC_RAW"},
+        "mode": {"enum": ["1", "detail"]},
+        "recorded": {"type": "integer", "minimum": 0},
+        "dropped": {"type": "integer", "minimum": 0, "description": "Records rejected due to buffer capacity."},
+        "clock_errors": {"type": "integer", "minimum": 0}
+      }
+    },
+    {
+      "type": "object",
+      "required": ["stage", "timestamp_ns", "process_role", "process_id"],
+      "properties": {
+        "stage": {"type": "string", "not": {"const": "meta"}, "description": "Instrumentation point. See source-index.md."},
+        "timestamp_ns": {"type": "integer", "minimum": 1},
+        "process_role": {"enum": ["queue", "node", "business-1", "business-2"]},
+        "process_id": {"type": "string", "description": "Emitter identity. Registered business ProcessID, or role:pid for Queue and Node."},
+        "related_process_id": {"type": "string", "description": "Process referenced by the operation, for example the target of a Transfer."},
+        "session_id": {"type": "string"},
+        "task_id": {"type": "string"},
+        "func_name": {"type": "string"},
+        "app_name": {"type": "string"},
+        "so_name": {"type": "string"},
+        "data_addr": {"type": "string", "description": "Opaque scheduler token. Join pre-instantiation events by SessionID and input DataAddr. T25 uses the output address and the producing TaskID."},
+        "producer_task_id": {"type": "string", "description": "Producing TaskID on a data publication, absent for initial input."},
+        "request_id": {"type": "string", "description": "Queue or IPC request correlation, scoped to one deployment."},
+        "delivery_id": {"type": "string", "description": "Original lease identifier for the lane. Transfer T15–T18 use the source Input delivery."},
+        "queue_id": {"type": "string"},
+        "queue_generation": {"type": "integer"},
+        "transfer_id": {"type": "string"},
+        "event_id": {"type": "string"},
+        "event_sequence": {"type": "integer", "description": "Sequence value in the stage's Queue event, slot or other operation."},
+        "attempt": {"type": "integer", "description": "Queue delivery attempt."},
+        "operation": {"type": "string", "description": "Stage-specific operation, for example task_pool, task_input, TRY_WRITE, TRANSFER, ACK, source, target or barrier gate."},
+        "result": {"type": "string", "description": "Stage-specific status. Task Pool records use Accepted or NoCapacity. The successful API return is ok."},
+        "reason_code": {"type": "string", "description": "Stage-specific reason. The route reason at T07 is RESOURCE_INSUFFICIENT or POOL_NO_CAPACITY in this scenario."},
+        "value": {"type": "integer", "description": "Stage-specific counter or original sample timestamp. T06/T20 use the resource snapshot timestamp."},
+        "number": {"type": "number", "description": "Stage-specific numeric value. T06/T20 use available CPU cores."},
+        "enqueue_id": {"type": "integer", "minimum": 1, "description": "Process-local TryEnqueue attempt ID, including failed attempts."},
+        "queue_depth": {
+          "type": "object",
+          "required": ["capacity", "before", "after"],
+          "properties": {
+            "capacity": {"type": "integer", "minimum": 1},
+            "before": {"type": "integer", "minimum": 0},
+            "after": {"type": "integer", "minimum": 0}
+          }
+        },
+        "wake_id": {"type": "integer", "minimum": 1, "description": "Process-local ID carried by the actual channel token. At T22, present only for the same task immediately following observation."},
+        "wake_state": {
+          "enum": ["sent", "coalesced", "not_enqueued", "matched", "poll", "different_signal"],
+          "description": "Send accepted, channel already buffered, enqueue failed, Worker saw this task's token immediately before dequeue, Worker took task while polling, or the Worker most recently observed another task's token. Only matched T22 supports a causal signal-to-dequeue join."
+        }
+      }
+    }
+  ]
+}

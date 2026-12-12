@@ -1,0 +1,28 @@
+# Development/E2E fixture only. Relative app paths are resolved beside this YAML.
+# Capacities, timeouts and permissions are test parameters, not production defaults.
+node_scheduler:
+  app_config_paths:
+    - app.json
+  node_lock_path: /tmp/ph-lat-xs_r3_6o/node.lock
+  node_socket_path: /tmp/ph-lat-xs_r3_6o/node.sock
+  node_socket_dir_mode: "0700"
+  node_socket_mode: "0600"
+  socket_group: root
+  queue_socket_path: /tmp/ph-lat-xs_r3_6o/queue.sock
+  source_pending:
+    max_tasks: 128
+    max_bytes: 524288
+  shutdown_timeout_ms: 5000
+  source_settle_timeout_ms: 1000
+  process_monitor_interval_ms: 100
+  cgroup:
+    mode: NODE_MANAGED
+    delegated_path: /sys/fs/cgroup/pheromone-ad.EfG5hs/ph-lat-xs_r3_6o
+    cpu_period_us: 100000
+    cpu_quota_us: 40000
+    memory_max_bytes: 268435456
+    # NODE_MANAGED also requires a writable cgroup v2 delegated subtree.
+    # delegated_path: /sys/fs/cgroup/pheromone-delegated
+    # cpu_period_us: 100000
+    # cpu_quota_us: 200000
+    # memory_max_bytes: 536870912

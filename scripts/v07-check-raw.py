@@ -13,17 +13,23 @@ DST = (BUSINESS[0], BUSINESS[1], BUSINESS[0], BUSINESS[0])
 ARTIFACT = "collection-status.json"
 
 
+# 读取指定原始采样表。
+# 参数：path 为文件或套接字路径。
 def read_rows(path):
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as stream:
         yield from map(json.loads, stream)
 
 
+# 验证传入行的时间戳按传入顺序排列。
+# 参数：rows 为待筛选、汇总或输出的行。
+# 返回：行的时间戳是否按顺序排列。
 def time_order(*rows):
     return all(a["timestamp_ns"] <= b["timestamp_ns"] for a, b in zip(rows, rows[1:]))
 
 
 class Check:
+    # 初始化原始证据检查状态。
     def __init__(self):
         self.errors = []
         self.missing = []
@@ -31,10 +37,15 @@ class Check:
         self.clock_errors = 0
         self.context = ""
 
+    # 在条件失败时登记诊断。
+    # 参数：condition 为待检查的布尔条件；description 为条件失败时使用的诊断说明。
     def require(self, condition, description):
         if not condition:
             self.errors.append(f"{self.context}: {description}")
 
+    # 从候选原始行中唯一定位指定阶段。
+    # 参数：rows 为待筛选、汇总或输出的行；stage 为跟踪阶段名；filters 为需要同时匹配的字段。
+    # 返回：唯一匹配的记录。
     def one(self, rows, stage, **filters):
         found = [r for r in rows if r["stage"] == stage and all(r.get(k) == v for k, v in filters.items())]
         if not found:
@@ -43,10 +54,14 @@ class Check:
             self.require(len(found) == 1, f"{stage} {filters} appears {len(found)} times")
         return found[0] if found else {}
 
+    # 登记一组原始行的先后关系检查。
+    # 参数：description 为条件失败时使用的诊断说明；rows 为待筛选、汇总或输出的行。
     def order(self, description, *rows):
         if all(rows):
             self.require(time_order(*rows), description)
 
+    # 按任务、会话和投递索引验证单条业务链路。
+    # 参数：session 为任务链路会话标识或记录；by_task 为按任务标识建立的事件索引；by_session 为按会话标识建立的事件索引；by_delivery 为按投递标识建立的事件索引；dep 为当前实验的部署描述。
     def check_session(self, session, by_task, by_session, by_delivery, dep):
         sid = session["session_id"]
         self.context = sid
@@ -66,6 +81,7 @@ class Check:
         self.require(bool(session["control"]), "controller records")
 
         previous = {}
+        # 逐任务核对执行进程、调度路径和相邻阶段的原始时间戳。
         for index, fn in enumerate("ABCD"):
             self.context = f"{sid}/{fn}"
             task = session["tasks"][fn]
@@ -172,6 +188,8 @@ class Check:
                             for stage in ("cpu_load.started", "cpu_load.stopped")]
         self.order("CPU load control order", started, stopped)
 
+    # 验证指定角色的入池事件先后顺序。
+    # 参数：rows 为待筛选、汇总或输出的行；role 为执行该阶段的角色；appended 为入池追加阶段名；taken 为从池取出阶段名；accepted 为入池成功阶段名。
     def check_enqueue(self, rows, role, appended, taken, accepted):
         expected = "Accepted" if accepted else "NoCapacity"
         entries = [self.one(rows, stage, process_role=role, result=expected)
@@ -224,6 +242,9 @@ class Check:
             self.require(taken.get("wake_state") in ("poll", "different_signal") and taken.get("wake_id") is None,
                          "unassociated Wake status")
 
+    # 读取一轮证据并执行覆盖与顺序检查。
+    # 参数：folder 为单轮证据目录；samples 为样本集合或预期样本数量；dep 为当前实验的部署描述；mode 为跟踪或实验模式。
+    # 返回：读取一轮证据并执行覆盖与顺序检查所得的结果。
     def run(self, folder, samples, dep, mode):
         self.context = str(folder)
         by_task, by_session, by_delivery = defaultdict(list), defaultdict(list), defaultdict(list)
@@ -277,6 +298,8 @@ class Check:
                 "successful_tasks": task_count, "trace_files": files}
 
 
+# 解析并逐轮校验压测原始证据。
+# 返回：解析并逐轮校验压测原始证据所得的结果。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
@@ -290,6 +313,9 @@ def main():
     checker.context = "smoke"
     checker.require(result["status"] == "PASS", "functional smoke failure")
 
+    # 验证证据中记录的资源清理结果。
+    # 参数：evidence 为收集证据的目录或记录。
+    # 返回：验证证据中记录的资源清理结果所得的结果。
     def cleanup(evidence):
         return (evidence and len(evidence["exit_codes"]) == len(ROLES) and
                 not any(evidence["exit_codes"].values()) and

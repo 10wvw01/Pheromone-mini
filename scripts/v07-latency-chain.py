@@ -21,10 +21,14 @@ write_json = base["write_json"]
 BUSINESSES = base["BUSINESSES"]
 
 
+# 生成 UTC 时间戳。
+# 返回：格式化的 UTC 时间戳。
 def utc():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
+# 将源文件压缩到目标路径。
+# 参数：source 为输入文件或来源进程；target 为输出文件路径或目标进程。
 def compress(source, target):
     with source.open("rb") as reader, gzip.open(target, "wb", compresslevel=4) as writer:
         shutil.copyfileobj(reader, writer)
@@ -33,6 +37,8 @@ def compress(source, target):
 class Observer:
     """One read-only control connection for all settlement checks in a round."""
 
+    # 连接用于监测状态的 Queue 套接字。
+    # 参数：path 为文件或套接字路径。
     def __init__(self, path):
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.settimeout(2)
@@ -41,6 +47,9 @@ class Observer:
         self.identity = uuid.uuid4().hex
         self.sequence = 0
 
+    # 发送 Queue 操作并返回其响应数据。
+    # 参数：method 为Queue 操作名称；payload 为请求的业务字段。
+    # 返回：与请求匹配的业务负载。
     def call(self, method, payload):
         self.sequence += 1
         request_id = f"{self.identity}:{self.sequence}"
@@ -56,18 +65,27 @@ class Observer:
                 need(response["request_id"] == request_id and response["success"], response)
                 return response.get("payload")
 
+    # 关闭 Queue 客户端资源。
     def close(self):
         self.file.close()
         self.socket.close()
 
 
 class LatencyRound(ChainRound):
-    def __init__(self, build, run, evidence, parent, number, mode, capacity):
-        super().__init__(build, run, evidence, parent, number)
+    # 保存一轮时延测试所需的环境和模式。
+    # 参数：build 为各角色二进制所在目录；run 为本轮运行目录；evidence 为收集证据的目录或记录；parent 为父级试验目录或配置；number 为试验轮次；mode 为跟踪或实验模式；capacity 为业务任务池的最大容量。
+    def __init__(self, build, run, evidence, parent, number, mode, capacity, queue_backend="shared", unblocked=False, direct_readable=False, lock_wait="futex"):
+        super().__init__(build, run, evidence, parent, number, log_level="INFO", shared_queue=queue_backend == "shared")
+        self.result.update(queue_backend=queue_backend, unblocked=unblocked, direct_readable=direct_readable, lock_wait=lock_wait)
+        self.unblocked = unblocked
+        self.deploy.env.update(PHEROMONE_CHAIN_UNBLOCKED="1" if unblocked else "0",
+                               PHEROMONE_CHAIN_DIRECT_READABLE="1" if direct_readable else "0",
+                               PHEROMONE_CHAIN_LOCK_TIMER="1" if lock_wait == "timer" else "0")
         self.observer = None
         self.deploy.env.update(PHEROMONE_PERF_TRACE=mode, PHEROMONE_PERF_CAPACITY=str(capacity))
         self.load_counts = {"Chain CPU load started": 0, "Chain CPU load stopped": 0}
 
+    # 采集角色进程输出的性能证据。
     def collect(self):
         prior = len(self.records)
         super().collect()
@@ -76,6 +94,8 @@ class LatencyRound(ChainRound):
             if message in self.load_counts:
                 self.load_counts[message] += 1
 
+    # 判断压测队列是否都已经排空。
+    # 返回：判断压测队列是否都已经排空所得的结果。
     def settled_queues(self):
         if self.observer is None:
             self.observer = Observer(self.run / "queue.sock")
@@ -92,6 +112,8 @@ class LatencyRound(ChainRound):
             snapshots.append(snapshot)
         return snapshots
 
+    # 等待部署基础设施具备开始条件。
+    # 返回：等待部署基础设施具备开始条件所得的结果。
     def infra_ready(self):
         pair = self.ready_pair()
         if pair is None:
@@ -118,6 +140,23 @@ class LatencyRound(ChainRound):
             result[name] = evidence
         return result
 
+    def execute_chain(self):
+        if not self.unblocked:
+            return super().execute_chain()
+        self.phase = "unblocked-chain"
+        self.control("business-1", "submit", app_name="chain", bucket="input", key="ready",
+                     session_id=self.session, values=[10])
+        self.wait_event("Chain Worker finished", "business-1", func_name="D", session_id=self.session)
+        self.result["gates"]["placeholder"] = self.wait_event(
+            "Chain Pool.TryEnqueue", "business-2", task_id=self.placeholder,
+            result="Accepted", queue_capacity=1, queue_length=0, queue_length_after=1)
+        self.wait_event("Chain placeholder drained", "business-2", task_id=self.placeholder)
+        self.result["settled_queues"] = self.wait(self.settled_queues, "all Input and Output slots free")
+        self.sample_cpu()
+
+    # 运行预热及正式采样会话。
+    # 参数：warmup 为正式记录前运行的预热会话数量；samples 为样本集合或预期样本数量；run_id 为用于隔离本轮任务的运行标识。
+    # 返回：运行预热及正式采样会话所得的结果。
     def run_sessions(self, warmup, samples, run_id):
         self.prepare()
         self.phase = "infrastructure"
@@ -133,6 +172,7 @@ class LatencyRound(ChainRound):
             fields = ["session_id", "chain_index", "sample_phase", *self.samples[0].keys()]
             cpu_writer = csv.DictWriter(cpu, fields, lineterminator="\n")
             cpu_writer.writeheader()
+            # 在同一个部署内先预热再采样，每次会话独立跟踪证据和错误。
             for index in range(1, warmup + samples + 1):
                 status = "warmup" if index <= warmup else "measurement"
                 self.session = f"chain-{uuid.uuid4().hex}"
@@ -154,7 +194,7 @@ class LatencyRound(ChainRound):
                     self.result.update(status="FAIL", failure_phase=self.phase, error=traceback.format_exc())
                 else:
                     try:
-                        self.validate()
+                        self.validate_performance()
                         self.reclaim_data()
                         self.result["status"] = "PASS"
                         counts[status]["functional_pass"] += 1
@@ -179,6 +219,7 @@ class LatencyRound(ChainRound):
                     break
         return counts
 
+    # 结束压测并关闭资源。
     def close(self):
         if self.observer is not None:
             self.observer.close()
@@ -188,6 +229,7 @@ class LatencyRound(ChainRound):
         need(self.result["cleanup"]["load_starts"] == self.result["cleanup"]["load_stops"],
              self.result["cleanup"])
 
+    # 归档本轮采样证据。
     def archive(self):
         configs = self.evidence / "configs"
         traces = self.evidence / "raw-traces"
@@ -200,6 +242,8 @@ class LatencyRound(ChainRound):
                 compress(file, traces / (file.name + ".gz"))
 
 
+# 解析压测参数并按轮次执行。
+# 返回：解析压测参数并按轮次执行所得的结果。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=pathlib.Path)
@@ -208,9 +252,16 @@ def main():
     parser.add_argument("--warmup", type=int, default=100)
     parser.add_argument("--samples", type=int, default=1000)
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--queue-backend", choices=("shared", "rpc"), default="shared",
+                        help="Queue data plane for all processes (default: shared)")
     parser.add_argument("--trace-mode", choices=("1", "detail"), default="1")
+    parser.add_argument("--unblocked", action="store_true", help="measure A to D with fixture state and no controller barriers")
+    parser.add_argument("--direct-readable", action="store_true", help="wake shared queue consumers directly")
+    parser.add_argument("--lock-wait", choices=("futex", "timer"), default="futex")
     parser.add_argument("--capacity", type=int, default=131072)
     args = parser.parse_args()
+    if args.direct_readable and args.queue_backend != "shared":
+        parser.error("--direct-readable requires the shared backend")
     if min(args.samples, args.rounds, args.capacity) < 1 or args.warmup < 0:
         parser.error("samples, rounds and capacity must be positive and warmup nonnegative")
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -222,7 +273,9 @@ def main():
     except Exception:
         write_json(args.results / "preflight-failure.json", {"at": utc(), "error": traceback.format_exc()})
         raise
-    environment.update(run_id=uuid.uuid4().hex, started=utc(), mode=args.trace_mode, capacity=args.capacity,
+    environment.update(run_id=uuid.uuid4().hex, started=utc(), log_level="INFO", mode=args.trace_mode,
+                       queue_backend=args.queue_backend, capacity=args.capacity, unblocked=args.unblocked,
+                       direct_readable=args.direct_readable, lock_wait=args.lock_wait,
                        binaries=base["binary_evidence"](args.build),
                        planned=dict(warmup=args.warmup, samples=args.samples, rounds=args.rounds),
                        data_backend="memfd/MAP_SHARED", data_abi=1,
@@ -230,11 +283,13 @@ def main():
                            "cpu[0-9]*/cpufreq/scaling_governor")}, loadavg_before=read(pathlib.Path("/proc/loadavg")))
     write_json(args.results / "environment.json", environment)
     failed = False
+    # 每轮单独创建部署目录，并在退出前清理进程和归档证据。
     for number in range(1, args.rounds + 1):
         evidence = args.results / f"round-{number:02d}"
         evidence.mkdir()
         with tempfile.TemporaryDirectory(prefix="ph-lat-", dir="/tmp") as run:
-            test = LatencyRound(args.build, pathlib.Path(run), evidence, parent, number, args.trace_mode, args.capacity)
+            test = LatencyRound(args.build, pathlib.Path(run), evidence, parent, number, args.trace_mode,
+                                args.capacity, args.queue_backend, args.unblocked, args.direct_readable, args.lock_wait)
             outcome = {"started": utc(), "round": number}
             try:
                 outcome["counts"] = test.run_sessions(args.warmup, args.samples, environment["run_id"])

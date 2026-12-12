@@ -63,6 +63,8 @@ const queueYAML = `queue:
     socket_group: pheromone
 `
 
+// TestParseNodeAndQueueConfigs 验证示例 Node 和 Queue 配置能解析。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestParseNodeAndQueueConfigs(t *testing.T) {
 	node, err := config.ParseNodeSchedulerConfig([]byte(nodeSchedulerYAML))
 	if err != nil {
@@ -84,6 +86,8 @@ func TestParseNodeAndQueueConfigs(t *testing.T) {
 	}
 }
 
+// TestParseRejectsUnknownFieldsAndInvalidLease 验证未知字段和非法租约配置被拒绝。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestParseRejectsUnknownFieldsAndInvalidLease(t *testing.T) {
 	unknown := strings.Replace(nodeSchedulerYAML, "mode: EXTERNAL_MANAGED", "mode: EXTERNAL_MANAGED\n    typo: true", 1)
 	if _, err := config.ParseNodeSchedulerConfig([]byte(unknown)); err == nil {
@@ -95,6 +99,8 @@ func TestParseRejectsUnknownFieldsAndInvalidLease(t *testing.T) {
 	}
 }
 
+// TestNodeQueueConfigRequiresPendingCapacityForOneMaxPayload 验证待处理容量足以容纳一条最大载荷。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestNodeQueueConfigRequiresPendingCapacityForOneMaxPayload(t *testing.T) {
 	nodeYAML := strings.Replace(nodeSchedulerYAML, "max_bytes: 8192", "max_bytes: 1024", 1)
 	node, err := config.ParseNodeSchedulerConfig([]byte(nodeYAML))
@@ -110,6 +116,9 @@ func TestNodeQueueConfigRequiresPendingCapacityForOneMaxPayload(t *testing.T) {
 	}
 }
 
+// appJSON 生成用于摘要测试的应用 JSON。
+// 参数：appName 为数据归属的应用名称；key 为用于匹配或索引数据的键；reverse 为是否成功、命中或满足该函数所述条件。
+// 返回：该操作生成或使用的文本。
 func appJSON(appName, key string, reverse bool) string {
 	functions := `[
     {"so_name":"z.so","func_name":"z","resource":{"cpu_cores":1,"memory_mb":16}},
@@ -142,6 +151,8 @@ func appJSON(appName, key string, reverse bool) string {
 }`, appName, functions, triggers)
 }
 
+// TestAppConfigDigestCanonicalizesPathsWhitespaceAndArrayOrder 验证摘要会归一化路径、空白和数组顺序。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestAppConfigDigestCanonicalizesPathsWhitespaceAndArrayOrder(t *testing.T) {
 	dir := t.TempDir()
 	first := filepath.Join(dir, "first.json")
@@ -168,6 +179,8 @@ func TestAppConfigDigestCanonicalizesPathsWhitespaceAndArrayOrder(t *testing.T) 
 	}
 }
 
+// TestAppConfigDigestChangesWhenTriggerSemanticsChange 验证触发语义变化会改变摘要。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestAppConfigDigestChangesWhenTriggerSemanticsChange(t *testing.T) {
 	dir := t.TempDir()
 	first := filepath.Join(dir, "first.json")
@@ -191,6 +204,8 @@ func TestAppConfigDigestChangesWhenTriggerSemanticsChange(t *testing.T) {
 	}
 }
 
+// TestDeploymentAppRejectsLegacyDelayQueue 验证部署配置拒绝旧延迟队列选项。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestDeploymentAppRejectsLegacyDelayQueue(t *testing.T) {
 	body := appJSON("app-a", "ready", false)
 	if _, err := config.Parse([]byte(body)); err != nil {
@@ -205,6 +220,8 @@ func TestDeploymentAppRejectsLegacyDelayQueue(t *testing.T) {
 	}
 }
 
+// TestLoadNodeManifestResolvesRelativeAppPaths 验证 Node 清单按自身位置解析相对路径。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestLoadNodeManifestResolvesRelativeAppPaths(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "node_scheduler.yaml")
@@ -221,6 +238,8 @@ func TestLoadNodeManifestResolvesRelativeAppPaths(t *testing.T) {
 	}
 }
 
+// TestV07DeploymentSamplesLoad 验证仓库示例部署配置可加载。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestV07DeploymentSamplesLoad(t *testing.T) {
 	root := filepath.Join("..", "..", "config")
 	node, err := config.LoadNodeSchedulerConfig(filepath.Join(root, "node_scheduler.yaml"))
@@ -239,6 +258,8 @@ func TestV07DeploymentSamplesLoad(t *testing.T) {
 	}
 }
 
+// TestV07RejectsCollidingPathsAndZeroSocketMode 验证路径冲突和零权限模式被拒绝。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestV07RejectsCollidingPathsAndZeroSocketMode(t *testing.T) {
 	for _, invalid := range []string{
 		strings.Replace(nodeSchedulerYAML, "/run/pheromone/node.lock", "/run/pheromone/./node.sock", 1),

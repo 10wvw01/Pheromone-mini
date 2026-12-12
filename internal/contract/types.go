@@ -86,6 +86,7 @@ type APIError struct {
 }
 
 // Error 将 V0.6 §10.5.6 的结构化错误转换为含状态码的可读文本。
+// 返回：用于日志或调用方诊断的错误文本。
 func (e *APIError) Error() string {
 	return fmt.Sprintf("%d: %s", e.StatusCode, e.Msg)
 }

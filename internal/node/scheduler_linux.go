@@ -42,6 +42,9 @@ type scheduler struct {
 	wake       chan struct{}
 }
 
+// Run 运行 Node 注册服务、监控和任务路由。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；manifest 为部署清单的文件路径。
+// 返回：操作失败原因，成功时为 nil。
 func Run(ctx context.Context, manifest string) error {
 	cfg, err := config.LoadNodeSchedulerConfig(manifest)
 	if err != nil {
@@ -127,6 +130,7 @@ func Run(ctx context.Context, manifest string) error {
 	return err
 }
 
+// signal 向调度循环发出唤醒信号。
 func (s *scheduler) signal() {
 	select {
 	case s.wake <- struct{}{}:
@@ -134,6 +138,8 @@ func (s *scheduler) signal() {
 	}
 }
 
+// badQueueConnection 处理 Queue 连接故障并触发恢复。
+// 参数：err 为当前操作返回的错误。
 func (s *scheduler) badQueueConnection(err error) {
 	if queue.IsCode(err, queue.CodeQueueProcessUnavailable) {
 		s.mu.Lock()
@@ -143,6 +149,8 @@ func (s *scheduler) badQueueConnection(err error) {
 	}
 }
 
+// monitor 监控业务进程存活和负载状态。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
 func (s *scheduler) monitor(ctx context.Context) {
 	ticker := time.NewTicker(time.Duration(s.cfg.ProcessMonitorIntervalMS) * time.Millisecond)
 	defer ticker.Stop()
@@ -199,6 +207,8 @@ func (s *scheduler) monitor(ctx context.Context) {
 	}
 }
 
+// setState 更新业务进程状态并发布变更。
+// 参数：id 为当前记录或对象的标识；entry 为业务进程的注册记录；state 为读取或发布的状态值；reason 为记录操作原因的说明。
 func (s *scheduler) setState(id string, entry *registration, state, reason string) {
 	if entry.state == state {
 		return
@@ -209,6 +219,8 @@ func (s *scheduler) setState(id string, entry *registration, state, reason strin
 	}
 }
 
+// updateEligibility 按最新负载和时间刷新路由资格。
+// 参数：id 为当前记录或对象的标识；entry 为业务进程的注册记录；now 为用于计算时效的当前时间。
 func (s *scheduler) updateEligibility(id string, entry *registration, now uint64) {
 	if entry.state == StateDraining || entry.state == StateDead {
 		return
@@ -224,11 +236,17 @@ func (s *scheduler) updateEligibility(id string, entry *registration, now uint64
 	}
 }
 
+// freshReport 判断负载报告是否仍有效。
+// 参数：report 为业务进程上报的负载信息；now 为用于计算时效的当前时间。
+// 返回：负载报告满足时效条件时为 true。
 func freshReport(report LoadReport, now uint64) bool {
 	at := report.SampledAtMonotonicRawNS
 	return at > 0 && at <= now && now-at <= uint64(200*time.Millisecond)
 }
 
+// retire 撤销注册并回收相关 Queue 和 cgroup 资源。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；id 为当前记录或对象的标识。
+// 返回：UnregisterResponse 值；操作失败原因，成功时为 nil。
 func (s *scheduler) retire(ctx context.Context, id string) (UnregisterResponse, error) {
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()

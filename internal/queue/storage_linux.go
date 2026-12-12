@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -9,13 +10,22 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
+	"unsafe"
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/ipc"
+	"triggerEngine/internal/perftrace"
 )
 
 type queueStorage struct {
 	mu                sync.Mutex
+	binaryTasks       bool
+	tx                *sharedTransaction
+	epoch             uint64
+	readable          []*laneMemory
+	outputsRevision   uint32
 	cfg               config.QueueProcessConfig
 	identity          controlIdentity
 	instance          *queueInstance
@@ -29,13 +39,42 @@ type queueStorage struct {
 	checkProcess      func(int, uint64) (bool, error)
 }
 
+// openQueueStorage 打开 Queue 的共享存储。
+// 参数：cfg 为用于本次操作的配置；identity 为用于校验部署一致性的身份信息；registrySlots 为控制区内注册表预留的记录数。
+// 返回：指向 queueStorage 的引用；操作失败原因，成功时为 nil。
 func openQueueStorage(cfg config.QueueProcessConfig, identity controlIdentity, registrySlots int) (*queueStorage, error) {
 	return openQueueStorageChecked(cfg, identity, registrySlots, nil)
 }
 
+// openQueueStorageChecked 按预期部署约束打开并验证 Queue 存储。
+// 参数：cfg 为用于本次操作的配置；identity 为用于校验部署一致性的身份信息；registrySlots 为控制区内注册表预留的记录数；checkProcess 为用 PID 和启动刻度检查进程是否仍存活的回调。
+// 返回：指向 queueStorage 的引用；操作失败原因，成功时为 nil。
 func openQueueStorageChecked(cfg config.QueueProcessConfig, identity controlIdentity, registrySlots int,
 	checkProcess func(int, uint64) (bool, error),
 ) (*queueStorage, error) {
+	return openQueueStorageFormat(cfg, identity, registrySlots, checkProcess, false)
+}
+
+// openQueueStorageFormat 打开指定任务记录格式的 Queue 存储。
+// 二进制布局使用独立摘要，拒绝重开旧格式的持久控制区。
+func openQueueStorageFormat(cfg config.QueueProcessConfig, identity controlIdentity, registrySlots int,
+	checkProcess func(int, uint64) (bool, error), binaryTasks bool,
+) (*queueStorage, error) {
+	return openQueueStorageMapping(context.Background(), cfg, identity, registrySlots, checkProcess, binaryTasks, nil)
+}
+
+func openQueueStorageMapping(ctx context.Context, cfg config.QueueProcessConfig, identity controlIdentity, registrySlots int,
+	checkProcess func(int, uint64) (bool, error), binaryTasks bool, granted *os.File,
+) (*queueStorage, error) {
+	attach := granted != nil
+	if attach {
+		defer func() {
+			if granted != nil {
+				_ = granted.Close()
+			}
+		}()
+	}
+	// 先计算输入 lane 和控制区各段的边界，并检查配置导致的容量溢出。
 	layout, input, err := taskInputStorage(cfg)
 	if err != nil {
 		return nil, err
@@ -56,37 +95,159 @@ func openQueueStorageChecked(cfg config.QueueProcessConfig, identity controlIden
 	if ledgerSize > math.MaxInt-journalEnd {
 		return nil, queueError(CodeQueueRecoveryFailed, "Control SHM size overflows")
 	}
+	// 把持久布局绑定到部署摘要，再打开控制区和各 lane 映射。
 	identity.layoutDigest = storageLayoutDigest(cfg, registrySlots)
-	instance, err := openQueueInstance(cfg.Instance, identity, journalEnd+ledgerSize)
-	if err != nil {
-		return nil, err
+	if binaryTasks {
+		layout.binaryTasks = true
+		digest := sha256.New()
+		digest.Write(identity.layoutDigest[:])
+		digest.Write([]byte(sharedLaneMagic + "/unlock-sequence-v2"))
+		copy(identity.layoutDigest[:], digest.Sum(nil))
+	}
+	controlSize := journalEnd + ledgerSize
+	if binaryTasks {
+		if controlSize > math.MaxInt-sharedTransactionSize {
+			return nil, queueError(CodeQueueRecoveryFailed, "shared transaction state overflows")
+		}
+		controlSize += sharedTransactionSize
+	}
+	var instance *queueInstance
+	var errOpen error
+	if attach {
+		instance = &queueInstance{}
+		instance.control, errOpen = mapSharedMemoryFile(granted, controlSize, true)
+	} else {
+		instance, errOpen = openQueueInstance(cfg.Instance, identity, controlSize)
+	}
+	if errOpen != nil {
+		return nil, errOpen
 	}
 	storage := &queueStorage{
-		cfg: cfg, identity: identity, instance: instance, outputs: make(map[string]*laneMemory), checkProcess: checkProcess,
+		cfg: cfg, identity: identity, instance: instance, outputs: make(map[string]*laneMemory),
+		checkProcess: checkProcess, binaryTasks: binaryTasks,
 	}
-	if err := storage.openInput(layout, input, registryEnd); err != nil {
+	if binaryTasks {
+		file := granted
+		if file == nil {
+			path, err := sharedMemoryPath(cfg.Instance.ControlSHMName)
+			if err != nil {
+				return nil, errors.Join(err, storage.close())
+			}
+			file, err = os.OpenFile(path, os.O_RDWR|syscall.O_NOFOLLOW, 0)
+			if err != nil {
+				return nil, errors.Join(err, storage.close())
+			}
+		}
+		granted = nil
+		storage.tx = &sharedTransaction{lock: file, state: (*sharedTransactionState)(unsafe.Pointer(&instance.control.data[controlSize-sharedTransactionSize])), timerWait: os.Getenv("PHEROMONE_CHAIN_LOCK_TIMER") == "1"}
+		if err := storage.tx.lockContext(ctx, perftrace.Record{Operation: "ATTACH"}); err != nil {
+			return nil, errors.Join(err, storage.close())
+		}
+		// 使用独立打开的描述符互斥，打开期间禁止其他进程修改映射。
+		defer func() {
+			if fd := file.Fd(); fd != ^uintptr(0) {
+				storage.tx.unlock(perftrace.Record{Operation: "ATTACH"})
+			}
+		}()
+		if _, err := readControlHeader(instance.control.data, identity); err != nil {
+			return nil, errors.Join(err, storage.close())
+		}
+		storage.epoch = atomic.LoadUint64(&storage.tx.state.Epoch)
+		if attach && storage.epoch == 0 {
+			return nil, errors.Join(queueError(CodeQueueProcessUnavailable, "shared Queue not ready"), storage.close())
+		}
+	}
+	if err := storage.openInputMapping(layout, input, registryEnd, attach); err != nil {
 		return nil, errors.Join(err, storage.close())
 	}
-	if err := storage.openOutputs(); err != nil {
-		return nil, errors.Join(err, storage.close())
+	if attach {
+		err = storage.refreshSharedOutputs()
+	} else {
+		err = storage.openOutputs()
 	}
-	storage.ledger, err = openRequestLedger(instance.control.data[journalEnd:], ledgerLayout)
 	if err != nil {
 		return nil, errors.Join(err, storage.close())
 	}
+	storage.ledger, err = openRequestLedger(instance.control.data[journalEnd:journalEnd+ledgerSize], ledgerLayout)
+	if err != nil {
+		return nil, errors.Join(err, storage.close())
+	}
+	// 先恢复跨 lane 的转移，再重放单 lane 决策，最后清扫残留槽位。
 	storage.journal = &transferJournal{data: instance.control.data[registryEnd:journalEnd]}
-	if err := storage.recoverTransfers(); err != nil {
-		return nil, errors.Join(err, storage.close())
-	}
-	if err := storage.recoverLaneDecisions(); err != nil {
-		return nil, errors.Join(err, storage.close())
-	}
-	if err := storage.recoverLanes(); err != nil {
-		return nil, errors.Join(err, storage.close())
+	if !attach {
+		if err := storage.recoverSharedState(); err != nil {
+			return nil, errors.Join(err, storage.close())
+		}
+		if storage.tx != nil {
+			storage.input.setSharedConsumer("")
+			for _, lane := range storage.outputs {
+				lane.setSharedConsumer("")
+			}
+			storage.epoch++
+			atomic.StoreUint32(&storage.tx.state.Dirty, 0)
+			atomic.StoreUint64(&storage.tx.state.Epoch, storage.epoch)
+		}
 	}
 	return storage, nil
 }
 
+func (s *queueStorage) recoverSharedState() error {
+	if err := s.recoverTransfers(); err != nil {
+		return err
+	}
+	if err := s.recoverLaneDecisions(); err != nil {
+		return err
+	}
+	return s.recoverLanes()
+}
+
+// refreshSharedOutputs 映射已发布的输出队列，由共享事务保护注册表快照。
+func (s *queueStorage) refreshSharedOutputs() error {
+	records, err := s.registry.read()
+	if err != nil {
+		return err
+	}
+	for id, lane := range s.outputs {
+		entry, exists := records[id]
+		if !exists || entry.generation != lane.layout.generation || loadState(s.registry.row(entry)) != registryPublished {
+			if err := lane.close(); err != nil {
+				return err
+			}
+			delete(s.outputs, id)
+		}
+	}
+	for id, entry := range records {
+		if entry.kind != QueueTypeTaskOutput || s.outputs[id] != nil || loadState(s.registry.row(entry)) != registryPublished {
+			continue
+		}
+		lane, err := openLaneMemory(entry.shmName, s.outputLayout(entry), false)
+		if err != nil {
+			return err
+		}
+		s.outputs[id] = lane
+	}
+	if s.tx != nil {
+		s.outputsRevision = s.tx.state.RegistryRevision
+	}
+	return nil
+}
+
+func (s *queueStorage) refreshOutputsIfChanged() error {
+	if s.outputsRevision == s.tx.state.RegistryRevision {
+		return nil
+	}
+	return s.refreshSharedOutputs()
+}
+
+func (s *queueStorage) markRegistryChanged() {
+	if s.tx != nil {
+		// Registry metadata and the revision are only read under flock.
+		s.tx.state.RegistryRevision++
+	}
+}
+
+// openOutputs 为注册表中记录的输出建立映射。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) openOutputs() error {
 	records, err := s.registry.read()
 	if err != nil {
@@ -133,6 +294,9 @@ func (s *queueStorage) openOutputs() error {
 	return nil
 }
 
+// taskInputStorage 取得目标任务输入存储。
+// 参数：cfg 为用于本次操作的配置。
+// 返回：任务输入 lane 布局、对应的注册记录及配置校验错误。
 func taskInputStorage(cfg config.QueueProcessConfig) (laneLayout, registryRecord, error) {
 	if cfg.TaskInput.CapacitySlots > math.MaxUint32 || cfg.Message.MaxPayloadBytes > math.MaxUint32 {
 		return laneLayout{}, registryRecord{}, queueError(CodeInvalidArgument, "Task Input dimensions exceed the Queue ABI")
@@ -153,7 +317,14 @@ func taskInputStorage(cfg config.QueueProcessConfig) (laneLayout, registryRecord
 	return layout, registryRecord{kind: layout.kind, generation: layout.generation, capacity: layout.capacity, shmName: name}, nil
 }
 
+// openInput 打开任务输入 lane。
+// 参数：layout 为laneLayout 值；input 为registryRecord 值；registryEnd 为控制区中注册表结束的字节偏移。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) openInput(layout laneLayout, input registryRecord, registryEnd int) error {
+	return s.openInputMapping(layout, input, registryEnd, false)
+}
+
+func (s *queueStorage) openInputMapping(layout laneLayout, input registryRecord, registryEnd int, attach bool) error {
 	registry, err := openRegistryMemory(s.instance.control.data[controlHeaderSize:registryEnd])
 	if err != nil {
 		return err
@@ -176,8 +347,8 @@ func (s *queueStorage) openInput(layout laneLayout, input registryRecord, regist
 		}
 		return validateStoredSlots(s.input)
 	}
-	if len(records) != 0 {
-		return queueError(CodeQueueRecoveryFailed, "Queue Registry contains outputs but has no Task Input")
+	if attach || len(records) != 0 {
+		return queueError(CodeQueueRecoveryFailed, "Queue Registry has no Task Input")
 	}
 
 	// The service cannot publish a message before the input Registry record
@@ -205,6 +376,9 @@ func (s *queueStorage) openInput(layout laneLayout, input registryRecord, regist
 
 // Incomplete WRITING slots belong to journal recovery. Validation must leave
 // their bytes intact until the Journal has resolved every reference.
+// validateStoredSlots 校验已持久化的槽位。
+// 参数：lane 为正在访问的共享内存队列。
+// 返回：操作失败原因，成功时为 nil。
 func validateStoredSlots(lane *laneMemory) error {
 	for index := uint32(0); index < lane.layout.capacity; index++ {
 		row, err := lane.slot(index)
@@ -224,6 +398,8 @@ func validateStoredSlots(lane *laneMemory) error {
 	return nil
 }
 
+// verifyUnpublishedInput 检查未完成发布的输入槽位是否可恢复。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) verifyUnpublishedInput() error {
 	if loadState(s.input.data[laneStateOffset:]) != laneActive {
 		return fmt.Errorf("unpublished Task Input is not ACTIVE")
@@ -240,6 +416,8 @@ func (s *queueStorage) verifyUnpublishedInput() error {
 	return nil
 }
 
+// close 关闭 Queue 存储的所有映射。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) close() error {
 	var err error
 	for _, output := range s.outputs {
@@ -251,11 +429,16 @@ func (s *queueStorage) close() error {
 	if err != nil {
 		return err
 	}
+	if s.tx != nil {
+		return errors.Join(s.instance.close(), s.tx.lock.Close())
+	}
 	return s.instance.close()
 }
 
 // Transfer recovery must run first. It consumes all referenced WRITING slots
 // before the remaining unpublished writes are discarded.
+// recoverLanes 遍历 lane 恢复未完成操作。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) recoverLanes() error {
 	now, err := ipc.MonotonicNowNS()
 	if err != nil {
@@ -277,6 +460,8 @@ func (s *queueStorage) recoverLanes() error {
 	return nil
 }
 
+// recoverLane 恢复单条 lane 的中间状态。
+// 参数：lane 为正在访问的共享内存队列；now 为用于计算时效的当前时间。
 func recoverLane(lane *laneMemory, now uint64) {
 	for index := uint32(0); index < lane.layout.capacity; index++ {
 		slot, _ := lane.slot(index)
@@ -290,6 +475,9 @@ func recoverLane(lane *laneMemory, now uint64) {
 
 // Storage parameters are distinct from the application's ConfigDigest.
 // Include values that affect offsets or the interpretation of live records.
+// storageLayoutDigest 计算用于验证存储布局的配置摘要。
+// 参数：cfg 为用于本次操作的配置；registrySlots 为控制区内注册表预留的记录数。
+// 返回：共享区布局和容量策略的摘要。
 func storageLayoutDigest(cfg config.QueueProcessConfig, registrySlots int) [32]byte {
 	var data []byte
 	for _, value := range []uint64{

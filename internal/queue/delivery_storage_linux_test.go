@@ -7,6 +7,8 @@ import (
 	"triggerEngine/internal/ipc"
 )
 
+// TestDeliveryStorageLeaseAndSettlement 验证租约领取、续租和结算。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestDeliveryStorageLeaseAndSettlement(t *testing.T) {
 	cfg := testStorageConfig(t, "delivery")
 	cfg.TaskOutput.CapacitySlotsPerProcess = 2

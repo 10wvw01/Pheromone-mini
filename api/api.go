@@ -48,6 +48,8 @@ const (
 )
 
 // TriggerInit 按 V0.6 接口设计 §10.6.1 读取并注册一个应用。调用方须在发送业务通知前完成所有应用的初始化。
+// 参数：appJSONPath 为应用 JSON 配置路径。
+// 返回：操作失败原因，成功时为 nil。
 func TriggerInit(appJSONPath string) error {
 	return wiring.Instance().Init(appJSONPath)
 }
@@ -55,6 +57,8 @@ func TriggerInit(appJSONPath string) error {
 // EventTriggerNotify 处理 SDK 成功提交后的数据就绪通知。
 // 函数产出时，SDK 从协程池提供的本次调用上下文透传 sourceFunction。外部 Actor 产出时传 FunctionIdentity{}。
 // event.DataAddr 必须是非空不透明 token；由 Data SDK 负责 token 解析、寻址和数据生命周期。
+// 参数：event 为待匹配的就绪事件，含应用、桶、键、会话和数据地址；sourceFunction 为生产数据的函数身份，外部 Actor 使用零值。
+// 返回：操作失败原因，成功时为 nil。
 func EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) error {
 	at := perftrace.Now()
 	record := perftrace.Event(event)

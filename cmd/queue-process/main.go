@@ -8,11 +8,13 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"triggerEngine/internal/logging"
 	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/queue"
 )
 
+// main 解析 Queue 选项并运行队列进程。
 func main() {
 	defer func() {
 		if err := perftrace.Flush(); err != nil {
@@ -22,8 +24,8 @@ func main() {
 	configPath := flag.String("config", "", "Queue Process deployment YAML")
 	trace := flag.Bool("trace", false, "Emit structured debug diagnostics")
 	flag.Parse()
-	if *trace {
-		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})).With("pid", os.Getpid()))
+	if err := logging.Configure(*trace); err != nil {
+		log.Fatal(err)
 	}
 	if *configPath == "" {
 		log.Fatal("--config is required")

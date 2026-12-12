@@ -10,6 +10,8 @@ analysis = runpy.run_path(str(pathlib.Path(__file__).with_name("v07-latency-anal
 stats = analysis["stats"]
 
 
+# 读取实验分组证据并输出跟踪开销汇总。
+# 返回：读取实验分组证据并输出跟踪开销汇总所得的结果。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=pathlib.Path)
@@ -24,13 +26,17 @@ def main():
             if sample["status"] != "PASS":
                 invalid.append(sample)
                 continue
-            task_ns = 0
-            for fn, task in sample["tasks"].items():
-                times = {event["msg"]: event.get("monotonic_raw_ns") for event in task["timeline"]}
-                span = times["Chain Worker calculated"] - times["Chain EventTriggerNotify entered"]
-                values[fn].append(span)
-                task_ns += span
-            values["sum_task_ns"].append(task_ns)
+            if "chain_elapsed_ns" in sample:
+                values["chain_elapsed_ns"].append(sample["chain_elapsed_ns"])
+            else:
+                # 旧证据用 Debug 阶段测量逐任务延迟，保留原有统计口径。
+                task_ns = 0
+                for fn, task in sample["tasks"].items():
+                    times = {event["msg"]: event.get("monotonic_raw_ns") for event in task["timeline"]}
+                    span = times["Chain Worker calculated"] - times["Chain EventTriggerNotify entered"]
+                    values[fn].append(span)
+                    task_ns += span
+                values["sum_task_ns"].append(task_ns)
             for role in sample["processes"]:
                 before = sample["usage_before_submit"][role]
                 after = sample["usage_after_settlement"][role]
@@ -49,7 +55,7 @@ def main():
             summaries[mode][f"difference_from_{label}_pct"] = {
                 key: {p: 100 * (result[p] / reference[key][p] - 1)
                       for p in ("mean", "p50", "p95", "p99") if reference[key][p]}
-                for key, result in current.items()}
+                for key, result in current.items() if key in reference}
     analysis["dump"](args.results / "overhead-summary.json", summaries)
     analysis["table"](args.results / "overhead-summary.csv", [
         dict(mode=mode, metric=key, **result)

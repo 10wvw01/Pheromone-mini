@@ -12,8 +12,13 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"triggerEngine/api"
 )
 
+// testPool 构造测试池并登记清理。
+// 参数：t 为测试上下文，用于断言及清理；c 为槽位和桶的布局配置。
+// 返回：底层共享对象池。
 func testPool(t *testing.T, c PoolConfig) *ShmPool {
 	t.Helper()
 	p, err := NewShmPool(c)
@@ -24,6 +29,8 @@ func testPool(t *testing.T, c PoolConfig) *ShmPool {
 	return p
 }
 
+// TestLayoutAndAlloc 检查池布局和槽位分配。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestLayoutAndAlloc(t *testing.T) {
 	p := testPool(t, PoolConfig{64, 8, 2, 2})
 	if uintptr(unsafe.Pointer(&p.data[0]))%64 != 0 {
@@ -58,6 +65,8 @@ func TestLayoutAndAlloc(t *testing.T) {
 	}
 }
 
+// TestWriteAndPush 验证槽位写入和桶发布。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestWriteAndPush(t *testing.T) {
 	p := testPool(t, PoolConfig{8, 8, 1, 2})
 	var state BadStateError
@@ -104,20 +113,14 @@ func TestWriteAndPush(t *testing.T) {
 	}
 }
 
-func TestSDKHooksRefsAndBackpressure(t *testing.T) {
+// TestSDKRefsAndBackpressure 验证仅存储模式的对象引用与桶环背压。
+// 参数：t 为测试上下文，用于断言及清理。
+func TestSDKRefsAndBackpressure(t *testing.T) {
 	p := testPool(t, PoolConfig{8, 8, 1, 2})
-	calls := 0
 	sdk := NewDataSdk(p)
-	sdk.SetHook(WriteHookFunc(func(r *ObjRef, s *DataSdk) {
-		if _, err := s.Get(r); err != nil {
-			t.Error(err)
-		}
-		calls++
-	}))
-	sdk.SetHook(WriteHookFunc(func(*ObjRef, *DataSdk) { t.Error("hook replaced") }))
-	first, err := sdk.Put(1, []byte("first"))
-	if err != nil || calls != 1 {
-		t.Fatal(first, err, calls)
+	first, err := sdk.Put(1, []byte("first"), PutOptions{StoreOnly: true})
+	if err != nil {
+		t.Fatal(first, err)
 	}
 	if unsafe.Sizeof(first) != 24 {
 		t.Fatal("ObjRef ABI size")
@@ -126,12 +129,12 @@ func TestSDKHooksRefsAndBackpressure(t *testing.T) {
 	if err != nil || parsed != first {
 		t.Fatal(parsed, err)
 	}
-	second, err := sdk.Put(2, []byte("second"))
-	if err != nil || calls != 2 {
-		t.Fatal(second, err, calls)
+	second, err := sdk.Put(2, []byte("second"), PutOptions{StoreOnly: true})
+	if err != nil {
+		t.Fatal(second, err)
 	}
-	if _, err := sdk.Put(3, []byte("third")); !errors.Is(err, ErrRingFull) || calls != 2 {
-		t.Fatal(err, calls)
+	if _, err := sdk.Put(3, []byte("third"), PutOptions{StoreOnly: true}); !errors.Is(err, ErrRingFull) {
+		t.Fatal(err)
 	}
 	if st := sdk.Stats(); st.FreeSlots != 6 || st.RingFull != 1 {
 		t.Fatal(st)
@@ -178,11 +181,48 @@ func TestSDKHooksRefsAndBackpressure(t *testing.T) {
 			t.Fatal("missing slot")
 		}
 	}
-	if _, err := sdk.Put(0, nil); !errors.Is(err, ErrPoolFull) {
+	if _, err := sdk.Put(0, nil, PutOptions{StoreOnly: true}); !errors.Is(err, ErrPoolFull) {
 		t.Fatal(err)
 	}
 }
 
+// TestSDKPutNotifyFailure 保证通知失败后对象仍可读，且不会占用桶环。
+func TestSDKPutNotifyFailure(t *testing.T) {
+	p := testPool(t, PoolConfig{8, 4, 1, 2})
+	sdk := NewDataSdk(p)
+	for key := uint64(1); key <= 2; key++ {
+		if _, err := sdk.Put(key, nil, PutOptions{StoreOnly: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 缺少应用和触发键会导致通知失败。已满的物理桶环不影响通知模式提交。
+	ref, err := sdk.Put(3, []byte("ready"), PutOptions{})
+	var notifyErr *NotifyError
+	var apiErr *api.APIError
+	if !errors.As(err, &notifyErr) || !errors.As(err, &apiErr) {
+		t.Fatalf("expected a wrapped notification error, got %v", err)
+	}
+	if data, err := sdk.Get(&ref); err != nil || string(data) != "ready" {
+		t.Fatalf("committed payload = %q, err = %v", data, err)
+	}
+	for key := uint64(1); key <= 2; key++ {
+		idx, ok := p.PopBucket(0)
+		_, _, got, _, _ := p.SlotState(idx)
+		if !ok || got != key {
+			t.Fatalf("bucket entry = %d, present = %v, want key %d", got, ok, key)
+		}
+	}
+	if _, ok := p.PopBucket(0); ok {
+		t.Fatal("notification object was also added to bucket ring")
+	}
+	if err := sdk.Consume(&ref); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSDKConcurrentPut 验证并发写入 SDK。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestSDKConcurrentPut(t *testing.T) {
 	p := testPool(t, PoolConfig{8, 2048, 1, 2048})
 	sdk := NewDataSdk(p)
@@ -197,7 +237,7 @@ func TestSDKConcurrentPut(t *testing.T) {
 				key := uint64(worker*count + j)
 				var b [8]byte
 				binary.LittleEndian.PutUint64(b[:], key)
-				ref, err := sdk.Put(key, b[:])
+				ref, err := sdk.Put(key, b[:], PutOptions{StoreOnly: true})
 				if err != nil {
 					t.Error(err)
 					return
@@ -234,6 +274,8 @@ func TestSDKConcurrentPut(t *testing.T) {
 	}
 }
 
+// TestMPMC 验证环支持多个并发生产者和消费者。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestMPMC(t *testing.T) {
 	p := testPool(t, PoolConfig{8, 256, 1, 128})
 	const workers, count = 4, 10000

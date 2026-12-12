@@ -16,6 +16,8 @@ import uuid
 from v07_node_gap import NodeEventGap
 
 
+# 按运行参数生成部署配置及资源配额。
+# 参数：root 为工程或证据根目录；run 为本轮运行目录；args 为命令行选项或转发给子进程的参数；cpu_quota_us 为每个计费周期可用的 CPU 微秒数。
 def configure(root, run, args, cpu_quota_us=400000):
     short_lease = args.ack_cut or args.advanced or args.historical_source
     group = grp.getgrgid(os.getgid()).gr_name
@@ -66,15 +68,21 @@ def configure(root, run, args, cpu_quota_us=400000):
 
 
 class Deployment:
-    def __init__(self, run, delegated_path):
+    # 初始化端到端进程管理状态。
+    # 参数：run 为本轮运行目录；delegated_path 为委派 cgroup 的路径。
+    def __init__(self, run, delegated_path, log_level="DEBUG"):
         self.run = run
         self.delegated_path = delegated_path
-        self.env = dict(os.environ, PHEROMONE_NODE_CONFIG=str(run / "node_scheduler.yaml"))
+        self.env = dict(os.environ, PHEROMONE_NODE_CONFIG=str(run / "node_scheduler.yaml"),
+                        PHEROMONE_LOG_LEVEL=log_level, PHEROMONE_CHAIN_CONTROL="0")
         self.processes = []
         self.raw_id = uuid.uuid4().hex
         self.raw_sequence = 0
         self.batch_fd = None
 
+    # 启动指定角色的子进程并配置环境和描述符。
+    # 参数：role 为执行该阶段的角色；name 为角色、套接字或输出的名称；env 为传给子进程的环境变量；input_file 为转接到子进程标准输入的文件；pass_fds 为需要由子进程继承的文件描述符；args 为命令行选项或转发给子进程的参数。
+    # 返回：启动指定角色的子进程并配置环境和描述符所得的结果。
     def start(self, role, name, *args, env=None, input_file=None, pass_fds=()):
         with (self.run / f"{name}.log").open("w") as log:
             p = subprocess.Popen(
@@ -86,6 +94,9 @@ class Deployment:
         print(f"{name} PID={p.pid}", flush=True)
         return p
 
+    # 轮询指定条件直到成功或超时。
+    # 参数：predicate 为每次轮询执行的判定回调；description 为条件失败时使用的诊断说明。
+    # 返回：轮询指定条件直到成功或超时所得的结果。
     def wait(self, predicate, description):
         end = time.monotonic() + 10
         while time.monotonic() < end:
@@ -95,7 +106,11 @@ class Deployment:
             time.sleep(0.02)
         raise RuntimeError(f"timed out waiting for {description}")
 
+    # 等待并返回指定 Unix 套接字地址。
+    # 参数：name 为角色、套接字或输出的名称。
     def socket(self, name):
+        # 探测套接字是否已开始接受连接。
+        # 返回：探测套接字是否已开始接受连接所得的结果。
         def accepts_connection():
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
                 try:
@@ -105,9 +120,14 @@ class Deployment:
                     return False
         self.wait(accepts_connection, name)
 
+    # 查找指定进程输出的结构化日志。
+    # 参数：name 为角色、套接字或输出的名称；message 为结构化日志的消息名；after 为只纳入此位置或时刻之后的记录；fields 为需要匹配或随控制消息传递的字段。
+    # 返回：查找指定进程输出的结构化日志所得的结果。
     def record(self, name, message, after=0, **fields):
         path = self.run / f"{name}.log"
 
+        # 遍历当前日志寻找匹配记录。
+        # 返回：遍历当前日志寻找匹配记录所得的结果。
         def find():
             for line in path.read_bytes()[after:].decode(errors="replace").splitlines():
                 if not line.startswith("{"):
@@ -122,6 +142,9 @@ class Deployment:
 
         return self.wait(find, f"{name}: {message} {fields}")
 
+    # 启动业务进程并等待指定模式就绪。
+    # 参数：name 为角色、套接字或输出的名称；capacity 为业务任务池的最大容量；serve 为是否让进程持续监听控制输入。
+    # 返回：启动业务进程并等待指定模式就绪所得的结果。
     def business(self, name, capacity, serve=False):
         init = ()
         if self.batch_fd is None:
@@ -145,6 +168,8 @@ class Deployment:
             assert "pheromone-" + self.record(name, "Local registered")["process_id"] in membership, membership
         return child
 
+    # 通过进程标准输入提交批次或仅存储对象。
+    # 参数：child 为被管理的子进程；session 为任务链路会话标识或记录；values 为提交的批次数据或采样值集合；bucket 为接收数据的桶名；store_only 为是否只存储对象而延后发送通知。
     @staticmethod
     def submit(child, session, values, bucket="input", store_only=False):
         request = {"app_name": "ingest", "bucket": bucket, "key": "ready", "session_id": session,
@@ -152,7 +177,10 @@ class Deployment:
         child.stdin.write(json.dumps(request) + "\n")
         child.stdin.flush()
 
-    def raw_queue_request(self, method, payload):
+    # 构造并发送原始 Queue IPC 请求。
+    # 参数：method 为Queue 操作名称；payload 为请求的业务字段。
+    # 返回：构造并发送原始 Queue IPC 请求所得的结果。
+    def raw_queue_request(self, method, payload, *, expect_error=None):
         self.raw_sequence += 1
         request = {
             "protocol_version": 1, "client_instance_id": self.raw_id, "request_sequence": self.raw_sequence,
@@ -167,13 +195,20 @@ class Deployment:
             with conn.makefile("rb") as response:
                 size = struct.unpack(">I", response.read(4))[0]
                 result = json.loads(response.read(size))
+        if expect_error is not None:
+            assert not result["success"] and result["error_code"] == expect_error, result
+            return result
         assert result["success"], result
         return result["payload"]
 
+    # 通过 Queue 协议直接写入给定任务。
+    # 参数：task 为任务标识或待处理的任务记录。
     def raw_queue_write(self, task):
         result = self.raw_queue_request("TRY_WRITE", {"queue_id": "pq://v1/task-input", "queue_generation": 1, "task": task})
         assert result["accepted"] and not result["duplicate"], result
 
+    # 逐次提交样本并测量任务链路。
+    # 参数：a 为第一个阶段或源业务进程；b 为第二个阶段或目标业务进程；samples 为样本集合或预期样本数量。
     def measure(self, a, b, samples):
         before = {proc.pid: process_usage(proc.pid) for proc in self.processes if proc.poll() is None}
         paths = [("local", b), ("forwarded", a)]
@@ -187,6 +222,8 @@ class Deployment:
                 offset = report_log.stat().st_size
                 self.submit(source, session, [i, 3])
 
+                # 从收集结果识别本次提交的处理结果。
+                # 返回：从收集结果识别本次提交的处理结果所得的结果。
                 def outcome():
                     for line in report_log.read_bytes()[offset:].splitlines():
                         try:
@@ -212,6 +249,9 @@ class Deployment:
             elapsed = (time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW) - total_start) / 1e9
             ordered = sorted(durations)
             assert ordered, f"no successful {name} sample"
+            # 从有序样本计算给定位置的百分位值。
+            # 参数：fraction 为目标分位比例。
+            # 返回：从有序样本计算给定位置的百分位值所得的结果。
             def percentile(fraction):
                 return ordered[max(0, int(len(ordered) * fraction + .9999999) - 1)]
             print(json.dumps({"benchmark": name, "attempted": samples, "samples": len(ordered),
@@ -223,6 +263,8 @@ class Deployment:
             print(json.dumps({"pid": pid, "benchmark_cpu_s": cpu - cpu_before,
                               "rss_before_bytes": rss_before, "rss_after_bytes": rss}), flush=True)
 
+    # 突发提交任务并汇总通过或背压结果。
+    # 参数：source 为输入文件或来源进程；count 为任务数或样本数。
     def measure_burst(self, source, count):
         result_log = self.run / "business-b.log"
         offset = result_log.stat().st_size
@@ -235,6 +277,8 @@ class Deployment:
             for i, session in zip(range(start, end), sessions):
                 self.submit(source, session, [i, 5])
 
+            # 收集突发提交后的可观察状态。
+            # 返回：收集突发提交后的可观察状态所得的结果。
             def collect():
                 nonlocal offset
                 with result_log.open("rb") as log:
@@ -264,6 +308,8 @@ class Deployment:
         assert len(task_ids) == len(completed)
         assert len({record["task_id"] for record in captured.values()}) == count
 
+        # 检查突发提交对应的任务是否都已确认。
+        # 返回：检查突发提交对应的任务是否都已确认所得的结果。
         def all_acked():
             acks = {record.get("task_id") for line in result_log.read_text().splitlines()
                     if (record := json.loads(line))["msg"] == "Local acknowledged forwarded task"}
@@ -275,6 +321,8 @@ class Deployment:
                           "unique_task_ids": count, "acknowledged": len(completed),
                           "resource_rejections": count - len(completed)}), flush=True)
 
+    # 从来源提交数据并等待指定目标执行。
+    # 参数：source 为输入文件或来源进程；target_name 为预期执行业务任务的进程名称；session 为任务链路会话标识或记录；values 为提交的批次数据或采样值集合。
     def forwarded(self, source, target_name, session, values):
         begin = time.monotonic_ns()
         self.submit(source, session, values)
@@ -294,6 +342,9 @@ class Deployment:
             "observed_ms": (time.monotonic_ns() - begin) / 1e6,
         }), flush=True)
 
+    # 停止指定子进程并等待退出。
+    # 参数：child 为被管理的子进程；kill 为是否强制终止子进程。
+    # 返回：停止指定子进程并等待退出所得的结果。
     @staticmethod
     def stop(child, kill=False):
         if child.poll() is None:
@@ -305,6 +356,7 @@ class Deployment:
                 child.wait(timeout=5)
         return child.returncode
 
+    # 清理部署进程、套接字和共享资源。
     def cleanup(self):
         if self.batch_fd is not None:
             os.close(self.batch_fd)
@@ -341,6 +393,9 @@ class Deployment:
             (pathlib.Path("/dev/shm") / name.lstrip("/")).unlink(missing_ok=True)
 
 
+# 读取指定进程用于统计的资源计数。
+# 参数：pid 为目标进程号。
+# 返回：读取指定进程用于统计的资源计数所得的结果。
 def process_usage(pid):
     root = pathlib.Path(f"/proc/{pid}")
     stat = (root / "stat").read_text().rsplit(")", 1)[1].split()
@@ -351,6 +406,7 @@ def process_usage(pid):
     raise RuntimeError(f"RSS unavailable for {pid}")
 
 
+# 构建和启动部署并执行所选验收场景。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("run", type=pathlib.Path)
@@ -377,7 +433,9 @@ def main():
     assert not args.target_resource_cut or (args.delegated_path and not args.historical_source)
     assert not args.node_event_gap or not (args.recovery or args.historical_source)
     configure(pathlib.Path.cwd(), run, args)
-    d = Deployment(run, args.delegated_path)
+    d = Deployment(run, args.delegated_path, "INFO" if args.samples or args.burst else "DEBUG")
+    # 通过信号使部署进入退出流程。
+    # 参数：_signum 为触发关闭的信号编号；_frame 为信号分发时的 Python 栈帧。
     def shutdown(_signum, _frame):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, shutdown)
@@ -402,6 +460,7 @@ def main():
         else:
             queue = d.start("queue-process", "queue", "--config", str(run / "queue.yaml"))
         d.socket("queue.sock")
+        # 按测试选项启动代理，用于检验 Node 在漏收队列事件后能否恢复。
         if args.node_event_gap:
             backend = run / "node-backend.yaml"
             manifest = (run / "node_scheduler.yaml").read_text()
@@ -415,6 +474,7 @@ def main():
         else:
             node = d.start("node-scheduler", "node")
         d.socket("node.sock")
+        # 通过实际连接和文件状态检查部署套接字的访问约束。
         if args.check_socket_acl:
             for name in ("queue.sock", "node.sock"):
                 denied = subprocess.run(["runuser", "-u", "nobody", "--", "python3", "-c",
@@ -514,6 +574,7 @@ def main():
                 cpu_max.write_text(prior_quota)
                 release.touch()
             time.sleep(.3)
+        # 检验来源投递的租约过期后如何重新推进处理。
         if args.source_expired:
             d.submit(a, "source-expired", [112])
             d.wait(marker.exists, "Queue stopped before TryWrite")
@@ -562,6 +623,7 @@ def main():
             d.measure(a, b, args.samples)
         if args.burst:
             d.measure_burst(a, args.burst)
+        # 重启队列相关进程，检查未完成任务和在途状态如何恢复。
         if args.recovery:
             a_offset = (run / "business-a.log").stat().st_size
             b_offset = (run / "business-b.log").stat().st_size
@@ -604,6 +666,8 @@ def main():
         if args.advanced:
             c = d.business("business-c", 16)
             d.submit(a, "three-candidates", [41, 59])
+            # 检查指定任务是否由目标进程执行。
+            # 返回：检查指定任务是否由目标进程执行所得的结果。
             def executed_by_target():
                 for target in ("business-b", "business-c"):
                     for line in (run / f"{target}.log").read_text().splitlines():
@@ -651,6 +715,7 @@ def main():
                                for out in d.raw_queue_request("LIST_TASK_OUTPUTS", {})), "dead source Output retirement")
             assert "source-lost-memory-pending" not in (run / "business-b-rejector.log").read_text()
             print(json.dumps({"chain": "source-lost-memory-pending", "source_process_id": lost_id}), flush=True)
+        # 用小容量输入 lane 验证写满时的背压和空间释放后的恢复。
         if args.input_full:
             source = d.record("business-a", "Local registered")["process_id"]
             b.send_signal(signal.SIGSTOP)

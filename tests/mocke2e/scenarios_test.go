@@ -24,6 +24,8 @@ type scenario struct {
 	run func(*testing.T)
 }
 
+// scenarios 列出模拟验收场景。
+// 返回：一组 scenario。
 func scenarios() []scenario {
 	var cases []scenario
 	add := func(n int, variant string, run func(*testing.T)) {
@@ -69,10 +71,14 @@ func scenarios() []scenario {
 	return cases
 }
 
+// TestMockAcceptance 启动模拟端到端验收测试。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestMockAcceptance(t *testing.T) {
 	runMockScenarios(t, scenarios())
 }
 
+// runMockScenarios 按配置运行模拟场景集合。
+// 参数：t 为测试上下文，用于断言及清理；cases 为一组 scenario。
 func runMockScenarios(t *testing.T, cases []scenario) {
 	t.Helper()
 	for _, s := range cases {
@@ -88,6 +94,8 @@ func runMockScenarios(t *testing.T, cases []scenario) {
 	}
 }
 
+// TestMockChild 在测试子进程中运行所选场景。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestMockChild(t *testing.T) {
 	id := os.Getenv("PHEROMONE_MOCK_SCENARIO")
 	if id == "" {
@@ -103,6 +111,8 @@ func TestMockChild(t *testing.T) {
 	t.Fatalf("unknown Mock scenario %q", id)
 }
 
+// TestFakePoolSelfCheck 检查模拟池本身的行为。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestFakePoolSelfCheck(t *testing.T) {
 	const capacity = 8
 	p := newPool(capacity, capacity)
@@ -145,6 +155,8 @@ func TestFakePoolSelfCheck(t *testing.T) {
 	}
 }
 
+// pipeline 验证流水线触发和数据传递。
+// 参数：t 为测试上下文，用于断言及清理；startWorkerEarly 为是否成功、命中或满足该函数所述条件。
 func pipeline(t *testing.T, startWorkerEarly bool) {
 	h := setup(t, 8)
 	h.init()
@@ -177,6 +189,8 @@ func pipeline(t *testing.T, startWorkerEarly bool) {
 	t.Log("final bytes=B[upper:ABC]; A=1, B=1, suppressed C=0")
 }
 
+// byName 验证按名称路由。
+// 参数：t 为测试上下文，用于断言及清理。
 func byName(t *testing.T) {
 	h := setup(t, 8)
 	h.init()
@@ -188,6 +202,8 @@ func byName(t *testing.T) {
 	h.count("A", 1, 1)
 }
 
+// fanOut 验证扇出产生多条调用。
+// 参数：t 为测试上下文，用于断言及清理；direct 为是否成功、命中或满足该函数所述条件。
 func fanOut(t *testing.T, direct bool) {
 	h := setup(t, 8)
 	if direct {
@@ -223,6 +239,8 @@ func fanOut(t *testing.T, direct bool) {
 	h.checkFinalCount()
 }
 
+// directBatches 验证直接批次触发。
+// 参数：t 为测试上下文，用于断言及清理。
 func directBatches(t *testing.T) {
 	h := setup(t, 8)
 	extra := `{"type":"DIRECT","src_functions":["C"],"tgt_functions":["A"]},
@@ -242,6 +260,8 @@ func directBatches(t *testing.T) {
 	h.count("C", 0, 0)
 }
 
+// resourceRejection 验证资源不足时拒绝任务。
+// 参数：t 为测试上下文，用于断言及清理；failure 为probeStep 值；message 为用于诊断的文字说明；reason 为记录操作原因的说明。
 func resourceRejection(t *testing.T, failure probeStep, message, reason string) {
 	h := setup(t, 8)
 	h.probe.steps["A"] = []probeStep{failure, enough}
@@ -261,6 +281,8 @@ func resourceRejection(t *testing.T, failure probeStep, message, reason string) 
 	}
 }
 
+// capacityRejection 验证池容量不足时拒绝任务。
+// 参数：t 为测试上下文，用于断言及清理。
 func capacityRejection(t *testing.T) {
 	h := setup(t, 1)
 	h.init()
@@ -273,6 +295,8 @@ func capacityRejection(t *testing.T) {
 	h.expect("A", first, "A[x]")
 }
 
+// terminalFailures 验证终态错误处理。
+// 参数：t 为测试上下文，用于断言及清理。
 func terminalFailures(t *testing.T) {
 	h := setup(t, 8)
 	h.p.script["B"] = []api.EnqueueResult{api.EnqueueError}
@@ -283,6 +307,8 @@ func terminalFailures(t *testing.T) {
 	h.count("B", 1, 0)
 }
 
+// ownedMetadata 验证运行时接管的任务元数据。
+// 参数：t 为测试上下文，用于断言及清理。
 func ownedMetadata(t *testing.T) {
 	h := setup(t, 8)
 	h.init()
@@ -302,6 +328,8 @@ func ownedMetadata(t *testing.T) {
 	h.count("A", 1, 1)
 }
 
+// concurrent 验证并发提交通知。
+// 参数：t 为测试上下文，用于断言及清理；n 为该操作所述的数值；workers 为要启动的工作协程数。
 func concurrent(t *testing.T, n, workers int) {
 	h := setup(t, n*2)
 	h.init()
@@ -356,6 +384,8 @@ func concurrent(t *testing.T, n, workers int) {
 	t.Logf("source events=%d senders=%d executions=%d; distinct target/event pairs", n, workers, n*2)
 }
 
+// concurrentBoundedPool 验证并发提交时有界池的行为。
+// 参数：t 为测试上下文，用于断言及清理。
 func concurrentBoundedPool(t *testing.T) {
 	const capacity, senders = 8, 32
 	h := setup(t, capacity)
@@ -426,6 +456,8 @@ func concurrentBoundedPool(t *testing.T) {
 	t.Log("32 concurrent notifications to capacity 8: 8 accepted/consumed, 24 terminal rejections")
 }
 
+// errorCodes 验证错误状态码。
+// 参数：t 为测试上下文，用于断言及清理。
 func errorCodes(t *testing.T) {
 	h := setup(t, 8)
 	body := appBody(t)
@@ -456,6 +488,8 @@ func errorCodes(t *testing.T) {
 	}
 }
 
+// cleanup 验证运行时和测试资源清理。
+// 参数：t 为测试上下文，用于断言及清理。
 func cleanup(t *testing.T) {
 	h := setup(t, 8)
 	h.init()
@@ -466,6 +500,8 @@ func cleanup(t *testing.T) {
 	h.expect("A", a, "A[x]")
 }
 
+// multiApp 验证多应用之间的触发隔离。
+// 参数：t 为测试上下文，用于断言及清理。
 func multiApp(t *testing.T) {
 	h := setup(t, 8)
 	h.init()
@@ -489,6 +525,8 @@ func multiApp(t *testing.T) {
 	}
 }
 
+// repeatedEvent 验证重复数据就绪事件的行为。
+// 参数：t 为测试上下文，用于断言及清理。
 func repeatedEvent(t *testing.T) {
 	h := setup(t, 8)
 	h.init()
@@ -504,6 +542,8 @@ func repeatedEvent(t *testing.T) {
 	h.checkFinalCount()
 }
 
+// optionalResources 验证可选资源的检查行为。
+// 参数：t 为测试上下文，用于断言及清理；dimension 为资源判断使用的维度名称。
 func optionalResources(t *testing.T, dimension string) {
 	h := setup(t, 8)
 	good := enough

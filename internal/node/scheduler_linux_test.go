@@ -10,6 +10,8 @@ import (
 	"triggerEngine/internal/queue"
 )
 
+// TestLoadReportFreshnessSequenceAndReadiness 验证负载报告的时效、序号和可路由状态。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestLoadReportFreshnessSequenceAndReadiness(t *testing.T) {
 	now, err := ipc.MonotonicRawNowNS()
 	if err != nil {
@@ -61,6 +63,8 @@ func TestLoadReportFreshnessSequenceAndReadiness(t *testing.T) {
 	}
 }
 
+// TestCandidateOrderingAndHistoricalSource 验证路由候选顺序与历史来源处理。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestCandidateOrderingAndHistoricalSource(t *testing.T) {
 	now, err := ipc.MonotonicRawNowNS()
 	if err != nil {

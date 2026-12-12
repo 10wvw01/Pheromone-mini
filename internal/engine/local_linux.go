@@ -48,6 +48,9 @@ type sourceItem struct {
 	firstResult chan error
 }
 
+// newLocalScheduler 构造业务进程侧调度器。
+// 参数：cfg 为用于本次操作的配置；runtime 为指向 Runtime 的引用；log 为写入诊断信息的日志器。
+// 返回：指向 localScheduler 的引用；操作失败原因，成功时为 nil。
 func newLocalScheduler(cfg config.NodeSchedulerConfig, runtime *Runtime, log *slog.Logger) (*localScheduler, error) {
 	source, err := queue.NewClient(cfg.QueueSocketPath, ipc.DefaultMaxFrameBytes)
 	if err != nil {
@@ -68,6 +71,8 @@ func newLocalScheduler(cfg config.NodeSchedulerConfig, runtime *Runtime, log *sl
 	}, nil
 }
 
+// wake 唤醒等待处理的本地调度循环。
+// 参数：ch 为chan struct{} 值。
 func wake(ch chan struct{}) {
 	select {
 	case ch <- struct{}{}:
@@ -75,6 +80,8 @@ func wake(ch chan struct{}) {
 	}
 }
 
+// start 启动业务进程侧的后台调度工作。
+// 参数：digest 为该操作生成或使用的文本。
 func (l *localScheduler) start(digest string) {
 	l.workers.Add(3)
 	go func() {
@@ -91,6 +98,9 @@ func (l *localScheduler) start(digest string) {
 	}()
 }
 
+// forward 把需要跨进程处理的任务加入来源侧待提交队列。
+// 参数：task 为待处理的任务调用。
+// 返回：操作失败原因，成功时为 nil。
 func (l *localScheduler) forward(task contract.TaskInvocation) error {
 	record := perftrace.Task(task)
 	perftrace.Detail("pending.lock_request", record)
@@ -146,12 +156,16 @@ func (l *localScheduler) forward(task contract.TaskInvocation) error {
 	}
 }
 
+// infoSnapshot 取得业务进程当前注册信息的快照。
+// 返回：调用时的注册信息副本。
 func (l *localScheduler) infoSnapshot() node.RegisterResponse {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.info
 }
 
+// setRegistration 保存向 Node 注册后返回的信息。
+// 参数：conn 为本次会话使用的底层连接；reg 为node.RegisterResponse 值。
 func (l *localScheduler) setRegistration(conn *ipc.Conn, reg node.RegisterResponse) {
 	l.mu.Lock()
 	l.nodeConn = conn
@@ -163,6 +177,8 @@ func (l *localScheduler) setRegistration(conn *ipc.Conn, reg node.RegisterRespon
 	wake(l.targetWake)
 }
 
+// report 向 Node 上报业务进程负载。
+// 参数：digest 为该操作生成或使用的文本。
 func (l *localScheduler) report(digest string) {
 	bootID, err := process.BootID()
 	if err != nil {
@@ -194,6 +210,9 @@ func (l *localScheduler) report(digest string) {
 	}
 }
 
+// reportConnection 使用当前连接上报负载快照。
+// 参数：conn 为本次会话使用的底层连接；req 为本次调用的请求。
+// 返回：操作失败原因，成功时为 nil。
 func (l *localScheduler) reportConnection(conn *ipc.Conn, req node.RegisterRequest) error {
 	ctx, cancel := context.WithTimeout(l.ctx, time.Second)
 	var registration node.RegisterResponse
@@ -281,6 +300,9 @@ func (l *localScheduler) reportConnection(conn *ipc.Conn, req node.RegisterReque
 	}
 }
 
+// callNode 在 Node 连接上发起一次请求。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；conn 为本次会话使用的底层连接；method 为要调用的 RPC 方法名；input 为与当前请求类型对应的值；output 为与当前请求类型对应的值。
+// 返回：操作失败原因，成功时为 nil。
 func (l *localScheduler) callNode(ctx context.Context, conn *ipc.Conn, method string, input, output any) error {
 	req, err := l.nodeID.NewNodeRequest(method, input)
 	if err != nil {
@@ -289,6 +311,9 @@ func (l *localScheduler) callNode(ctx context.Context, conn *ipc.Conn, method st
 	return conn.CallNode(ctx, req, output)
 }
 
+// waitReconnect 等待下一次连接尝试或取消。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：等待结束且上下文仍可继续时为 true。
 func waitReconnect(ctx context.Context) bool {
 	timer := time.NewTimer(40 * time.Millisecond)
 	defer timer.Stop()
@@ -301,6 +326,8 @@ func waitReconnect(ctx context.Context) bool {
 }
 
 // SourcePendingCount reports the instantaneous FIFO depth for diagnostics.
+// SourcePendingCount 统计等待发送到来源 lane 的任务。
+// 返回：来源待处理队列当前的任务数。
 func (r *Runtime) SourcePendingCount() int {
 	if r.local == nil {
 		return 0

@@ -22,6 +22,9 @@ type functionRef struct {
 	FuncName string `json:"func_name"`
 }
 
+// UnmarshalJSON 按应用配置约束解码 JSON。
+// 参数：data 为当前解析或处理的输入数据。
+// 返回：操作失败原因，成功时为 nil。
 func (ref *functionRef) UnmarshalJSON(data []byte) error {
 	if data[0] == '"' {
 		var name string
@@ -44,6 +47,8 @@ func (ref *functionRef) UnmarshalJSON(data []byte) error {
 }
 
 // decode 按 V0.6 附录 B §B.5 先校验 JSON 的字段名、重复字段、类型和边界，再解码到目标结构。
+// 参数：data 为当前解析或处理的输入数据；dst 为与当前请求类型对应的值。
+// 返回：操作失败原因，成功时为 nil。
 func decode(data []byte, dst any) error {
 	if len(data) > MaxFileBytes || !utf8.Valid(data) {
 		return fmt.Errorf("app.json exceeds the size limit or contains invalid UTF-8")
@@ -61,6 +66,8 @@ func decode(data []byte, dst any) error {
 }
 
 // checkValue 按目标类型检查单个 JSON 值，递归校验对象字段和数组元素。
+// 参数：dec 为指向 json.Decoder 的引用；typ 为reflect.Type 值；path 为要访问的文件或套接字路径。
+// 返回：操作失败原因，成功时为 nil。
 func checkValue(dec *json.Decoder, typ reflect.Type, path string) error {
 	token, err := dec.Token()
 	if err != nil {
@@ -114,6 +121,8 @@ func checkValue(dec *json.Decoder, typ reflect.Type, path string) error {
 }
 
 // checkObject 按结构体的 JSON 标签检查字段名，拒绝未知字段和重复字段。
+// 参数：dec 为指向 json.Decoder 的引用；typ 为reflect.Type 值；path 为要访问的文件或套接字路径。
+// 返回：操作失败原因，成功时为 nil。
 func checkObject(dec *json.Decoder, typ reflect.Type, path string) error {
 	// 根据标签建立区分大小写的字段名索引。
 	fields := make(map[string]reflect.Type, typ.NumField())
@@ -145,6 +154,8 @@ func checkObject(dec *json.Decoder, typ reflect.Type, path string) error {
 }
 
 // closeJSON 读取并校验对象或数组的结束符。
+// 参数：dec 为指向 json.Decoder 的引用；want 为测试期望值；path 为要访问的文件或套接字路径。
+// 返回：操作失败原因，成功时为 nil。
 func closeJSON(dec *json.Decoder, want json.Delim, path string) error {
 	if token, err := dec.Token(); err != nil || token != want {
 		return fmt.Errorf("%s: invalid JSON at byte %d", path, dec.InputOffset())

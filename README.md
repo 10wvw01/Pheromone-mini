@@ -29,6 +29,8 @@ scripts/v07.sh stop "$RUN_DIR"
 
 `scripts/v07.sh recovery` 验证 ACK 前崩溃、租约重投、Node 与 Queue 重启、业务进程替换和来源 Pending 背压。性能测量使用 `scripts/v07.sh e2e --samples 100 --burst 600`。单进程接入示例可运行 `go run ./examples`。
 
+功能验收脚本为 Business、Node 和 Queue 统一开启 Debug 日志。带 `--samples` 或 `--burst` 的运行、`latency-chain` 和跟踪开销对照统一使用 Info。Info 保留业务状态和链路控制所需事件，阶段延迟仍由独立的 `perftrace` 记录。直接启动二进制时默认 Info，可通过 `PHEROMONE_LOG_LEVEL` 设置级别。
+
 ## 部署与 API
 
 - [queue.yaml](config/queue.yaml) 配置容量、租约、IPC 与 SHM。Queue 根据 `PHEROMONE_NODE_CONFIG` 加载部署清单，并在开放 Socket 前校验 Control SHM 的 ABI 和 App 摘要。

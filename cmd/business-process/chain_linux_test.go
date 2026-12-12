@@ -4,6 +4,8 @@ package main
 
 import "testing"
 
+// TestChainSum 验证链路求和负载的计算结果。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestChainSum(t *testing.T) {
 	if got := chainSum(chainSumLimit); got != 200010000 {
 		t.Fatalf("chainSum(%d) = %d, want 200010000", chainSumLimit, got)

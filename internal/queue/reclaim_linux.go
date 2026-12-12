@@ -2,7 +2,6 @@ package queue
 
 import (
 	"encoding/binary"
-	"encoding/json"
 
 	"triggerEngine/internal/ipc"
 )
@@ -10,7 +9,10 @@ import (
 // reclaim only runs after RPC results and Transfer outcomes are durable.
 // Terminal responses remain in the Request Ledger. The retired slot identity
 // also answers repeated settlements until another task reuses that slot.
+// reclaim 扫描并回收可释放的队列资源。
+// 返回：是否成功、命中或满足该函数所述条件；err 为当前操作返回的错误。
 func (s *queueStorage) reclaim() (journalWritable bool, err error) {
+	// 先保护尚被转移日志引用的来源投递，再回收可释放的终态槽位。
 	pinnedSources := make(map[string]bool)
 	for offset := 0; offset < len(s.journal.data); offset += journalRecordSize {
 		row := s.journal.data[offset : offset+journalRecordSize]
@@ -67,6 +69,8 @@ func (s *queueStorage) reclaim() (journalWritable bool, err error) {
 	return journalWritable, nil
 }
 
+// releaseTerminalSlot 释放已进入终态的槽位。
+// 参数：row 为当前持久记录的字节视图；state 为读取或发布的状态值。
 func releaseTerminalSlot(row []byte, state uint32) {
 	binary.LittleEndian.PutUint32(row[60:64], state)
 	storeState(row, SlotFree)
@@ -75,6 +79,9 @@ func releaseTerminalSlot(row []byte, state uint32) {
 // Recycle a retired registry record only when requests from the retention
 // window and all live source / target references have been accounted for.
 // The source lane keeps the generation watermark independently of tombstones.
+// reclaimRetiredRegistry 回收已退役的注册表记录。
+// 参数：records 为map[string]registryRecord 值。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) reclaimRetiredRegistry(records map[string]registryRecord) error {
 	if s.checkProcess == nil || s.ledger.layout.retentionNS == 0 {
 		return nil
@@ -83,6 +90,7 @@ func (s *queueStorage) reclaimRetiredRegistry(records map[string]registryRecord)
 	if err != nil {
 		return err
 	}
+	// 扫描仍可能参与调度或恢复的输入和转移记录，避免提前删除来源进程的历史注册。
 	references := make(map[string]bool)
 	for i := uint32(0); i < s.input.layout.capacity; i++ {
 		row, _ := s.input.slot(i)
@@ -93,8 +101,8 @@ func (s *queueStorage) reclaimRetiredRegistry(records map[string]registryRecord)
 		if err != nil {
 			return err
 		}
-		var task ForwardTask
-		if err := json.Unmarshal(payload, &task); err != nil {
+		task, err := s.input.decodeTask(payload)
+		if err != nil {
 			return queueError(CodeQueueRecoveryFailed, "bad active task in Registry reclamation: %v", err)
 		}
 		references[task.SourceProcessID] = true

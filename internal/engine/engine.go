@@ -55,10 +55,12 @@ type Runtime struct {
 
 // Dependencies 支持内部配置与测试替换。Pool 省略时使用进程级下游。
 type Dependencies struct {
-	Pool   contract.TaskPool
-	Probe  resource.Probe
-	Clock  timing.Clock
-	Logger *slog.Logger
+	Pool  contract.TaskPool
+	Probe resource.Probe
+	// SourceSnapshot optionally supplies a fixture snapshot for a source invocation.
+	SourceSnapshot func(contract.TaskInvocation) (resource.Snapshot, bool)
+	Clock          timing.Clock
+	Logger         *slog.Logger
 	// ReadConfig 可由集成方提供，用于读取指定路径的配置。
 	ReadConfig func(string) ([]byte, error)
 	// AppConfigPaths lists the deployment manifest's required app.json files.
@@ -70,6 +72,8 @@ type Dependencies struct {
 }
 
 // New 按 V0.6 §4.3 组装运行时，建立应用索引和进程级调度器。
+// 参数：d 为Dependencies 值。
+// 返回：指向 Runtime 的引用。
 func New(d Dependencies) *Runtime {
 	// 为省略的依赖使用默认实现。
 	if d.Pool == nil {
@@ -117,6 +121,8 @@ func New(d Dependencies) *Runtime {
 }
 
 // readConfig 限量读取配置文件，多读一个字节以便识别文件是否超出上限。
+// 参数：path 为要访问的文件或套接字路径。
+// 返回：该函数处理的字节数据；操作失败原因，成功时为 nil。
 func readConfig(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -127,11 +133,15 @@ func readConfig(path string) ([]byte, error) {
 }
 
 // apiError 按公共接口约定构造带状态码和说明的错误。
+// 参数：code 为机器可读的错误状态码；format 为该操作生成或使用的文本；args 为按调用顺序提供的一组 any。
+// 返回：操作失败原因，成功时为 nil。
 func apiError(code contract.StatusCode, format string, args ...any) error {
 	return &contract.APIError{StatusCode: code, Msg: fmt.Sprintf(format, args...)}
 }
 
 // Init 按 V0.6 §13.1 完成一次配置注册。只有解析和跨应用校验均成功时才发布。
+// 参数：path 为要访问的文件或套接字路径。
+// 返回：操作失败原因，成功时为 nil。
 func (r *Runtime) Init(path string) error {
 	r.mu.Lock()
 	// 按 §13.1 先登记初始化状态，防止并发请求访问尚未发布的配置。
@@ -205,6 +215,8 @@ func (r *Runtime) Init(path string) error {
 	return nil
 }
 
+// warmProbe 预热应用声明的资源探测。
+// 参数：app 为已解析的应用配置和匹配索引。
 func (r *Runtime) warmProbe(app *config.App) {
 	if probe, ok := r.router.probe.(interface {
 		Warm(context.Context, *sync.WaitGroup, string)
@@ -221,6 +233,9 @@ func (r *Runtime) warmProbe(app *config.App) {
 }
 
 // validateApp checks process-wide constraints with the runtime mutex held.
+// validateApp 检查应用是否符合运行时约束。
+// 参数：app 为已解析的应用配置和匹配索引。
+// 返回：操作失败原因，成功时为 nil。
 func (r *Runtime) validateApp(app *config.App) error {
 	if r.apps[app.Name] != nil {
 		return fmt.Errorf("app_name: duplicate App")
@@ -229,6 +244,8 @@ func (r *Runtime) validateApp(app *config.App) error {
 }
 
 // beginNotify 按 V0.6 §13.1 核对状态、通知参数和数据桶归属，首条有效通知将运行时切换为运行状态。
+// 参数：event 为待匹配的就绪事件，含应用、桶、键、会话和数据地址；source 为生产数据的函数身份，外部 Actor 使用零值。
+// 返回：应用配置、数据桶触发规则及通知校验错误。
 func (r *Runtime) beginNotify(event contract.DataReadyEvent, source contract.FunctionIdentity) (*config.App, []config.Rule, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -247,12 +264,16 @@ func (r *Runtime) beginNotify(event contract.DataReadyEvent, source contract.Fun
 			return nil, nil, apiError(contract.ErrInvalidArgument, "source app_name, so_name and func_name must identify a function in the event App")
 		}
 	}
+	// 通过校验后再打开运行阶段，并把本次通知计入关闭时等待的在途工作。
 	r.stage = running
 	r.active.Add(1)
 	return app, app.Buckets[event.Bucket], nil
 }
 
 // Notify tries DIRECT first, then exact BY_NAME matches, then IMMEDIATE fallback.
+// Notify 把数据就绪事件匹配成任务并提交调度。
+// 参数：event 为待匹配的就绪事件，含应用、桶、键、会话和数据地址；source 为生产数据的函数身份，外部 Actor 使用零值。
+// 返回：操作失败原因，成功时为 nil。
 func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.FunctionIdentity) error {
 	app, rules, err := r.beginNotify(event, source)
 	if err != nil {
@@ -260,6 +281,7 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 	}
 	defer r.active.Done()
 
+	// 为一次通知构造任务提交逻辑；多个匹配共享同一份会话字符串。
 	var sessionID string
 	dispatch := func(action config.Action, path, rule string) error {
 		match := perftrace.Event(event)
@@ -286,6 +308,7 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 			sourceFunc: source.FuncName, route: path, trigger: rule,
 		}, r.local)
 	}
+	// 直接依赖优先，命中时派发其全部目标，随后结束本次匹配。
 	if actions := app.Direct[source]; len(actions) != 0 {
 		for _, action := range actions {
 			if err := dispatch(action, "DIRECT", ""); err != nil {
@@ -294,6 +317,7 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 		}
 		return nil
 	}
+	// 只比较数据桶内的精确键，允许同一个键命中多个规则。
 	matchedByName := false
 	for _, rule := range rules {
 		if rule.Key == event.Key {
@@ -303,6 +327,7 @@ func (r *Runtime) Notify(event contract.DataReadyEvent, source contract.Function
 			matchedByName = true
 		}
 	}
+	// 精确键没有命中时才派发无键的即时规则。
 	if matchedByName {
 		return nil
 	}
@@ -327,10 +352,14 @@ func (r *Runtime) Close() {
 	_ = r.CloseContext(ctx)
 }
 
+// CloseContext 关闭运行时并通过上下文限制等待。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：操作失败原因，成功时为 nil。
 func (r *Runtime) CloseContext(ctx context.Context) error {
 	r.mu.Lock()
 	r.stage = closed
 	r.mu.Unlock()
+	// 先取消路由，再等在途通知退出，随后关闭业务进程侧调度和采样。
 	r.router.cancel()
 	r.active.Wait()
 	var err error

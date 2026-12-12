@@ -20,21 +20,28 @@ type taskLogFields struct {
 type router struct {
 	pool              contract.TaskPool
 	probe             resource.Probe
+	sourceSnapshot    func(contract.TaskInvocation) (resource.Snapshot, bool)
 	log               *slog.Logger
 	checkUnboundLevel bool
 	ctx               context.Context
 	cancel            context.CancelFunc
 }
 
+// newRouter 构造任务路由器。
+// 参数：d 为Dependencies 值。
+// 返回：指向 router 的引用。
 func newRouter(d Dependencies) *router {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &router{
-		pool: d.Pool, probe: d.Probe, log: d.Logger, checkUnboundLevel: canCheckUnboundLevel(d.Logger.Handler()),
+		pool: d.Pool, probe: d.Probe, sourceSnapshot: d.SourceSnapshot, log: d.Logger, checkUnboundLevel: canCheckUnboundLevel(d.Logger.Handler()),
 		ctx: ctx, cancel: cancel,
 	}
 }
 
 // A handler may apply a different filter after the task fields are bound.
+// canCheckUnboundLevel 判断无绑定目标的任务能否在本地完成资源检查。
+// 参数：handler 为slog.Handler 值。
+// 返回：日志处理器支持检查未绑定属性时的日志级别则为 true。
 func canCheckUnboundLevel(handler slog.Handler) bool {
 	switch handler.(type) {
 	case *slog.TextHandler, *slog.JSONHandler:
@@ -44,6 +51,9 @@ func canCheckUnboundLevel(handler slog.Handler) bool {
 	return typ != nil && typ.Kind() == reflect.Pointer && typ.Elem().PkgPath() == "log/slog" && typ.Elem().Name() == "defaultHandler"
 }
 
+// submit 选择本地入池或跨进程转发路径。
+// 参数：task 为待处理的任务调用；function 为含资源要求的函数定义；domain 为决定资源采样范围的配置域；fields 为taskLogFields 值；local 为指向 localScheduler 的引用。
+// 返回：操作失败原因，成功时为 nil。
 func (r *router) submit(task contract.TaskInvocation, function contract.FunctionInfo, domain config.Domain,
 	fields taskLogFields, local *localScheduler,
 ) error {
@@ -55,11 +65,13 @@ func (r *router) submit(task contract.TaskInvocation, function contract.Function
 		"key", fields.key, "trigger_name", fields.trigger, "route_path", fields.route, "source_so_name", fields.sourceSO,
 		"source_func_name", fields.sourceFunc)
 	reason, dimension, snapshot, err := r.admit(r.ctx, task, function, domain, "source")
+	// 本地资源读取失败、资源不足或任务池已满时，交给跨进程调度尝试。
+	var forwardErr error
 	if local != nil && (reason == "RESOURCE_PROBE_FAILED" || reason == "RESOURCE_INSUFFICIENT" || reason == "POOL_NO_CAPACITY") {
 		record := perftrace.Task(task)
 		record.Reason, record.Result = reason, dimension
 		perftrace.Mark("T07", record)
-
+		forwardErr = local.forward(task)
 	}
 	switch reason {
 	case "TASK_ACCEPTED":
@@ -80,9 +92,11 @@ func (r *router) submit(task contract.TaskInvocation, function contract.Function
 	if local == nil {
 		return apiError(contract.ErrNodeNotReady, "NODE_NOT_READY task_id=%s", task.TaskID)
 	}
-	return local.forward(task)
+	return forwardErr
 }
 
+// logTask 记录任务路由结果和上下文。
+// 参数：task 为待处理的任务调用；f 为模糊测试上下文；level 为slog.Level 值；message 为用于诊断的文字说明；args 为按调用顺序提供的一组 any。
 func (r *router) logTask(task contract.TaskInvocation, f taskLogFields, level slog.Level, message string, args ...any) {
 	if r.checkUnboundLevel && !r.log.Enabled(r.ctx, level) {
 		return
@@ -93,15 +107,27 @@ func (r *router) logTask(task contract.TaskInvocation, f taskLogFields, level sl
 		"session_id", task.SessionID, "task_id", task.TaskID).Log(r.ctx, level, message, args...)
 }
 
+// admit 按资源条件和池容量受理本地任务。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；task 为待处理的任务调用；fn 为含资源要求的函数定义；domain 为决定资源采样范围的配置域；role 为产生日志或处理调用的进程角色。
+// 返回：受理原因码、资源不足维度、判断时使用的资源快照及探测错误。
 func (r *router) admit(ctx context.Context, task contract.TaskInvocation, fn contract.FunctionInfo, domain config.Domain, role string) (string, string, resource.Snapshot, error) {
 	record := perftrace.Task(task)
 	record.Operation = role
+	// 采集函数所需的资源快照；细分跟踪启用时将采样记录关联到当前任务。
 	probeCtx := ctx
 	if perftrace.Detailed() {
 		probeCtx = context.WithValue(ctx, perftrace.ScopeKey, record)
 	}
 	perftrace.Detail("D02.start", record)
-	snapshot, err := r.probe.Read(probeCtx, domain, fn)
+	var snapshot resource.Snapshot
+	var err error
+	var injected bool
+	if role == "source" && r.sourceSnapshot != nil {
+		snapshot, injected = r.sourceSnapshot(task)
+	}
+	if !injected {
+		snapshot, err = r.probe.Read(probeCtx, domain, fn)
+	}
 	perftrace.Detail("D02.end", record)
 	if err == nil {
 		err = ctx.Err()
@@ -138,6 +164,7 @@ func (r *router) admit(ctx context.Context, task contract.TaskInvocation, fn con
 		return "RESOURCE_INSUFFICIENT", dimension, snapshot, nil
 	}
 	perftrace.Detail("D03.enter", record)
+	// 资源条件通过后才尝试入池，入池结果可能反映与资源判断独立的容量限制。
 	result := r.pool.TryEnqueue(task)
 	record.Value = uint64(result)
 	perftrace.Detail("D03.return", record)

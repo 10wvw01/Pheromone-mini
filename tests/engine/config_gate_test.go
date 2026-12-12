@@ -12,6 +12,8 @@ import (
 	"triggerEngine/internal/resource"
 )
 
+// TestDeploymentConfigBarrier 验证部署要求的应用全部初始化后才启用调度。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestDeploymentConfigBarrier(t *testing.T) {
 	body := string(mustReadConfig(t))
 	first := writeConfig(t, body)

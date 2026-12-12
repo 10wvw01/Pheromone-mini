@@ -19,6 +19,7 @@ import (
 
 type queueSession struct {
 	conn             *ipc.Conn
+	readable         queue.ReadableWatch
 	input            queue.SubscriptionSnapshot
 	registrySequence uint64
 	held             map[string]*heldDelivery
@@ -35,6 +36,9 @@ type heldDelivery struct {
 	order     uint64
 }
 
+// attachQueue 连接 Queue 并建立调度所需的会话。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：队列连接及其会话状态；操作失败原因，成功时为 nil。
 func (s *scheduler) attachQueue(ctx context.Context) (*queueSession, error) {
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
@@ -51,9 +55,13 @@ func (s *scheduler) attachQueue(ctx context.Context) (*queueSession, error) {
 		roundRobin: make(map[contract.FunctionIdentity]string), observed: make(map[string]uint64),
 		writable: make(map[string]bool), journalWritable: true,
 	}
+	events := []string{queue.EventJournalWritable, queue.EventRequestLedgerWritable, queue.EventQueueStateChanged}
+	if !queue.DirectReadable() {
+		events = append(events, queue.EventReadable)
+	}
 	err = s.queue.Call(ctx, "SUBSCRIBE", queue.SubscribeRequest{
 		QueueID: queue.TaskInputQueueID, SubscriberID: "node-input", Mode: queue.SubscriptionConsumer,
-		EventMask: []string{queue.EventReadable, queue.EventJournalWritable, queue.EventRequestLedgerWritable, queue.EventQueueStateChanged},
+		EventMask: events,
 	}, &session.input)
 	if err != nil {
 		return nil, err
@@ -98,9 +106,16 @@ func (s *scheduler) attachQueue(ctx context.Context) (*queueSession, error) {
 	return session, nil
 }
 
+// watchQueue 监督 Queue 会话并执行读取和路由。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；session 为当前已建立的队列会话。
 func (s *scheduler) watchQueue(ctx context.Context, session *queueSession) {
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
+	defer func() {
+		if session != nil && session.readable.Close != nil {
+			session.readable.Close()
+		}
+	}()
 	for ctx.Err() == nil {
 		if session == nil {
 			attachCtx, cancel := context.WithTimeout(ctx, time.Second)
@@ -116,7 +131,21 @@ func (s *scheduler) watchQueue(ctx context.Context, session *queueSession) {
 			}
 			session = next
 		}
-		needRead, connected := s.waitQueue(ctx, session, ticker.C)
+		connected := true
+		if session.readable.Close == nil {
+			setup, cancel := context.WithTimeout(ctx, time.Second)
+			var err error
+			session.readable, err = s.queue.WatchReadable(setup, ctx, session.input)
+			cancel()
+			connected = err == nil
+			if err != nil {
+				slog.Warn("Node readable subscription setup failed", "error", err)
+			}
+		}
+		var needRead bool
+		if connected {
+			needRead, connected = s.waitQueue(ctx, session, ticker.C)
+		}
 		if connected {
 			operation, cancel := context.WithTimeout(ctx, time.Second)
 			watchErr := s.step(operation, session, needRead)
@@ -132,11 +161,17 @@ func (s *scheduler) watchQueue(ctx context.Context, session *queueSession) {
 			s.updateEligibility(id, entry, 0)
 		}
 		s.mu.Unlock()
+		if session.readable.Close != nil {
+			session.readable.Close()
+		}
 		_ = s.queue.Close()
 		session = nil
 	}
 }
 
+// waitQueue 等待 Queue 活动、调度时钟或取消。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；session 为当前已建立的队列会话；tick 为接收通道 <-chan time.Time。
+// 返回：是否应尝试领取来源投递，以及当前 Queue 会话是否仍可继续。
 func (s *scheduler) waitQueue(ctx context.Context, session *queueSession, tick <-chan time.Time) (bool, bool) {
 	select {
 	case <-ctx.Done():
@@ -145,6 +180,8 @@ func (s *scheduler) waitQueue(ctx context.Context, session *queueSession, tick <
 		return false, false
 	case <-tick:
 		return false, true
+	case _, ok := <-session.readable.Wake:
+		return ok, ok
 	case <-s.wake:
 		return true, true
 	case envelope, ok := <-session.conn.Events():
@@ -163,6 +200,7 @@ func (s *scheduler) waitQueue(ctx context.Context, session *queueSession, tick <
 			session.journalWritable = true
 		case queue.EventSubscribed, queue.EventUnsubscribed, queue.EventQueueRetired, queue.EventQueueStateChanged:
 			if envelope.QueueID != queue.TaskInputQueueID {
+				// 用注册表事件序号过滤重复事件；序号跳跃时由上层重新建立会话。
 				if envelope.EventSequence <= session.registrySequence {
 					return false, true
 				}
@@ -177,6 +215,8 @@ func (s *scheduler) waitQueue(ctx context.Context, session *queueSession, tick <
 	}
 }
 
+// applyRegistryEvent 将注册表事件归并到 Node 的队列视图。
+// 参数：event 为待处理的事件。
 func (s *scheduler) applyRegistryEvent(event queue.QueueEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -200,6 +240,9 @@ func (s *scheduler) applyRegistryEvent(event queue.QueueEvent) {
 	}
 }
 
+// step 推进一轮输出观察、投递接收和路由。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；session 为当前已建立的队列会话；needRead 为是否成功、命中或满足该函数所述条件。
+// 返回：操作失败原因，成功时为 nil。
 func (s *scheduler) step(ctx context.Context, session *queueSession, needRead bool) error {
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
@@ -211,6 +254,7 @@ func (s *scheduler) step(ctx context.Context, session *queueSession, needRead bo
 			return err
 		}
 	}
+	// 快照化已领取的投递，以便按顺序尝试路由并删除完成项。
 	tasks := make([]*heldDelivery, 0, len(session.held))
 	for _, task := range session.held {
 		tasks = append(tasks, task)
@@ -232,6 +276,9 @@ func (s *scheduler) step(ctx context.Context, session *queueSession, needRead bo
 	return nil
 }
 
+// observeOutputs 发现并跟踪可作为路由来源的输出队列。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；session 为当前已建立的队列会话。
+// 返回：操作失败原因，成功时为 nil。
 func (s *scheduler) observeOutputs(ctx context.Context, session *queueSession) error {
 	s.mu.Lock()
 	var outputs []queue.QueueDescriptor
@@ -259,8 +306,11 @@ func (s *scheduler) observeOutputs(ctx context.Context, session *queueSession) e
 	return nil
 }
 
+// receive 从可读的来源队列领取投递。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；session 为当前已建立的队列会话。
+// 返回：操作失败原因，成功时为 nil。
 func (s *scheduler) receive(ctx context.Context, session *queueSession) error {
-	for {
+	for session.readable.HasReady == nil || session.readable.HasReady() {
 		req := queue.ReceiveRequest{
 			QueueID: session.input.QueueID, QueueGeneration: session.input.QueueGeneration, SubscriptionID: session.input.SubscriptionID,
 		}
@@ -278,8 +328,12 @@ func (s *scheduler) receive(ctx context.Context, session *queueSession) error {
 		session.nextOrder++
 		session.held[delivery.DeliveryID] = &heldDelivery{delivery: delivery, order: session.nextOrder, nextRenew: time.Now().Add(renewAfter(delivery))}
 	}
+	return nil
 }
 
+// renewAfter 计算投递应再次续租的间隔。
+// 参数：delivery 为queue.Delivery 值。
+// 返回：在租约期间等待到下一次续租的时长。
 func renewAfter(delivery queue.Delivery) time.Duration {
 	return max(time.Millisecond, time.Duration(delivery.LeaseDurationMS)*time.Millisecond/3)
 }
@@ -290,6 +344,9 @@ type candidate struct {
 	report LoadReport
 }
 
+// candidates 按需求、进程状态和轮转游标筛选目标。
+// 参数：task 为待处理的任务调用；requirement 为任务需要的资源条件；cursor 为上次成功选择的候选进程，用于轮转。
+// 返回：一组 candidate。
 func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.ResourceSpec, cursor string) []candidate {
 	trace := perftrace.Forward(task)
 	now, err := ipc.MonotonicRawNowNS()
@@ -320,11 +377,13 @@ func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.Reso
 				insufficient++
 			}
 		}
+		// | entry.state != StateReady|排除来源进程和不可路由目标，并用最新报告检查资源余量。
 		if id == task.SourceProcessID || entry.state != StateReady || !freshReport(report, now) ||
 			report.CPUAvailableCores < requirement.CPUCores || report.MemoryAvailableBytes < requirement.MemoryMB*config.MiB {
 			continue
 		}
 		perftrace.Detail("node.score_start", trace)
+		// 用可用资源相对需求的最紧张维度给候选评分。
 		score := math.Inf(1)
 		if requirement.CPUCores > 0 {
 			score = report.CPUAvailableCores / requirement.CPUCores
@@ -364,6 +423,9 @@ func (s *scheduler) candidates(task queue.ForwardTask, requirement contract.Reso
 	return candidates
 }
 
+// route 向候选目标转移当前持有的投递。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；session 为当前已建立的队列会话；held 为指向 heldDelivery 的引用。
+// 返回：当前投递是否已处理及路由错误。
 func (s *scheduler) route(ctx context.Context, session *queueSession, held *heldDelivery) (bool, error) {
 	task := held.delivery.Task
 	trace := queue.DeliveryTrace(held.delivery)
@@ -382,6 +444,7 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 		return s.reject(ctx, held, ReasonInvalidTask)
 	}
 	perftrace.Detail("node.validate_end", trace)
+	// 在继续等待目标容量之前延长来源投递的租约。
 	if !time.Now().Before(held.nextRenew) {
 		var lease queue.LeaseInfo
 		err := s.queue.Call(ctx, "RENEW_LEASE", queue.RenewLeaseRequest{
@@ -396,6 +459,7 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 		return false, nil
 	}
 	perftrace.Mark("T12", trace)
+	// 按候选顺序尝试转移；容量事件用于跳过当前不可写的目标。
 	candidates := s.candidates(task, fn.Resource, session.roundRobin[function])
 	perftrace.Mark("T13", trace)
 	for _, target := range candidates {
@@ -444,6 +508,9 @@ func (s *scheduler) route(ctx context.Context, session *queueSession, held *held
 	return false, nil
 }
 
+// sourceRouteState 判断来源进程是否可路由或需等待注册。
+// 参数：id 为当前记录或对象的标识。
+// 返回：无法路由的原因及是否应等待来源重新登记。
 func (s *scheduler) sourceRouteState(id string) (reason string, waitForRegistration bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -465,6 +532,9 @@ func (s *scheduler) sourceRouteState(id string) (reason string, waitForRegistrat
 	return "", !entry.registered
 }
 
+// reject 结算无法继续路由的投递。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；held 为指向 heldDelivery 的引用；reason 为记录操作原因的说明。
+// 返回：是否成功、命中或满足该函数所述条件；操作失败原因，成功时为 nil。
 func (s *scheduler) reject(ctx context.Context, held *heldDelivery, reason string) (bool, error) {
 	err := s.queue.Call(ctx, "REJECT", queue.RejectRequest{
 		QueueID: held.delivery.QueueID, QueueGeneration: held.delivery.QueueGeneration,
@@ -473,11 +543,17 @@ func (s *scheduler) reject(ctx context.Context, held *heldDelivery, reason strin
 	return err == nil || deliveryGone(err), ignoreGone(err)
 }
 
+// deliveryGone 判断错误是否表示投递已失效。
+// 参数：err 为当前操作返回的错误。
+// 返回：是否成功、命中或满足该函数所述条件。
 func deliveryGone(err error) bool {
 	return queue.IsCode(err, queue.CodeDeliveryNotFound) || queue.IsCode(err, queue.CodeLeaseExpired) ||
 		queue.IsCode(err, queue.CodeTransferExpired) || queue.IsCode(err, queue.CodeDeliveryStateConflict)
 }
 
+// ignoreGone 忽略已失效投递并保留其他错误。
+// 参数：err 为当前操作返回的错误。
+// 返回：操作失败原因，成功时为 nil。
 func ignoreGone(err error) error {
 	if deliveryGone(err) {
 		return nil

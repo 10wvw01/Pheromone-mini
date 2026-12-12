@@ -8,6 +8,8 @@ import (
 	"triggerEngine/internal/ipc"
 )
 
+// TestRequestLedgerPersistsResultsAndWatermark 验证账本保存请求结果和水位。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestRequestLedgerPersistsResultsAndWatermark(t *testing.T) {
 	cfg := testStorageConfig(t, "ledger")
 	cfg.Message.MaxFrameBytes = 2048
@@ -92,6 +94,8 @@ func TestRequestLedgerPersistsResultsAndWatermark(t *testing.T) {
 	assertCode(err, CodeRequestExpired)
 }
 
+// TestRequestLedgerFullDoesNotConsumeRequestID 验证账本满时请求标识仍可重试。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestRequestLedgerFullDoesNotConsumeRequestID(t *testing.T) {
 	layout := requestLedgerLayout{
 		clients: 1, entries: 1, clientSize: ledgerClientHeader + 512, recordSize: 512, retentionNS: 100, outstanding: 1, window: 2,

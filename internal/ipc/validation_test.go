@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestStrictRequestEnvelope 验证请求信封的严格解析规则。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestStrictRequestEnvelope(t *testing.T) {
 	identity, err := NewRequestIdentity(NodeProtocol)
 	if err != nil {
@@ -56,6 +58,8 @@ func TestStrictRequestEnvelope(t *testing.T) {
 	}
 }
 
+// TestUnsupportedVersionReturnsRPCError 验证不支持的协议版本会收到 RPC 错误。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestUnsupportedVersionReturnsRPCError(t *testing.T) {
 	for _, protocol := range []ProtocolKind{NodeProtocol, QueueProtocol} {
 		t.Run(string(protocol), func(t *testing.T) {

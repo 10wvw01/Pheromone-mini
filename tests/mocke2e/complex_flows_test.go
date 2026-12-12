@@ -56,6 +56,8 @@ type flowCase struct {
 
 const flowLibrary = "flow.so"
 
+// complexFlows 构造复杂数据驱动流程定义。
+// 返回：一组 flowCase。
 func complexFlows() []flowCase {
 	immediate := func(bucket, target string) flowRule { return flowRule{bucket: bucket, target: target} }
 	named := func(bucket, key, target string) flowRule {
@@ -190,6 +192,8 @@ type flowProfile struct {
 	wantAttempts int
 }
 
+// complexProfiles 列出复杂流程的运行参数组合。
+// 返回：一组 flowProfile。
 func complexProfiles() []flowProfile {
 	var (
 		cpu         = flowLog{message: "RESOURCE_INSUFFICIENT", dimension: "cpu"}
@@ -215,6 +219,8 @@ func complexProfiles() []flowProfile {
 	}
 }
 
+// TestComplexDataDriven 运行复杂数据驱动验收场景。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestComplexDataDriven(t *testing.T) {
 	cases := complexScenarios()
 	if len(cases) != 80 {
@@ -223,6 +229,8 @@ func TestComplexDataDriven(t *testing.T) {
 	runMockScenarios(t, cases)
 }
 
+// complexScenarios 组合复杂流程的场景和参数。
+// 返回：一组 scenario。
 func complexScenarios() []scenario {
 	var cases []scenario
 	for group, graph := range complexFlows() {
@@ -234,6 +242,8 @@ func complexScenarios() []scenario {
 	return cases
 }
 
+// runComplexFlow 执行并验证单个复杂流程。
+// 参数：t 为测试上下文，用于断言及清理；graph 为flowCase 值；profile 为flowProfile 值。
 func runComplexFlow(t *testing.T, graph flowCase, profile flowProfile) {
 	h := setup(t, 32)
 	h.allowBackpressure = profile.initial.message != "" && profile.initial.message != "POOL_ERROR"
@@ -280,6 +290,9 @@ func runComplexFlow(t *testing.T, graph flowCase, profile flowProfile) {
 	t.Logf("verified %d upstream executions, Z accepted=%d, resource checks=%d, enqueue attempts=%d", len(healthy), wantAccept, profile.wantChecks, profile.wantAttempts)
 }
 
+// awaitFlowLog 等待指定流程日志出现。
+// 参数：log 为写入诊断信息的日志器；occurrences 为map[string]int 值。
+// 返回：map[string]any 值。
 func (h *harness) awaitFlowLog(log flowLog, occurrences map[string]int) map[string]any {
 	h.t.Helper()
 	occurrences[log.message]++
@@ -309,6 +322,9 @@ type functionRef struct {
 	FuncName string `json:"func_name"`
 }
 
+// installFlow 注册流程所需定义和处理函数。
+// 参数：app 为flowApp 值；relays 为一组 flowRelay。
+// 返回：flowConfigStats 值。
 func (h *harness) installFlow(app flowApp, relays []flowRelay) flowConfigStats {
 	h.t.Helper()
 	var functions, rules []map[string]any
@@ -377,6 +393,9 @@ func (h *harness) installFlow(app flowApp, relays []flowRelay) flowConfigStats {
 	return flowConfigStats{len(functions), len(knownBucket), len(rules), len(app.edges), data}
 }
 
+// flowFunction 构造指定流程节点使用的业务函数。
+// 参数：library 为要求匹配的动态库名称；target 为本次操作的目标；relays 为一组 flowRelay。
+// 返回：用于该步骤的回调 func(api.TaskInvocation) (string, error)。
 func (h *harness) flowFunction(library, target string, relays []flowRelay) func(api.TaskInvocation) (string, error) {
 	var outputs []flowRelay
 	for _, relay := range relays {
@@ -411,6 +430,8 @@ func (h *harness) flowFunction(library, target string, relays []flowRelay) func(
 	}
 }
 
+// submitFlowInputs 按场景提交流程输入。
+// 参数：h 为指向 harness 的引用；inputs 为一组 flowInput；concurrent 为是否成功、命中或满足该函数所述条件。
 func submitFlowInputs(h *harness, inputs []flowInput, concurrent bool) {
 	h.t.Helper()
 	commit := func(in flowInput) error {
@@ -445,6 +466,8 @@ func submitFlowInputs(h *harness, inputs []flowInput, concurrent bool) {
 	}
 }
 
+// collectFlowResults 收集流程输出并比对预期值。
+// 参数：wants 为一组 flowResult。
 func (h *harness) collectFlowResults(wants []flowResult) {
 	h.t.Helper()
 	remaining := append([]flowResult(nil), wants...)
@@ -480,6 +503,9 @@ func (h *harness) collectFlowResults(wants []flowResult) {
 	}
 }
 
+// isExpectedBackpressure 识别场景允许的背压响应。
+// 参数：err 为当前操作返回的错误。
+// 返回：是否成功、命中或满足该函数所述条件。
 func (h *harness) isExpectedBackpressure(err error) bool {
 	var apiErr *api.APIError
 	return h.allowBackpressure && errors.As(err, &apiErr) && apiErr.StatusCode == api.ErrNodeNotReady

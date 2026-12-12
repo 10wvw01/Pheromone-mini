@@ -17,7 +17,6 @@ import (
 	"time"
 	"triggerEngine/internal/perftrace"
 
-	"triggerEngine/api"
 	"triggerEngine/internal/contract"
 	"triggerEngine/internal/ipc"
 	"triggerEngine/internal/resource"
@@ -32,6 +31,10 @@ var chainDataConfig = shm.PoolConfig{SlotSize: 64, SlotCount: 32, BucketCount: 8
 
 // chainSum performs the actual loop for each task, rather than using a
 // precomputed arithmetic-series constant. Keep the loop inside T23–T24.
+//
+// chainSum 计算链路样例负载的整数和。
+// 参数：limit 为该资源或操作的上限值。
+// 返回：整数求和结果。
 //
 //go:noinline
 func chainSum(limit int64) int64 {
@@ -54,6 +57,9 @@ type chainPool struct {
 	log       *slog.Logger
 }
 
+// TryEnqueue 尝试把调用送入链路测试的有界队列。
+// 参数：task 为待处理的任务调用。
+// 返回：任务池返回的受理状态。
 func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueResult {
 	started := perftrace.Now()
 	record := perftrace.Task(task)
@@ -91,12 +97,19 @@ func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueRes
 	perftrace.Save(lockAcquired, "D03.lock_acquired", record)
 	perftrace.Save(appended, "T21", record)
 	perftrace.Save(signaled, "D03.signaled", record)
-	ipc.Trace(p.log, "Chain Pool.TryEnqueue", "task_id", task.TaskID, "func_name", task.FuncName,
+	trace := ipc.Trace
+	if strings.HasPrefix(task.TaskID, chainPlaceholder+":") {
+		trace = ipc.ControlEvent
+	}
+	trace(p.log, "Chain Pool.TryEnqueue", "task_id", task.TaskID, "func_name", task.FuncName,
 		"session_id", task.SessionID, "data_addr", task.DataAddr, "queue_length", length, "queue_capacity", capacity,
 		"available_slots", capacity-length, "queue_length_after", len(p.tasks), "result", label)
 	return result
 }
 
+// next 等待下一个调用或上下文取消。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：下一条任务调用及是否成功取得；上下文取消时布尔值为 false。
 func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 	var wake perftrace.Record
 	for ctx.Err() == nil {
@@ -133,19 +146,21 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 }
 
 type chainFixture struct {
-	dataPool *shm.ShmPool
-	sdk      *shm.DataSdk
-	sequence atomic.Uint64
-	log      *slog.Logger
-	probe    *resource.Linux
-	pool     *chainPool
-	active   atomic.Pointer[chainSession]
-	pending  func() int
-	load     chan bool
+	sdk       *shm.DataSdk
+	sequence  atomic.Uint64
+	log       *slog.Logger
+	probe     *resource.Linux
+	pool      *chainPool
+	active    atomic.Pointer[chainSession]
+	latest    atomic.Pointer[resource.Snapshot]
+	unblocked bool
+	pending   func() int
+	load      chan bool
 }
 
 type chainSession struct {
 	id          string
+	busyCPU     resource.Snapshot
 	release     map[string]chan struct{}
 	released    map[string]bool
 	submitted   bool
@@ -153,15 +168,21 @@ type chainSession struct {
 	loadRunning bool
 }
 
+// newChainSession 建立指定标识的链路会话。
+// 参数：id 为当前记录或对象的标识。
+// 返回：指向 chainSession 的引用。
 func newChainSession(id string) *chainSession {
 	return &chainSession{id: id, released: make(map[string]bool), release: map[string]chan struct{}{
 		"a-output": make(chan struct{}), "b-output": make(chan struct{}), "b-worker": make(chan struct{}),
 	}}
 }
 
+// newChainFixture 构建含共享数据池、资源探针和任务池的链路夹具。
+// 参数：dataPool 为指向 shm.ShmPool 的引用；log 为写入诊断信息的日志器；probe 为指向 resource.Linux 的引用；capacity 为允许容纳的最大条目数。
+// 返回：指向 chainFixture 的引用。
 func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Linux, capacity int) *chainFixture {
 	fixture := &chainFixture{
-		dataPool: dataPool, sdk: shm.NewDataSdk(dataPool), log: log, probe: probe,
+		sdk: shm.NewDataSdk(dataPool), log: log, probe: probe,
 		pool: &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan perftrace.Record, 1), log: log},
 		load: make(chan bool),
 	}
@@ -169,6 +190,9 @@ func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Li
 	return fixture
 }
 
+// run 启动链路夹具并处理任务。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：操作失败原因，成功时为 nil。
 func (f *chainFixture) run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -176,14 +200,17 @@ func (f *chainFixture) run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	ipc.Trace(f.log, "Chain pool ready", "queue_capacity", cap(f.pool.tasks), "queue_length", 0, "workers", 1)
+	ipc.ControlEvent(f.log, "Chain pool ready", "queue_capacity", cap(f.pool.tasks), "queue_length", 0, "workers", 1)
 	var workers sync.WaitGroup
 	workers.Add(4)
 	go func() {
 		defer workers.Done()
 		for update := range updates {
 			s := update.Snapshot
-			ipc.Trace(f.log, "Chain cached snapshot", "sequence", update.Sequence,
+			if f.unblocked {
+				f.latest.Store(&s)
+			}
+			ipc.ControlEvent(f.log, "Chain cached snapshot", "sequence", update.Sequence,
 				"sampled_at_monotonic_raw_ns", update.SampledAtMonotonicRawNS, "cpu_limit", s.CPULimit,
 				"cpu_used", s.CPUUsed, "cpu_available", s.CPUAvailable, "memory_available", s.MemoryAvailable,
 				"cpu_domains", s.CPUResourceDomainIDs, "cgroup", s.CgroupPath)
@@ -221,6 +248,8 @@ func (f *chainFixture) run(ctx context.Context) error {
 	return nil
 }
 
+// control 接收并分派夹具的控制命令。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；cancel 为context.CancelFunc 值。
 func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 	lines := stdinLines(ctx, f.log)
 	session := f.active.Load()
@@ -257,15 +286,26 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 					break
 				}
 				session = newChainSession(cmd.SessionID)
+				if f.unblocked {
+					snapshot := f.latest.Load()
+					if snapshot == nil {
+						err = errors.New("missing resource snapshot for unblocked chain")
+						break
+					}
+					session.busyCPU = *snapshot
+					session.busyCPU.CPUUsed = snapshot.CPULimit
+					session.busyCPU.CPUAvailable = 0
+					session.busyCPU.Source = "chain-fixture"
+				}
 				f.active.Store(session)
-				ipc.Trace(f.log, "Chain session ready", "session_id", session.id)
+				ipc.ControlEvent(f.log, "Chain session ready", "session_id", session.id)
 			case "submit":
 				if session.submitted || cmd.App != "chain" || cmd.Bucket != "input" || cmd.Key != "ready" || len(cmd.Values) != 1 {
 					err = fmt.Errorf("invalid or repeated initial event")
 					break
 				}
 				session.submitted = true
-				err = f.publish(cmd.submission, contract.TaskInvocation{})
+				_, err = f.publish(cmd.submission, contract.TaskInvocation{})
 			case "release":
 				gate := session.release[cmd.Gate]
 				if gate == nil || session.released[cmd.Gate] {
@@ -321,7 +361,7 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 				}
 				if err == nil {
 					stats := f.sdk.Stats()
-					ipc.Trace(f.log, "Chain SHM reclaimed", "session_id", session.id, "free_slots", stats.FreeSlots,
+					ipc.ControlEvent(f.log, "Chain SHM reclaimed", "session_id", session.id, "free_slots", stats.FreeSlots,
 						"alloc_fail", stats.AllocFail, "ring_full", stats.RingFull, "double_free", stats.DoubleFree,
 						"stale_refs_rejected", len(cmd.Refs))
 				}
@@ -329,14 +369,14 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 				f.pool.mu.Lock()
 				length, capacity, busy := len(f.pool.tasks), cap(f.pool.tasks), f.pool.busy
 				f.pool.mu.Unlock()
-				ipc.Trace(f.log, "Chain Pool inspected", "queue_capacity", capacity, "queue_length", length,
+				ipc.ControlEvent(f.log, "Chain Pool inspected", "queue_capacity", capacity, "queue_length", length,
 					"available_slots", capacity-length, "worker_busy", busy, "pending", f.pending(),
 					"load_running", session.loadRunning, "session_id", session.id)
 				if session.id != "" && !busy && length == 0 {
 					stats := []metrics.Sample{{Name: "/gc/cycles/total:gc-cycles"}, {Name: "/sched/goroutines:goroutines"},
 						{Name: "/cpu/classes/gc/total:cpu-seconds"}}
 					metrics.Read(stats)
-					ipc.Trace(f.log, "Chain runtime counters", "session_id", session.id, "gc_cycles", stats[0].Value.Uint64(),
+					ipc.ControlEvent(f.log, "Chain runtime counters", "session_id", session.id, "gc_cycles", stats[0].Value.Uint64(),
 						"goroutines", stats[1].Value.Uint64(), "gc_cpu_seconds", stats[2].Value.Float64())
 				}
 			default:
@@ -351,11 +391,14 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 	}
 }
 
+// barrier 等待指定执行阶段的测试屏障放行。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；name 为该操作生成或使用的文本；log 为写入诊断信息的日志器；task 为待处理的任务调用。
+// 返回：操作失败原因，成功时为 nil。
 func (f *chainFixture) barrier(ctx context.Context, name string, log *slog.Logger, task contract.TaskInvocation) error {
 	record := perftrace.Task(task)
 	record.Operation = name
 	perftrace.Mark("D16.enter", record)
-	ipc.Trace(log, "Chain barrier reached", "gate", name)
+	ipc.ControlEvent(log, "Chain barrier reached", "gate", name)
 	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
 	select {
@@ -370,13 +413,16 @@ func (f *chainFixture) barrier(ctx context.Context, name string, log *slog.Logge
 	}
 }
 
+// execute 执行一次链路调用并记录结果。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；task 为待处理的任务调用。
+// 返回：操作失败原因，成功时为 nil。
 func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation) error {
 	if task.TaskID == chainPlaceholder || strings.HasPrefix(task.TaskID, chainPlaceholder+":") {
-		ipc.Trace(f.log, "Chain placeholder drained", "task_id", task.TaskID, "session_id", task.SessionID)
+		ipc.ControlEvent(f.log, "Chain placeholder drained", "task_id", task.TaskID, "session_id", task.SessionID)
 		return nil
 	}
 	log := f.log.With("task_id", task.TaskID, "func_name", task.FuncName, "session_id", task.SessionID, "data_addr", task.DataAddr)
-	ipc.Trace(log, "Chain Worker started")
+	ipc.ControlEvent(log, "Chain Worker started")
 	record := perftrace.Task(task)
 	perftrace.Detail("worker.read_start", record)
 	ref, err := shm.ParseObjRef(task.DataAddr)
@@ -412,76 +458,53 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	perftrace.Mark("T23", record)
 	result = input + chainSum(chainSumLimit)
 	perftrace.Mark("T24", record)
-	ipc.Trace(log, "Chain Worker calculated", "input", input, "output", result)
-	if gate != "" {
+	ipc.ControlEvent(log, "Chain Worker calculated", "input", input, "output", result)
+	if gate != "" && !f.unblocked {
 		if err := f.barrier(ctx, gate, log, task); err != nil {
 			return err
 		}
 	}
-	if err := f.publish(submission{App: task.AppName, Bucket: bucket, Key: "ready",
-		SessionID: task.SessionID, Values: []int64{result}}, task); err != nil {
+	if f.unblocked && task.FuncName == "B" {
+		placeholder := contract.TaskInvocation{TaskID: chainPlaceholder + ":" + task.SessionID, SessionID: task.SessionID}
+		if result := f.pool.TryEnqueue(placeholder); result != contract.EnqueueAccepted {
+			return fmt.Errorf("placeholder rejected by pool: %v", result)
+		}
+	}
+	outputRef, err := f.publish(submission{App: task.AppName, Bucket: bucket, Key: "ready",
+		SessionID: task.SessionID, Values: []int64{result}}, task)
+	if err != nil {
 		return err
 	}
-	if task.FuncName == "B" {
+	if task.FuncName == "B" && !f.unblocked {
 		if err := f.barrier(ctx, "b-worker", log, task); err != nil {
 			return err
 		}
 	}
-	ipc.Trace(log, "Chain Worker finished", "input", input, "output", result)
+	ipc.ControlEvent(log, "Chain Worker finished", "input", input, "output", result, "output_data_addr", outputRef.String())
 	return nil
 }
 
-func (f *chainFixture) publish(input submission, task contract.TaskInvocation) error {
+// publish 将任务产出发布为后续数据就绪事件。
+// 参数：input 为submission 值；task 为待处理的任务调用。
+// 返回：已提交的共享对象引用，以及写入或通知错误。
+func (f *chainFixture) publish(input submission, task contract.TaskInvocation) (shm.ObjRef, error) {
 	if len(input.Values) != 1 {
-		return fmt.Errorf("chain data requires exactly one int64")
+		return shm.ObjRef{}, fmt.Errorf("chain data requires exactly one int64")
 	}
 	var payload [8]byte
 	binary.LittleEndian.PutUint64(payload[:], uint64(input.Values[0]))
-	// Numeric physical bucket routing is separate from the named App trigger.
-	// This fixture has one publisher per causal edge; the hook drains the
-	// just-published ring entry before making the task visible.
 	key := uint64(os.Getpid())<<32 | f.sequence.Add(1)
-	var hookErr error
-	var start uint64
-	writer := shm.NewDataSdkWithObservedPut(f.dataPool, shm.WriteHookFunc(func(ref *shm.ObjRef, _ *shm.DataSdk) {
-		committed := perftrace.Now()
-		token := ref.String()
-		record := perftrace.Record{Session: input.SessionID, App: input.App, Data: token, Producer: task.TaskID, Result: input.Bucket}
-		if task.TaskID != "" {
-			output := perftrace.Task(task)
-			output.Data = token
-			perftrace.Save(committed, "T25", output)
-		}
-		if input.Bucket != "d_result" {
-			perftrace.Save(start, "T01", record)
-			perftrace.Save(committed, "T02", record)
-		} else {
-			perftrace.Save(start, "data_sdk.put_start", record)
-			perftrace.Save(committed, "data_sdk.committed", record)
-		}
-		idx, ok := f.dataPool.PopBucket(ref.Bucket)
-		if !ok || idx != ref.Slot {
-			hookErr = fmt.Errorf("unexpected SHM bucket entry for %s", token)
-			return
-		}
-		log := f.log.With("session_id", input.SessionID, "producer_task_id", task.TaskID, "producer_func", task.FuncName,
-			"bucket", input.Bucket, "key", input.Key, "data_addr", token)
-		ipc.Trace(log, "Chain data committed", "values", input.Values)
-		ipc.Trace(log, "Chain EventTriggerNotify entered")
-		hookErr = api.EventTriggerNotify(api.DataReadyEvent{AppName: input.App, Bucket: input.Bucket, Key: input.Key,
-			SessionID: input.SessionID, DataAddr: token}, api.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName})
-		if hookErr == nil {
-			ipc.Trace(log, "Chain EventTriggerNotify returned")
-		}
-	}), func() { start = perftrace.Now() })
-	if _, err := writer.Put(key, payload[:]); err != nil {
-		return err
-	}
-	// The hook has no error return in M03. Preserve trigger errors explicitly;
-	// do not recycle a potentially dispatched object on ambiguous failure.
-	return hookErr
+	return f.sdk.Put(key, payload[:], shm.PutOptions{
+		AppName: input.App, Bucket: input.Bucket, Key: input.Key, SessionID: input.SessionID,
+		Source:    contract.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName},
+		StoreOnly: input.StoreOnly,
+		Trace: &shm.PutTrace{Logger: f.log, LogPrefix: "Chain ", LogAttrs: []any{"values", input.Values},
+			ProducerTaskID: task.TaskID, FinalOutput: input.Bucket == "d_result"},
+	})
 }
 
+// cpuLoad 生成持续到取消的 CPU 负载。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
 func (f *chainFixture) cpuLoad(ctx context.Context) {
 	var ticker *time.Ticker
 	var tick <-chan time.Time
@@ -489,7 +512,7 @@ func (f *chainFixture) cpuLoad(ctx context.Context) {
 		if ticker != nil {
 			ticker.Stop()
 			perftrace.Mark("cpu_load.stopped", perftrace.Record{Session: f.active.Load().id})
-			ipc.Trace(f.log, "Chain CPU load stopped", "session_id", f.active.Load().id)
+			ipc.ControlEvent(f.log, "Chain CPU load stopped", "session_id", f.active.Load().id)
 		}
 	}()
 	for {
@@ -501,13 +524,13 @@ func (f *chainFixture) cpuLoad(ctx context.Context) {
 				ticker = time.NewTicker(10 * time.Millisecond)
 				tick = ticker.C
 				perftrace.Mark("cpu_load.started", perftrace.Record{Session: f.active.Load().id})
-				ipc.Trace(f.log, "Chain CPU load started", "session_id", f.active.Load().id)
+				ipc.ControlEvent(f.log, "Chain CPU load started", "session_id", f.active.Load().id)
 			}
 			if !start && ticker != nil {
 				ticker.Stop()
 				ticker, tick = nil, nil
 				perftrace.Mark("cpu_load.stopped", perftrace.Record{Session: f.active.Load().id})
-				ipc.Trace(f.log, "Chain CPU load stopped", "session_id", f.active.Load().id)
+				ipc.ControlEvent(f.log, "Chain CPU load stopped", "session_id", f.active.Load().id)
 			}
 		case <-tick:
 			// A real CPU burst in the business process cgroup. The controller

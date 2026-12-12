@@ -64,6 +64,9 @@ type canonicalDependency struct {
 
 // AppConfigDigest loads, validates and hashes a set of app.json files. File
 // paths and source formatting are intentionally excluded from the digest.
+// AppConfigDigest 读取应用配置并计算整体摘要。
+// 参数：paths 为待处理的路径列表。
+// 返回：规范化应用配置的 SHA-256 摘要及加载错误。
 func AppConfigDigest(paths []string) (string, error) {
 	if len(paths) == 0 {
 		return "", errors.New("app config path set must not be empty")
@@ -85,6 +88,9 @@ func AppConfigDigest(paths []string) (string, error) {
 
 // DigestApps computes the canonical SHA-256 digest shared by Node and Local.
 // It sorts all map-derived collections and ignores JSON source array order.
+// DigestApps 生成一组应用配置的确定性摘要。
+// 参数：apps 为一组 *App。
+// 返回：排序并规范化后的应用集合摘要，以及规范化或编码错误。
 func DigestApps(apps []*App) (string, error) {
 	if len(apps) == 0 {
 		return "", errors.New("app set must not be empty")
@@ -112,6 +118,9 @@ func DigestApps(apps []*App) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// canonicalizeApp 转换应用为用于计算摘要的规范形式。
+// 参数：app 为指向 App 的引用。
+// 返回：用于序列化并计算摘要的应用表示。
 func canonicalizeApp(app *App) canonicalApp {
 	out := canonicalApp{
 		AppName: app.Name, Description: app.Description, Version: app.Version,

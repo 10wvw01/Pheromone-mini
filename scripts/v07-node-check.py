@@ -11,6 +11,8 @@ import uuid
 
 
 class Connection:
+    # 打开 Node 或 Queue 验收套接字并准备请求身份。
+    # 参数：path 为文件或套接字路径；queue 为是否采用 Queue 协议。
     def __init__(self, path, queue=False):
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.socket.settimeout(3)
@@ -21,6 +23,9 @@ class Connection:
         self.sequence = 0
         self.events = []
 
+    # 调用给定协议操作并等待响应。
+    # 参数：operation 为IPC 操作名称；payload 为请求的业务字段。
+    # 返回：与请求标识匹配的响应。
     def rpc(self, operation, payload):
         self.sequence += 1
         request_id = f"{self.client}:{self.sequence}"
@@ -37,12 +42,17 @@ class Connection:
                 return response
             self.events.append(response)
 
+    # 读取一个完整的协议消息帧。
+    # 返回：解码后的协议消息。
     def frame(self):
         header = self.stream.read(4)
         if len(header) != 4:
             raise RuntimeError("IPC peer closed before a complete frame")
         return json.loads(self.stream.read(struct.unpack(">I", header)[0]))
 
+    # 等待指定进程进入给定状态。
+    # 参数：process 为用于缩小搜索范围的进程；expected 为预期的状态或结果。
+    # 返回：等待指定进程进入给定状态所得的结果。
     def wait_state(self, process, expected):
         while True:
             event = self.events.pop(0) if self.events else self.frame()
@@ -50,16 +60,21 @@ class Connection:
             if payload.get("process_id") == process and payload.get("process_state") == expected:
                 return event
 
+    # 关闭验收客户端。
     def close(self):
         self.stream.close()
         self.socket.close()
 
 
+# 检查 RPC 响应成功并提取负载。
+# 参数：reply 为待检查的 RPC 响应。
+# 返回：成功响应中的业务负载。
 def ok(reply):
     assert reply["success"], reply
     return reply.get("payload")
 
 
+# 执行 Node 注册、状态和清理契约检查。
 def main():
     root = pathlib.Path(sys.argv[1])
     node = Connection(root / "node.sock")
@@ -110,6 +125,8 @@ def main():
                 "memory_available_bytes": 67108864, "cpu_resource_domain_ids": ["UNKNOWN"],
                 "memory_resource_domain_ids": ["UNKNOWN"], "cgroup_version": 0, "cgroup_path": ""}
 
+        # 向 Node 提交指定进程的资源报告。
+        # 参数：seq 为负载报告序号；when 为采样时刻；status 为报告中的进程状态；fields 为需要匹配或随控制消息传递的字段。
         def report(seq, when, status, **fields):
             request = dict(base, sequence=seq, sampled_at_monotonic_raw_ns=when, **fields)
             result = ok(node.rpc("PROCESS_LOAD_REPORT", request))

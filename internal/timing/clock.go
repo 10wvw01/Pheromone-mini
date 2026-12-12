@@ -18,9 +18,12 @@ type Timer interface {
 type System struct{}
 
 // Now 返回系统当前时间。
+// 返回：对应时刻。
 func (System) Now() time.Time { return time.Now() }
 
 // NewTimerAt 创建到指定时间触发的定时器。
+// 参数：at 为预期触发时刻。
+// 返回：Timer 值。
 func (System) NewTimerAt(at time.Time) Timer {
 	return systemTimer{time.NewTimer(time.Until(at))}
 }
@@ -29,6 +32,7 @@ func (System) NewTimerAt(at time.Time) Timer {
 type systemTimer struct{ *time.Timer }
 
 // C 返回定时器的通知通道。
+// 返回：接收通道 <-chan time.Time。
 func (t systemTimer) C() <-chan time.Time { return t.Timer.C }
 
 // Stop 停止定时器，释放尚未触发的定时任务。

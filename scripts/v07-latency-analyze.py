@@ -29,6 +29,13 @@ FINE_LABELS = (
     "transaction_commit", "ack_output_ready", "output_notify_receive", "target_resource", "target_pool",
 )
 FINE = {label: (i, i + 1) for i, label in enumerate(FINE_LABELS, 5)}
+SHARED_FINE_NAMES = {"pending_rpc": "pending_to_write", "write_ipc_shm": "shared_write_to_ready",
+                     "transfer_ipc_prepare": "shared_transfer_prepare"}
+SHARED_FINE = {SHARED_FINE_NAMES.get(label, label): interval for label, interval in FINE.items()}
+SHARED_TRANSFER_NAMES = {"rpc_prepare": "shared_prepare", "rpc_round_trip": "shared_transfer_call"}
+SHARED_TIMING = {"shared_transaction_entry": ("queue.shared.transaction_request", "queue.shared.transaction_enter"),
+                 "shared_transaction_duration": ("queue.shared.transaction_enter", "queue.shared.transaction_return")}
+
 NODE = {
     "validate": ("node.validate_start", "node.validate_end"),
     "load_lock_wait": ("node.load_lock_request", "node.load_lock_acquired"),
@@ -80,16 +87,23 @@ PRETTY = {
 }
 
 
+# 逐条读取跟踪文件中的记录。
+# 参数：path 为文件或套接字路径。
+# 返回：逐条解码的记录迭代器。
 def lines(path):
     with gzip.open(path, "rt") as file:
         for line in file:
             yield json.loads(line)
 
 
+# 把分析结果写为 JSON。
+# 参数：path 为文件或套接字路径；value 为待保存的结构化值。
 def dump(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
 
 
+# 把分析行写为表格。
+# 参数：path 为文件或套接字路径；rows 为待筛选、汇总或输出的行。
 def table(path, rows):
     if not rows:
         return
@@ -101,6 +115,9 @@ def table(path, rows):
         writer.writerows(rows)
 
 
+# 按指定字段为事件建立索引。
+# 参数：records 为用于关联或排序的跟踪记录；key 为记录索引使用的字段。
+# 返回：按指定字段为事件建立索引所得的结果。
 def index(records, key):
     result = collections.defaultdict(list)
     for row in records:
@@ -109,6 +126,9 @@ def index(records, key):
     return result
 
 
+# 将记录归并到对应执行阶段。
+# 参数：records 为用于关联或排序的跟踪记录。
+# 返回：将记录归并到对应执行阶段所得的结果。
 def group_stages(records):
     grouped = collections.defaultdict(list)
     for row in records:
@@ -118,30 +138,48 @@ def group_stages(records):
     return grouped
 
 
+# 为主链路记录建立分析索引。
+# 参数：records 为用于关联或排序的跟踪记录。
+# 返回：为主链路记录建立分析索引所得的结果。
 def index_main(records):
     return index((r for r in records if r["stage"].startswith("T")), "task_id")
 
 
+# 定位唯一符合条件的记录。
+# 参数：rows 为待筛选、汇总或输出的行；title 为用于定位异常或显示的标题。
+# 返回：唯一匹配的记录。
 def one(rows, title):
     if len(rows) != 1:
         raise ValueError(f"{title}: expected one, found {len(rows)}")
     return rows[0]
 
 
+# 取出第一条存在的记录。
+# 参数：rows 为待筛选、汇总或输出的行；title 为用于定位异常或显示的标题。
+# 返回：取出第一条存在的记录所得的结果。
 def first(rows, title):
     if not rows:
         raise ValueError(f"{title}: absent")
     return rows[0]
 
 
+# 计算两个阶段之间的时间差。
+# 参数：stages 为已按阶段名定位的跟踪记录；a 为第一个阶段或源业务进程；b 为第二个阶段或目标业务进程。
+# 返回：区间耗时。
 def segment(stages, a, b):
     return stages[b][NS] - stages[a][NS]
 
 
+# 按阶段定义拆分耗时。
+# 参数：stages 为已按阶段名定位的跟踪记录；definition 为用于解释或拆分时间段的阶段定义。
+# 返回：按阶段定义拆分耗时所得的结果。
 def durations(stages, definition):
     return {label: segment(stages, a, b) for label, (a, b) in definition.items()}
 
 
+# 从记录中求阶段边界。
+# 参数：records 为用于关联或排序的跟踪记录；definition 为用于解释或拆分时间段的阶段定义。
+# 返回：从记录中求阶段边界所得的结果。
 def bounds(records, definition):
     by_stage = group_stages(records)
     return {key: by_stage[end][0][NS] - by_stage[start][0][NS]
@@ -149,8 +187,12 @@ def bounds(records, definition):
             if by_stage[start] and by_stage[end] and by_stage[end][0][NS] >= by_stage[start][0][NS]}
 
 
+# 计算重叠时间区间合并后的总长度。
+# 参数：ranges 为待合并的时间区间。
+# 返回：合并区间后的总长度。
 def union_length(ranges):
     total, end = 0, 0
+    # 按起点排序并合并重叠区间，避免重复计算并行阶段耗时。
     for lo, hi in sorted(ranges):
         total += max(0, hi - max(lo, end))
         end = max(hi, end)
@@ -158,8 +200,11 @@ def union_length(ranges):
 
 
 class Trace:
+    # 从目录中加载一轮部署及跟踪索引。
+    # 参数：directory 为待加载的记录目录；deployment 为本轮部署描述；mode 为跟踪或实验模式。
     def __init__(self, directory, deployment, mode):
         self.records, self.metas, self.errors = [], [], []
+        self.backend = deployment.get("queue_backend", "rpc")
         for name, process in deployment.get("processes", {}).items():
             path = directory / f"{name}.ndjson.gz"
             if not path.exists():
@@ -178,6 +223,18 @@ class Trace:
                 count += 1
             if count != meta["recorded"]:
                 self.errors.append(f"{name} exported {count}, expected {meta['recorded']}")
+        grants = [r for r in self.records if r["stage"] == "queue.shared.attached"]
+        if self.backend == "shared":
+            expected_roles = set(deployment["processes"]) - {"queue"}
+            epochs = {r.get("queue_generation", 0) for r in grants}
+            if {r["process_role"] for r in grants} != expected_roles or len(epochs) != 1 or 0 in epochs:
+                self.errors.append("shared Queue descriptor grants missing or span multiple epochs")
+            operations = {"TRY_WRITE", "RECEIVE", "RENEW_LEASE", "TRANSFER", "ACK", "REJECT"}
+            if any(r["stage"] == "D04.arrived" and r["process_role"] == "queue" and r.get("operation") in operations
+                   for r in self.records):
+                self.errors.append("task RPC reached Queue in a shared-backend capture")
+        elif grants:
+            self.errors.append("unexpected shared Queue mapping in an RPC capture")
         self.task = index(self.records, "task_id")
         self.main_task = index_main(self.records)
         self.data = index((r for r in self.records if r["stage"] in {"T01", "T02", "T03", "T04", "D01.return", "task_id.start", "task_id.end"}), "data_addr")
@@ -185,6 +242,10 @@ class Trace:
         self.delivery = index(self.records, "delivery_id")
         self.session = index(self.records, "session_id")
         self.event = index(self.records, "event_id")
+        self.readable_observed = collections.defaultdict(list)
+        for row in self.records:
+            if row["stage"] == "queue.shared.readable_observed":
+                self.readable_observed[row["queue_id"], row.get("event_sequence", 0)].append(row)
         self.by_queue = {}
         self.empty_node_receive = sorted(
             (r[NS], r["request_id"]) for r in self.records
@@ -193,6 +254,9 @@ class Trace:
         for queue, rows in index((r for r in self.records if r.get("event_id")), "queue_id").items():
             self.by_queue[queue] = sorted(rows, key=lambda row: row[NS])
 
+    # 为指定任务和函数收集主链路阶段。
+    # 参数：task 为任务标识或待处理的任务记录；func 为任务所属业务函数。
+    # 返回：为指定任务和函数收集主链路阶段所得的结果。
     def main_stages(self, task, func):
         task_id, data = task["task_id"], task["data_addr"]
         source, target = task["source"], task["execution"]
@@ -219,11 +283,34 @@ class Trace:
             stages[15] = first([r for r in self.delivery[delivery] if r["stage"] == "T15"
                                 and r[NS] >= stages[14][NS]], f"{task_id}/T15")
             stages[16] = one([r for r in self.request[transfer] if r["stage"] == "T16"], f"{task_id}/T16")
+            write_role, transfer_role = (source, "node") if self.backend == "shared" else ("queue", "queue")
+            expected_roles = {9: source, 10: write_role, 11: "node", 14: "node", 15: "node",
+                              16: transfer_role, 17: transfer_role, 18: transfer_role, 19: target}
+            if any(stages[i]["process_role"] != role for i, role in expected_roles.items()):
+                raise ValueError(f"{task_id} {self.backend} Queue stage process mismatch")
+            # 共享数据面必须由目标进程提交 ACK。历史 RPC 采集可能没有 D14.settled。
+            if self.backend == "shared":
+                ack = task["output_ack"]
+                ack_records = [r for r in self.delivery[ack["delivery_id"]]
+                               if r.get("queue_id") == ack["queue_id"]]
+                settled = one([r for r in ack_records if r["stage"] == "D14.settled"], f"{task_id}/D14.settled")
+                ack_calls = [r for r in ack_records if r.get("request_id") == settled["request_id"]]
+                start_ack = one([r for r in ack_calls if r["stage"] == "D14.call"], f"{task_id}/D14.call")
+                end_ack = one([r for r in ack_calls if r["stage"] == "D14.return"], f"{task_id}/D14.return")
+                if (settled["process_role"] != target
+                        or start_ack["process_role"] != target or end_ack["process_role"] != target
+                        or end_ack["result"] != "ok"
+                        or not stages[21][NS] <= start_ack[NS] <= settled[NS] <= end_ack[NS]):
+                    raise ValueError(f"{task_id} {self.backend} ACK provenance or order mismatch")
+            selected_process = stages[14].get("related_process_id")
+            if selected_process is None and self.backend == "rpc":
+                # 早期 RPC 原始记录把 T14 的目标身份放在 process_id。
+                selected_process = stages[14].get("process_id")
             if (stages[18]["transfer_id"] != stages[17]["transfer_id"]
-                    or stages[17]["transfer_id"] != task["transfer"]["transfer_id"]
+                    or ("transfer" in task and stages[17]["transfer_id"] != task["transfer"]["transfer_id"])
                     or stages[19]["queue_id"] != task["output_ack"]["queue_id"]
                     or stages[19]["delivery_id"] != task["output_ack"]["delivery_id"]
-                    or stages[14]["process_id"] != task["execution_process_id"]
+                    or selected_process != task["execution_process_id"]
                     or stages[10]["request_id"] not in {r.get("request_id") for r in carried["T09"]}):
                 raise ValueError(f"{task_id} Input/Output/Transfer provenance mismatch")
         elif any(carried[f"T{i:02d}"] for i in range(7, 21)):
@@ -233,6 +320,9 @@ class Trace:
             raise ValueError(f"{task_id} timestamp order: { {i: stages[i][NS] for i in stages} }")
         return stages
 
+    # 从跟踪行提取任务在指定阶段的探测耗时。
+    # 参数：task_id 为任务唯一标识；stage 为跟踪阶段名。
+    # 返回：从跟踪行提取任务在指定阶段的探测耗时所得的结果。
     def probe(self, task_id, stage):
         role = stage["operation"]
         rows = [r for r in self.task[task_id] if r["stage"].startswith("D02.") and r.get("operation") == role]
@@ -259,6 +349,9 @@ class Trace:
             output["system_reads_ns"] = sum(y[NS] - x[NS] for x, y in zip(a, b))
         return output
 
+    # 进一步拆分指定任务的内部阶段耗时。
+    # 参数：task_id 为任务唯一标识；s 为已关联的阶段数据。
+    # 返回：进一步拆分指定任务的内部阶段耗时所得的结果。
     def details(self, task_id, s):
         named = [dict(row, stage=f"T{i:02d}") for i, row in s.items()]
         rows = self.task[task_id]
@@ -278,17 +371,42 @@ class Trace:
         node["selections"] = sum(r["stage"] == "T14" for r in rows)
         transfer_records = named + self.request[s[17]["request_id"]]
         transfer = bounds(transfer_records, TRANSFER)
+        if self.backend == "shared":
+            transfer = {SHARED_TRANSFER_NAMES.get(key, key): value for key, value in transfer.items()}
+            transfer.update(bounds(self.request[s[17]["request_id"]], SHARED_TIMING))
         source_records = named + rows + self.request[s[10]["request_id"]]
         source = bounds(source_records, SOURCE)
+        if self.backend == "shared":
+            source.update(bounds(self.request[s[10]["request_id"]],
+                                 {"input_" + key: interval for key, interval in SHARED_TIMING.items()}))
         deliveries = {"input": (s[10], s[11], "D07", "D06"), "output": (s[18], s[19], "D12", "D11")}
         for kind, (ready, received, lease_stage, notify_stage) in deliveries.items():
             queue = ready["queue_id"]
             records = [r for r in self.delivery[received["delivery_id"]]
                        if r.get("queue_id") == queue and r["stage"] == lease_stage + ".leased"]
+            direct_observed_at = None
+            for wake in self.request.get(ready.get("request_id"), ()):
+                if wake["stage"] != "queue.shared.readable_wake" or not ready[NS] <= wake[NS] <= received[NS]:
+                    continue
+                observed = [r for r in self.readable_observed.get((queue, wake.get("event_sequence", 0)), ())
+                            if r["process_role"] == received["process_role"] and ready[NS] <= r[NS] <= received[NS]]
+                if observed:
+                    direct_observed_at = min(r[NS] for r in observed)
+                    source[f"{kind}_ready_to_direct_wake"] = wake[NS] - ready[NS]
+                    source[f"{kind}_direct_wake_to_observed"] = direct_observed_at - wake[NS]
+                    source[f"{kind}_direct_observed_to_received"] = received[NS] - direct_observed_at
+                    break
             if records:
                 leased = records[0]
                 req = self.request[leased["request_id"]]
-                prefix = {f"{kind}_rpc_to_lease": (lease_stage + ".call", lease_stage + ".leased"),
+                call_label = "shared_call" if self.backend == "shared" else "rpc"
+                if self.backend == "shared":
+                    source[f"{kind}_flock_conflicts"] = sum(r["stage"] == "queue.shared.flock_conflict" for r in req)
+                    source.update(bounds(req, {
+                        f"{kind}_flock_wait": ("queue.shared.flock_request", "queue.shared.flock_acquired"),
+                        f"{kind}_flock_hold": ("queue.shared.flock_acquired", "queue.shared.flock_released"),
+                    }))
+                prefix = {f"{kind}_{call_label}_to_lease": (lease_stage + ".call", lease_stage + ".leased"),
                           f"{kind}_caller_prepare": (lease_stage + ".call", "rpc.client_send"),
                           f"{kind}_send_to_arrival": ("rpc.client_send", "D04.arrived"),
                           f"{kind}_server_arrival_to_lease": ("D04.arrived", lease_stage + ".leased"),
@@ -298,6 +416,8 @@ class Trace:
                 source[f"{kind}_leased_to_delivery"] = received[NS] - leased[NS]
                 call = group_stages(req)[lease_stage + ".call"]
                 if call:
+                    if direct_observed_at is not None and direct_observed_at <= call[0][NS]:
+                        source[f"{kind}_direct_observed_to_call"] = call[0][NS] - direct_observed_at
                     updates = [r for r in self.by_queue.get(queue, []) if r["stage"] == notify_stage + ".watcher"
                                and ready[NS] <= r[NS] <= call[0][NS] and r["process_role"] == received["process_role"]
                                and r.get("queue_generation") == received.get("queue_generation")]
@@ -314,7 +434,8 @@ class Trace:
                         source[f"{kind}_event_id"] = event["event_id"]
                         source[f"{kind}_event_sequence"] = event["event_sequence"]
         ack = [r for r in self.delivery[s[19]["delivery_id"]] if r.get("queue_id") == s[19]["queue_id"]]
-        source.update(bounds(ack, {"target_ack_rpc": ("D14.call", "D14.return"),
+        ack_label = "target_ack_shared_call" if self.backend == "shared" else "target_ack_rpc"
+        source.update(bounds(ack, {ack_label: ("D14.call", "D14.return"),
                                    "target_ack_to_settled": ("D14.call", "D14.settled")}))
         source.update(bounds(rows, {"target_validate": ("target.validate_start", "target.validate_end"),
                                     "target_active_after_enqueue": ("T21", "target.active")}))
@@ -347,6 +468,9 @@ class Trace:
         return node, transfer, source
 
 
+# 汇总 CPU 限流计数变化。
+# 参数：path 为文件或套接字路径。
+# 返回：汇总 CPU 限流计数变化所得的结果。
 def throttling(path):
     counters = collections.defaultdict(dict)
     if not path.exists():
@@ -368,10 +492,17 @@ def throttling(path):
     return counters
 
 
-def experiment_round(folder, mode):
+# 分析一轮试验中的任务、会话和资源样本。
+# 参数：folder 为单轮证据目录；mode 为跟踪或实验模式。
+# 返回：分析一轮试验中的任务、会话和资源样本所得的结果。
+def experiment_round(folder, mode, backend="rpc"):
     deployment_path = folder / "deployment.json"
     deployment = json.loads(deployment_path.read_text()) if deployment_path.exists() else {}
+    unblocked = deployment.get("unblocked", False)
     trace = Trace(folder / "raw-traces", deployment, mode)
+    if trace.backend != backend:
+        trace.errors.append(f"deployment Queue backend {trace.backend!r} differs from run {backend!r}")
+    fine = SHARED_FINE if backend == "shared" else FINE
     output = {k: [] for k in ("tasks", "cross", "chains", "invalid", "node", "transfer", "diagnostics", "probes")}
     output["trace_metas"], output["trace_errors"] = trace.metas, trace.errors
     number = int(folder.name.split("-")[-1])
@@ -381,9 +512,10 @@ def experiment_round(folder, mode):
         return output
     previous_gc = {}
     cpu_throttle = throttling(folder / "resource-samples.csv.gz")
+    # 逐会话关联任务与跟踪记录，生成分阶段耗时和聚合输入。
     for session in lines(session_file):
         key = {k: session[k] for k in ("session_id", "chain_index", "sample_phase", "run_id")}
-        key["round"] = number
+        key.update(round=number, queue_backend=backend)
         gc_counts = session.get("runtime_counters", {})
         gc_change = sum(value["gc_cycles"] - previous_gc.get(proc, value["gc_cycles"])
                         for proc, value in gc_counts.items())
@@ -400,8 +532,15 @@ def experiment_round(folder, mode):
                         or collected[right][2]["producer_task_id"] != session["tasks"][left]["task_id"]):
                     raise ValueError(f"shared commit or producer mismatch: {left}→{right}")
             barriers = group_stages(r for r in trace.session[key["session_id"]] if r["stage"].startswith("D16."))
-            control = {}
-            for gate in ("a-output", "b-output", "b-worker"):
+            gates = ("a-output", "b-output", "b-worker")
+            control = dict.fromkeys(gates, (0, 0))
+            if unblocked:
+                if barriers:
+                    raise ValueError("unexpected barrier in unblocked run")
+                placeholder = group_stages(trace.task[session["gates"]["placeholder"]["task_id"]])
+                if not one(placeholder["T21"], "placeholder enqueue")[NS] <= collected["C"][7][NS] <= one(placeholder["T22"], "placeholder pop")[NS]:
+                    raise ValueError("C refused outside the occupied pool interval")
+            for gate in (() if unblocked else gates):
                 enter, release, exit_ = (one([r for r in barriers[stage] if r["operation"] == gate], stage + "/" + gate)
                                          for stage in ("D16.enter", "D16.release", "D16.exit"))
                 if not enter[NS] <= release[NS] <= exit_[NS]:
@@ -409,7 +548,7 @@ def experiment_round(folder, mode):
                 control[gate] = (enter[NS], exit_[NS])
             for fn in "BC":
                 s = collected[fn]
-                if segment(s, 5, 21) != sum(durations(s, SIX).values()) or segment(s, 5, 21) != sum(durations(s, FINE).values()):
+                if segment(s, 5, 21) != sum(durations(s, SIX).values()) or segment(s, 5, 21) != sum(durations(s, fine).values()):
                     raise ValueError("cross-process sum does not close")
         except (KeyError, ValueError, IndexError) as error:
             output["invalid"].append(dict(key, error=str(error), controller_status=session["status"]))
@@ -445,14 +584,27 @@ def experiment_round(folder, mode):
                     row["prev_worker_overlap"] = max(0, min(s[22][NS], c_finished[0][NS]) - s[21][NS])
             for stage in (6, 20) if fn in "BC" else (6,):
                 probe = trace.probe(task["task_id"], s[stage])
-                evidence = task["source_admission"] if stage == 6 else task["target_admission"]
-                output["probes"].append(dict(task_key, **probe, cpu_used=evidence["cpu_used"],
-                                             cpu_limit=evidence["cpu_limit"], cpu_available=evidence["cpu_available"],
-                                             memory_available=evidence["memory_available"], cgroup=evidence["cgroup"],
-                                             cpu_domains=" ".join(evidence["cpu_domains"]), passed=evidence["passed"]))
+                field = "source_admission" if stage == 6 else "target_admission"
+                evidence = task.get(field)
+                if evidence is None:
+                    role = src_name if stage == 6 else dst_name
+                    at = s[stage].get("value")
+                    evidence = next((r for r in session["resource_snapshots"][role]
+                                     if r["sampled_at_monotonic_raw_ns"] == at), {})
+                snapshot_source = task.get("cpu_snapshot_source") if fn == "B" and stage == 6 else None
+                if snapshot_source == "chain-fixture":
+                    cpu_limit = evidence.get("cpu_limit")
+                    evidence = dict(evidence, cpu_used=cpu_limit, cpu_available=s[stage].get("number", 0))
+                    probe["cache"] = "fixture"
+                output["probes"].append(dict(task_key, **probe, snapshot_source=snapshot_source,
+                                             cpu_used=evidence.get("cpu_used"),
+                                             cpu_limit=evidence.get("cpu_limit"), cpu_available=evidence.get("cpu_available"),
+                                             memory_available=evidence.get("memory_available"), cgroup=evidence.get("cgroup"),
+                                             cpu_domains=" ".join(evidence.get("cpu_domains", [])),
+                                             passed=evidence.get("passed", s[stage]["result"] == "passed")))
             output["tasks"].append(row)
             if fn in "BC":
-                cross = dict(task_key, **durations(s, SIX), **durations(s, FINE), cross_total=segment(s, 5, 21),
+                cross = dict(task_key, **durations(s, SIX), **durations(s, fine), cross_total=segment(s, 5, 21),
                              input_request_id=s[10]["request_id"], input_delivery_id=s[11]["delivery_id"],
                              output_delivery_id=s[19]["delivery_id"], transfer_id=s[17]["transfer_id"],
                              transfer_request_id=s[17]["request_id"])
@@ -467,15 +619,18 @@ def experiment_round(folder, mode):
         start, end = collected["A"][1][NS], collected["D"][25][NS]
         on_path = union_length((max(start, lo), min(end, hi))
                                for name, (lo, hi) in control.items() if name != "b-worker")
-        cpu = session["tasks"]["B"]["cpu_stat_evidence"]
+        cpu = session["tasks"]["B"].get("cpu_stat_evidence", {})
         commands = {c["action"]: c[NS] for c in session["control"]}
         start_load, stop_load = commands.get("start-load", 0), commands.get("stop-load", 0)
-        load_ready = max(r["monotonic_raw_ns"] for r in session["gates"]["B"]["business-1"].values())
-        recover_ready = max(r["monotonic_raw_ns"] for r in session["gates"]["C"]["business-1"].values())
+        load_ready = max(r["monotonic_raw_ns"] for r in session["gates"]["B"]["business-1"].values()) if start_load else None
+        recover_ready = max(r["monotonic_raw_ns"] for r in session["gates"]["C"]["business-1"].values()) if stop_load else None
         placeholder = group_stages(trace.task[session["gates"]["placeholder"]["task_id"]])["T21"]
         place_start = commands.get("placeholder", 0)
         place_ns = placeholder[0][NS] - place_start if placeholder and place_start else None
+        ready_wait = sum(segment(collected[fn], lo, hi) for fn in "BC" for lo, hi in ((10, 11), (18, 19)))
         output["chains"].append(dict(key, chain_e2e_ns=end - start, control_ns=on_path, settled_ns=session["settled_at_ns"] - start,
+                                     ab_e2e_ns=collected["B"][24][NS] - start,
+                                     ready_to_receive_ns=ready_wait, residual_without_ready_or_control_ns=end - start - on_path - ready_wait,
                                      dispatch_ns=sum(segment(s, 3, 21) for s in collected.values()),
                                      function_ns=sum(segment(s, 23, 24) for s in collected.values()),
                                      a_output_ns=control["a-output"][1] - control["a-output"][0],
@@ -485,10 +640,13 @@ def experiment_round(folder, mode):
                                      resource_recovery_ns=recover_ready - stop_load if stop_load else None,
                                      placeholder_fill_ns=place_ns,
                                      worker_gate_overlap_ns=max(0, min(end, control["b-worker"][1]) - max(start, control["b-worker"][0])),
-                                     gc_cycle_delta=gc_change, b_cpu_stat_ns=cpu["monotonic_raw_ns"]))
+                                     gc_cycle_delta=gc_change, b_cpu_stat_ns=cpu.get("monotonic_raw_ns")))
     return output
 
 
+# 计算样本数量和延迟分布统计。
+# 参数：values 为提交的批次数据或采样值集合。
+# 返回：包含计数和分位数的统计结果。
 def stats(values):
     xs = sorted(values)
     n = len(xs)
@@ -498,14 +656,20 @@ def stats(values):
                 p95=xs[math.ceil(n * .95) - 1], p99=xs[math.ceil(n * .99) - 1], min=xs[0], max=xs[-1])
 
 
-def aggregate(data, mode):
-    report = {"mode": mode, "groups": {}, "validity": {}, "tails": {}}
+# 跨轮次聚合并输出指标。
+# 参数：data 为待分析的记录集合；mode 为跟踪或实验模式。
+# 返回：跨轮次聚合并输出指标所得的结果。
+def aggregate(data, mode, backend="rpc"):
+    report = {"mode": mode, "queue_backend": backend, "groups": {}, "validity": {}, "tails": {}}
     scope = report["groups"]
+    fine = SHARED_FINE if backend == "shared" else FINE
+    transfer_metrics = (*[SHARED_TRANSFER_NAMES.get(key, key) for key in TRANSFER], *SHARED_TIMING) if backend == "shared" else tuple(TRANSFER)
     metrics = {"tasks": (*LEVEL, "source_probe_to_admission", "local_admission_to_pool", "prev_worker_overlap", "a_b_output_gate"),
-               "cross": (*SIX, *FINE, "cross_total"), "node": tuple(NODE), "transfer": tuple(TRANSFER),
+               "cross": (*SIX, *fine, "cross_total"), "node": tuple(NODE), "transfer": transfer_metrics,
                "probes": ("probe_ns", "snapshot_age_ns", "evaluate_ns", "cache_lock_ns", "self_sample_ns", "wait_sample_ns",
                           "cpu_compute_ns", "system_reads_ns"),
-               "chains": ("chain_e2e_ns", "control_ns", "settled_ns", "dispatch_ns", "function_ns",
+               "chains": ("ab_e2e_ns", "chain_e2e_ns", "control_ns", "settled_ns", "dispatch_ns", "function_ns",
+                          "ready_to_receive_ns", "residual_without_ready_or_control_ns",
                           "a_output_ns", "b_output_ns", "b_worker_ns", "load_construction_ns",
                           "resource_recovery_ns", "placeholder_fill_ns", "worker_gate_overlap_ns")}
     for group, rows in data.items():
@@ -571,6 +735,20 @@ def aggregate(data, mode):
                 if key in "BC":
                     xs = {r["task_id"]: r for r in data["cross"]}
                     report["tails"][key]["cross_stages"] = {f: stats(xs[r["task_id"]][f] for r in tail) for f in SIX}
+    measured = [r for r in data["chains"] if r["sample_phase"] == "measurement"]
+    over_budget = [r for r in measured if r["chain_e2e_ns"] > 1_000_000]
+    report["e2e_budget"] = {
+        "limit_ns": 1_000_000, "n": len(measured), "over_limit": len(over_budget),
+        "over_limit_pct": 100 * len(over_budget) / len(measured) if measured else None,
+        "max_ns": max((r["chain_e2e_ns"] for r in measured), default=None),
+    }
+    ab_over = sum(r["ab_e2e_ns"] >= 1_000_000 for r in measured)
+    report["ab_budget"] = {
+        "interval": "A.T01→B.T24", "limit_ns_exclusive": 1_000_000, "n": len(measured),
+        "at_or_over_limit": ab_over,
+        "at_or_over_limit_pct": 100 * ab_over / len(measured) if measured else None,
+        "latency_ns": stats(r["ab_e2e_ns"] for r in measured),
+    }
     report["validity"] = {"valid_warmup": sum(r["sample_phase"] == "warmup" for r in data["chains"]),
                           "valid_measurement": sum(r["sample_phase"] == "measurement" for r in data["chains"]),
                           "invalid": len(data["invalid"]), "trace_errors": data["trace_errors"], "trace_meta": data["trace_metas"]}
@@ -582,25 +760,35 @@ FILES = {"tasks": "task-latency.csv.gz", "cross": "cross-process-breakdown.csv.g
          "probes": "resource-probe.csv.gz", "diagnostics": "diagnostic-latency.csv.gz"}
 
 
+# 从根目录加载、分析并汇总各轮试验。
+# 参数：root 为工程或证据根目录。
+# 返回：从根目录加载、分析并汇总各轮试验所得的结果。
 def analyze(root):
     env = json.loads((root / "environment.json").read_text())
     mode = env["mode"]
+    backend = env.get("queue_backend", "rpc")
+    if backend not in ("shared", "rpc"):
+        raise ValueError(f"unknown Queue backend: {backend}")
     combined = collections.defaultdict(list)
     rounds = {}
     for folder in sorted(root.glob("round-*")):
         print(f"Analyze {folder}", flush=True)
-        data = experiment_round(folder, mode)
+        data = experiment_round(folder, mode, backend)
         for key, name in FILES.items():
             table(folder / name, data[key])
         dump(folder / "invalid-samples.json", data["invalid"])
-        rounds[folder.name] = aggregate(data, mode)
+        table(folder / "ab-over-budget.csv",
+              [r for r in data["chains"] if r["sample_phase"] == "measurement" and r["ab_e2e_ns"] >= 1_000_000])
+        table(folder / "e2e-over-budget.csv",
+              [r for r in data["chains"] if r["sample_phase"] == "measurement" and r["chain_e2e_ns"] > 1_000_000])
+        rounds[folder.name] = aggregate(data, mode, backend)
         run = json.loads((folder / "run.json").read_text())
         rounds[folder.name]["validity"]["run"] = run
         dump(folder / "summary.json", rounds[folder.name])
         for key, rows in data.items():
             combined[key].extend(rows)
-    report = aggregate(combined, mode)
-    report["rounds"] = {name: row["validity"] for name, row in rounds.items()}
+    report = aggregate(combined, mode, backend)
+    report["rounds"] = {name: dict(row["validity"], e2e_budget=row["e2e_budget"], ab_budget=row["ab_budget"]) for name, row in rounds.items()}
     report["plan"] = env["planned"]
     report["counts"] = {"warmup": {}, "measurement": {}}
     for phase, field in (("warmup", "warmup"), ("measurement", "samples")):
@@ -633,21 +821,30 @@ def analyze(root):
     return combined, report
 
 
+# 解析参数并启动离线延迟分析。
+# 返回：解析参数并启动离线延迟分析所得的结果。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=pathlib.Path)
     parser.add_argument("--detail", type=pathlib.Path, help="independent diagnostic run")
     parser.add_argument("--charts", action="store_true")
+    parser.add_argument("--require-sub-ms", action="store_true", help="fail on any formal A→D chain over 1 ms")
+    parser.add_argument("--require-ab-sub-ms", action="store_true", help="fail on any formal A.T01→B.T24 chain at or over 1 ms")
     args = parser.parse_args()
     data, report = analyze(args.results)
     detail, diagnostic = analyze(args.detail) if args.detail else (None, None)
+    if diagnostic is not None and diagnostic["queue_backend"] != report["queue_backend"]:
+        parser.error("--detail must use the same Queue backend as the main capture")
     if args.charts:
         from importlib import import_module
         import_module("v07_latency_charts").draw(args.results, data, detail)
     for result in (report, diagnostic):
         if result is not None:
             print(result["validity"], flush=True)
-    return int(any(result["validity"]["invalid"] or result["validity"]["trace_errors"] or
+            print(result["e2e_budget"], flush=True)
+            print(result["ab_budget"], flush=True)
+    return int((args.require_sub_ms and report["e2e_budget"]["over_limit"] > 0)
+               or (args.require_ab_sub_ms and report["ab_budget"]["at_or_over_limit"] > 0) or any(result["validity"]["invalid"] or result["validity"]["trace_errors"] or
                    any(v["valid"] != v["planned"] for v in result["counts"].values())
                    for result in (report, diagnostic) if result is not None))
 

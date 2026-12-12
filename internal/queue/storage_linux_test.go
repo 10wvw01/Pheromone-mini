@@ -12,6 +12,9 @@ import (
 	"triggerEngine/internal/config"
 )
 
+// testStorageConfig 构造共享存储测试配置。
+// 参数：t 为测试上下文，用于断言及清理；suffix 为该操作生成或使用的文本。
+// 返回：config.QueueProcessConfig 值。
 func testStorageConfig(t *testing.T, suffix string) config.QueueProcessConfig {
 	t.Helper()
 	name := fmt.Sprintf("/pheromone-storage-%d-%s", os.Getpid(), suffix)
@@ -31,6 +34,8 @@ func testStorageConfig(t *testing.T, suffix string) config.QueueProcessConfig {
 	}
 }
 
+// TestQueueStorageReopensRegisteredInput 验证重启后能打开已注册输入。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueStorageReopensRegisteredInput(t *testing.T) {
 	cfg := testStorageConfig(t, "reopen")
 	identity := controlIdentity{bootID: [16]byte{1}, configDigest: [32]byte{2}}
@@ -76,6 +81,8 @@ func TestQueueStorageReopensRegisteredInput(t *testing.T) {
 	}
 }
 
+// TestQueueStorageCompletesInterruptedInputPublication 验证恢复可完成中断的输入发布。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueStorageCompletesInterruptedInputPublication(t *testing.T) {
 	cfg := testStorageConfig(t, "init")
 	identity := controlIdentity{bootID: [16]byte{1}, configDigest: [32]byte{2}}
@@ -125,6 +132,8 @@ func TestQueueStorageCompletesInterruptedInputPublication(t *testing.T) {
 	}
 }
 
+// TestQueueStorageReopensRegisteredOutput 验证重启后能打开已注册输出。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueStorageReopensRegisteredOutput(t *testing.T) {
 	cfg := testStorageConfig(t, "output")
 	cfg.TaskOutput.CapacitySlotsPerProcess = 3
@@ -198,6 +207,8 @@ func TestQueueStorageReopensRegisteredOutput(t *testing.T) {
 	}
 }
 
+// TestQueueRecoveryDiscardsOrphanWritingSlot 验证恢复会丢弃孤立的写入中槽位。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueRecoveryDiscardsOrphanWritingSlot(t *testing.T) {
 	cfg := testStorageConfig(t, "orphan")
 	storage, err := openQueueStorage(cfg, controlIdentity{}, 1)
@@ -224,6 +235,8 @@ func TestQueueRecoveryDiscardsOrphanWritingSlot(t *testing.T) {
 	}
 }
 
+// TestQueueRecoveryRejectsOldABIAndChangedPolicy 验证恢复会拒绝旧 ABI 或不兼容策略。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueRecoveryRejectsOldABIAndChangedPolicy(t *testing.T) {
 	cfg := testStorageConfig(t, "old-abi")
 	cfg.TaskInput.LeaseDurationMS = 1000

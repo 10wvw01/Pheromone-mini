@@ -38,11 +38,15 @@ type Linux struct {
 }
 
 // NewLinux 使用 Linux 系统接口创建资源采集器。
+// 参数：clock 为timing.Clock 值；gpu 为GPU 值。
+// 返回：指向 Linux 的引用。
 func NewLinux(clock timing.Clock, gpu GPU) *Linux {
 	return NewLinuxWithSystemReaders(clock, gpu, os.ReadFile, statDisk)
 }
 
 // NewLinuxWithSystemReaders 创建可指定底层文件与磁盘统计读取方式的采集器，支持 V0.6 附录 E §E.2 的文件替换。读取函数须支持并发调用，未提供时使用 Linux 系统接口。
+// 参数：clock 为timing.Clock 值；gpu 为GPU 值；read 为采集下一份原始资源读数的回调；disk 为用于该步骤的回调 func(string) (uint64, uint64, error)。
+// 返回：指向 Linux 的引用。
 func NewLinuxWithSystemReaders(clock timing.Clock, gpu GPU, read func(string) ([]byte, error), disk func(string) (uint64, uint64, error)) *Linux {
 	if read == nil {
 		read = os.ReadFile
@@ -55,6 +59,9 @@ func NewLinuxWithSystemReaders(clock timing.Clock, gpu GPU, read func(string) ([
 
 // SubscribeSnapshotUpdates observes only successful CPU and memory cache
 // refreshes. A slow reporter always receives the latest available version.
+// SubscribeSnapshotUpdates 订阅资源快照提交通知。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：接收通道 <-chan SnapshotUpdate；操作失败原因，成功时为 nil。
 func (l *Linux) SubscribeSnapshotUpdates(ctx context.Context) (<-chan SnapshotUpdate, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("nil snapshot subscription context")
@@ -77,6 +84,8 @@ func (l *Linux) SubscribeSnapshotUpdates(ctx context.Context) (<-chan SnapshotUp
 }
 
 // Read 按 V0.6 §14.1 采集必查的 CPU、内存和任务声明的可选资源，并复核样本时效。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；domain 为决定资源采样范围的配置域；fn 为含资源要求的函数定义。
+// 返回：Snapshot 值；操作失败原因，成功时为 nil。
 func (l *Linux) Read(ctx context.Context, domain config.Domain, fn contract.FunctionInfo) (Snapshot, error) {
 	r := fn.Resource
 	validNetwork := domain.NetworkInterface != "" && domain.NetworkLimitMbps != 0
@@ -177,6 +186,8 @@ func (l *Linux) Read(ctx context.Context, domain config.Domain, fn contract.Func
 }
 
 // statDisk 读取指定路径所在文件系统的可用块数和块大小。
+// 参数：path 为要访问的文件或套接字路径。
+// 返回：可用块数、每块字节数及文件系统读取错误。
 func statDisk(path string) (uint64, uint64, error) {
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(path, &stat); err != nil {
@@ -194,6 +205,8 @@ func statDisk(path string) (uint64, uint64, error) {
 }
 
 // Warm starts shared refresh workers and waits for their first sampling attempt.
+// Warm 预热配置所需的资源快照。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；workers 为要启动的工作协程数；networkInterface 为要读取计数器的 Linux 网络接口名。
 func (l *Linux) Warm(ctx context.Context, workers *sync.WaitGroup, networkInterface string) {
 	base := l.base.startRefresh(ctx, workers, l.clock, rollingSample(ctx, l.clock,
 		func() (baseSample, error) { return l.readBase(false) },
@@ -207,6 +220,9 @@ func (l *Linux) Warm(ctx context.Context, workers *sync.WaitGroup, networkInterf
 	waitForSample(ctx, base)
 }
 
+// networkCache 取得接口对应的网络采样缓存。
+// 参数：name 为该操作生成或使用的文本。
+// 返回：指向 sampleCache[networkWindow] 的引用。
 func (l *Linux) networkCache(name string) *sampleCache[networkWindow] {
 	// 每张网卡独立保存采样结果，避免不同设备之间混用计数。
 	l.mu.Lock()
@@ -219,6 +235,9 @@ func (l *Linux) networkCache(name string) *sampleCache[networkWindow] {
 	return c
 }
 
+// sampleNetwork 采集指定网卡的网络统计。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；name 为该操作生成或使用的文本。
+// 返回：该接口的网络采样窗口、采样时刻及采样错误。
 func (l *Linux) sampleNetwork(ctx context.Context, name string) (networkWindow, time.Time, error) {
 	return l.networkCache(name).get(ctx, l.clock, func() (networkWindow, time.Time, error) {
 		return l.readNetworkWindow(ctx, name)
@@ -226,6 +245,9 @@ func (l *Linux) sampleNetwork(ctx context.Context, name string) (networkWindow, 
 }
 
 // readNetworkWindow calculates the larger receive or transmit delta for the window.
+// readNetworkWindow 读取能够计算速率的网络采样窗口。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；name 为该操作生成或使用的文本。
+// 返回：用于计算带宽的网络采样窗口、完成时刻及采样错误。
 func (l *Linux) readNetworkWindow(ctx context.Context, name string) (networkWindow, time.Time, error) {
 	a, b, elapsed, at, err := pair(ctx, l.clock, func() (netCounters, error) { return l.readNetwork(name) })
 	if err != nil {
@@ -234,6 +256,9 @@ func (l *Linux) readNetworkWindow(ctx context.Context, name string) (networkWind
 	return makeNetworkWindow(a, b, elapsed, at)
 }
 
+// makeNetworkWindow 用网络计数样本构建采样窗口。
+// 参数：a 为netCounters 值；b 为待访问的共享区或编码缓冲区；elapsed 为时间间隔；at 为预期触发时刻。
+// 返回：由起止读数得到的流量和时间窗口、采样时刻及校验错误。
 func makeNetworkWindow(a, b netCounters, elapsed time.Duration, at time.Time) (networkWindow, time.Time, error) {
 	if b.rx < a.rx || b.tx < a.tx {
 		return networkWindow{}, at, ComputeFailure(fmt.Errorf("network byte counters moved backward"))
@@ -242,6 +267,8 @@ func makeNetworkWindow(a, b netCounters, elapsed time.Duration, at time.Time) (n
 }
 
 // readNetwork 从 /proc/net/dev 读取指定网卡的累计收发字节数。
+// 参数：name 为该操作生成或使用的文本。
+// 返回：netCounters 值；操作失败原因，成功时为 nil。
 func (l *Linux) readNetwork(name string) (netCounters, error) {
 	body, err := l.text("/proc/net/dev")
 	if err != nil {
@@ -273,6 +300,8 @@ func (l *Linux) readNetwork(name string) (netCounters, error) {
 }
 
 // text 读取系统文件文本，并为读取错误补充路径。
+// 参数：path 为要访问的文件或套接字路径。
+// 返回：该操作生成或使用的文本；操作失败原因，成功时为 nil。
 func (l *Linux) text(path string) (string, error) {
 	body, err := l.read(path)
 	if err != nil {
@@ -282,6 +311,8 @@ func (l *Linux) text(path string) (string, error) {
 }
 
 // number 读取内容为一个无符号整数的系统文件。
+// 参数：path 为要访问的文件或套接字路径。
+// 返回：该操作所述的数值；操作失败原因，成功时为 nil。
 func (l *Linux) number(path string) (uint64, error) {
 	text, err := l.text(path)
 	if err != nil {
@@ -295,6 +326,9 @@ func (l *Linux) number(path string) (uint64, error) {
 }
 
 // NewSystem selects the host resource probe on Linux.
+// NewSystem 构造真实系统资源读取器。
+// 参数：clock 为timing.Clock 值。
+// 返回：Probe 值。
 func NewSystem(clock timing.Clock) Probe {
 	return NewLinux(clock, nil)
 }

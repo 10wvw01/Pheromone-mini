@@ -36,6 +36,9 @@ type Conn struct {
 	once   sync.Once
 }
 
+// NewConn 从底层连接建立 IPC 客户端并启动读循环。
+// 参数：conn 为本次会话使用的底层连接；protocol 为ProtocolKind 值；maxFrameBytes 为允许的帧正文最大字节数。
+// 返回：指向 Conn 的引用；操作失败原因，成功时为 nil。
 func NewConn(conn net.Conn, protocol ProtocolKind, maxFrameBytes uint32) (*Conn, error) {
 	if conn == nil || (protocol != NodeProtocol && protocol != QueueProtocol) {
 		return nil, fmt.Errorf("ipc: invalid connection or protocol %q", protocol)
@@ -49,16 +52,29 @@ func NewConn(conn net.Conn, protocol ProtocolKind, maxFrameBytes uint32) (*Conn,
 	return c, nil
 }
 
-func (c *Conn) Protocol() ProtocolKind       { return c.protocol }
-func (c *Conn) Events() <-chan EventEnvelope { return c.events }
-func (c *Conn) Done() <-chan struct{}        { return c.done }
+// Protocol 取得连接使用的线协议。
+// 返回：当前连接所用 IPC 协议枚举。
+func (c *Conn) Protocol() ProtocolKind { return c.protocol }
 
+// Events 取得异步事件接收通道。
+// 返回：接收通道 <-chan EventEnvelope。
+func (c *Conn) Events() <-chan EventEnvelope { return c.events }
+
+// Done 取得连接终止通知通道。
+// 返回：接收通道 <-chan struct{}。
+func (c *Conn) Done() <-chan struct{} { return c.done }
+
+// Err 取得连接的终止原因。
+// 返回：操作失败原因，成功时为 nil。
 func (c *Conn) Err() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.err
 }
 
+// CallNode 发送 Node 请求并等待匹配响应。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；req 为本次调用的请求；result 为当前操作结果。
+// 返回：操作失败原因，成功时为 nil。
 func (c *Conn) CallNode(ctx context.Context, req NodeRequestEnvelope, result any) error {
 	if c.protocol != NodeProtocol {
 		return ErrProtocolMismatch
@@ -73,6 +89,9 @@ func (c *Conn) CallNode(ctx context.Context, req NodeRequestEnvelope, result any
 	return c.call(ctx, req.RequestID, body, result)
 }
 
+// CallQueue 发送 Queue 请求并等待匹配响应。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；req 为本次调用的请求；result 为当前操作结果。
+// 返回：操作失败原因，成功时为 nil。
 func (c *Conn) CallQueue(ctx context.Context, req QueueRequestEnvelope, result any) error {
 	if c.protocol != QueueProtocol {
 		return ErrProtocolMismatch
@@ -87,6 +106,9 @@ func (c *Conn) CallQueue(ctx context.Context, req QueueRequestEnvelope, result a
 	return c.call(ctx, req.RequestID, body, result)
 }
 
+// call 登记等待项、写入请求帧并等待响应或取消。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；requestID 为用于响应关联和请求重放的标识；body 为待解析或发送的消息正文；result 为当前操作结果。
+// 返回：操作失败原因，成功时为 nil。
 func (c *Conn) call(ctx context.Context, requestID string, body []byte, result any) error {
 	if ctx == nil {
 		return errors.New("ipc: nil call context")
@@ -112,6 +134,7 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	c.mu.Unlock()
 	defer c.removePending(requestID, ch)
 
+	// 串行占用底层连接的写入口，避免多个请求的帧字节交错。
 	select {
 	case c.writeGate <- struct{}{}:
 	case <-ctx.Done():
@@ -135,6 +158,7 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	}
 
 	select {
+	// 等待读循环送来当前请求的响应，同时允许调用取消或连接终止。
 	case got := <-ch:
 		perftrace.Detail("rpc.client_decode_start", perftrace.Record{Request: requestID})
 		if got.err != nil {
@@ -160,6 +184,8 @@ func (c *Conn) call(ctx context.Context, requestID string, body []byte, result a
 	}
 }
 
+// removePending 从等待表移除当前调用的记录。
+// 参数：requestID 为用于响应关联和请求重放的标识；call 为chan callResult 值。
 func (c *Conn) removePending(requestID string, call chan callResult) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -170,6 +196,7 @@ func (c *Conn) removePending(requestID string, call chan callResult) {
 	}
 }
 
+// readLoop 读取响应和事件并分发到对应通道。
 func (c *Conn) readLoop() {
 	for {
 		body, err := ReadFrame(c.conn, c.maxFrame)
@@ -189,6 +216,7 @@ func (c *Conn) readLoop() {
 			c.fail(fmt.Errorf("ipc: unsupported protocol version %d", header.ProtocolVersion))
 			return
 		}
+		// 按请求标识把响应交还等待者，并将已完成项从等待表移除。
 		if header.MessageType == "RESPONSE" {
 			var response ResponseEnvelope
 			if err := decodeEnvelope(body, &response, "protocol_version", "request_id", "message_type", "success", "error_code", "error_message", "payload"); err != nil || response.RequestID == "" || (response.Success && response.ErrorCode != "") || (!response.Success && response.ErrorCode == "") {
@@ -207,6 +235,7 @@ func (c *Conn) readLoop() {
 			}
 			continue
 		}
+		// 异步事件沿独立通道发布；Queue 协议还携带队列标识和代际。
 		var event EventEnvelope
 		fields := []string{"protocol_version", "event_id", "event_sequence", "message_type", "payload"}
 		if c.protocol == QueueProtocol {
@@ -229,6 +258,8 @@ func (c *Conn) readLoop() {
 	}
 }
 
+// fail 终止连接并通知正在等待的调用。
+// 参数：err 为当前操作返回的错误。
 func (c *Conn) fail(err error) {
 	c.once.Do(func() {
 		c.mu.Lock()
@@ -244,6 +275,8 @@ func (c *Conn) fail(err error) {
 	})
 }
 
+// Close 关闭 IPC 连接。
+// 返回：操作失败原因，成功时为 nil。
 func (c *Conn) Close() error {
 	c.fail(ErrConnectionClosed)
 	return nil

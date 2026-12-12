@@ -29,6 +29,8 @@ type registryRecord struct {
 	kind       uint32
 }
 
+// queueID 生成 lane 对外队列标识。
+// 返回：与该注册记录关联的逻辑队列标识。
 func (r registryRecord) queueID() string {
 	if r.kind == QueueTypeTaskInput {
 		return TaskInputQueueID
@@ -36,6 +38,8 @@ func (r registryRecord) queueID() string {
 	return outputQueuePrefix + r.processID
 }
 
+// validate 验证持久注册记录字段。
+// 返回：操作失败原因，成功时为 nil。
 func (r registryRecord) validate() error {
 	if r.generation == 0 || r.capacity == 0 || !utf8.ValidString(r.processID) ||
 		len(r.processID) > 128 || strings.ContainsAny(r.processID, "/\x00") {
@@ -63,6 +67,9 @@ type registryMemory struct {
 	data []byte
 }
 
+// openRegistryMemory 打开或创建注册表共享内存映射。
+// 参数：data 为当前解析或处理的输入数据。
+// 返回：指向 registryMemory 的引用；操作失败原因，成功时为 nil。
 func openRegistryMemory(data []byte) (*registryMemory, error) {
 	if len(data) < registryRecordSize || len(data)%registryRecordSize != 0 {
 		return nil, queueError(CodeQueueRecoveryFailed, "mis-sized Queue Registry region")
@@ -74,6 +81,8 @@ func openRegistryMemory(data []byte) (*registryMemory, error) {
 	return registry, nil
 }
 
+// read 读取指定注册记录。
+// 返回：map[string]registryRecord 值；操作失败原因，成功时为 nil。
 func (r *registryMemory) read() (map[string]registryRecord, error) {
 	records := make(map[string]registryRecord)
 	names := make(map[string]struct{})
@@ -108,10 +117,16 @@ func (r *registryMemory) read() (map[string]registryRecord, error) {
 
 // add requires an unpublished slot. A WRITING record remains available to
 // recovery for cleanup before the Queue service admits new operations.
+// add 加入一条注册记录。
+// 参数：entry 为registryRecord 值。
+// 返回：两个输入整数之和。
 func (r *registryMemory) add(entry registryRecord) error {
 	return r.store(entry, registryPublished)
 }
 
+// store 把注册记录写入持久槽位。
+// 参数：entry 为registryRecord 值；state 为读取或发布的状态值。
+// 返回：操作失败原因，成功时为 nil。
 func (r *registryMemory) store(entry registryRecord, state uint32) error {
 	if err := entry.validate(); err != nil {
 		return err
@@ -154,6 +169,9 @@ func (r *registryMemory) store(entry registryRecord, state uint32) error {
 	return queueError(CodeQueueFull, "Queue Registry has no free record")
 }
 
+// decodeRegistryRecord 解码持久格式中的注册记录。
+// 参数：row 为当前持久记录的字节视图。
+// 返回：registryRecord 值；操作失败原因，成功时为 nil。
 func decodeRegistryRecord(row []byte) (registryRecord, error) {
 	processLen := binary.LittleEndian.Uint32(row[36:40])
 	shmLen := binary.LittleEndian.Uint32(row[40:44])
@@ -178,6 +196,9 @@ func decodeRegistryRecord(row []byte) (registryRecord, error) {
 
 // The registry was validated on open. Callers serialize mutations with the
 // storage lock and obtain entries from read or store before looking up a row.
+// row 取得对应注册表行的字节视图。
+// 参数：entry 为registryRecord 值。
+// 返回：该函数处理的字节数据。
 func (r *registryMemory) row(entry registryRecord) []byte {
 	for offset := 0; offset < len(r.data); offset += registryRecordSize {
 		row := r.data[offset : offset+registryRecordSize]

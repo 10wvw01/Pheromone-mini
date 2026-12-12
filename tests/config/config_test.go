@@ -10,6 +10,9 @@ import (
 	"triggerEngine/internal/contract"
 )
 
+// fixture 构造应用配置测试输入。
+// 参数：t 为测试上下文，用于断言及清理。
+// 返回：该操作生成或使用的文本。
 func fixture(t testing.TB) string {
 	t.Helper()
 	body, err := os.ReadFile("testdata/app.json")
@@ -19,6 +22,8 @@ func fixture(t testing.TB) string {
 	return strings.ReplaceAll(string(body), "\r\n", "\n")
 }
 
+// TestConfig 验证应用配置解析和索引。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestConfig(t *testing.T) {
 	raw := fixture(t)
 	app, err := config.Parse([]byte(raw))
@@ -116,6 +121,8 @@ func TestConfig(t *testing.T) {
 
 }
 
+// FuzzConfig 对应用配置解析器做模糊测试。
+// 参数：f 为模糊测试上下文。
 func FuzzConfig(f *testing.F) {
 	body := fixture(f)
 	for _, seed := range []string{body, "", "null", "{}", `{"app_name":"a","app_name":"b"}`,
@@ -135,6 +142,8 @@ func FuzzConfig(f *testing.F) {
 	})
 }
 
+// TestByNamePreservesExactKey 验证按名称匹配保留原始键。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestByNamePreservesExactKey(t *testing.T) {
 	raw := strings.Replace(fixture(t), `"key_name": "ready"`, `"key_name": " "`, 1)
 	app, err := config.Parse([]byte(raw))
@@ -146,6 +155,8 @@ func TestByNamePreservesExactKey(t *testing.T) {
 	}
 }
 
+// TestNetworkInterfaceName 验证网卡接口名称约束。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestNetworkInterfaceName(t *testing.T) {
 	body := fixture(t)
 	for _, tc := range []struct {

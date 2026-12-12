@@ -39,6 +39,8 @@ type baseSample struct {
 }
 
 // sampleBase 按 V0.6 §14.2 分别计算每个约束域的可用核数，取其中最小值，并使用最新的内存样本。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：基础 CPU 和内存资源快照、完成采样的时刻及采样错误。
 func (l *Linux) sampleBase(ctx context.Context) (Snapshot, time.Time, error) {
 	var trace perftrace.Record
 	if perftrace.Detailed() {
@@ -67,6 +69,9 @@ func (l *Linux) sampleBase(ctx context.Context) (Snapshot, time.Time, error) {
 	return snapshot, at, err
 }
 
+// baseSnapshot 取得基础资源的共享快照。
+// 参数：a 为baseSample 值；b 为待访问的共享区或编码缓冲区；elapsed 为时间间隔；at 为预期触发时刻。
+// 返回：由成对读数生成的资源快照、采样时刻及计算错误。
 func baseSnapshot(a, b baseSample, elapsed time.Duration, at time.Time) (Snapshot, time.Time, error) {
 	s := Snapshot{CPULimit: math.Inf(1), CPUAvailable: math.Inf(1), SampleTime: at, Source: b.source,
 		MemoryLimit: b.memoryLimit, MemoryUsed: b.memoryUsed, MemoryAvailable: b.memoryAvail,
@@ -105,6 +110,8 @@ func baseSnapshot(a, b baseSample, elapsed time.Duration, at time.Time) (Snapsho
 }
 
 // readBase 按 V0.6 §14.2 汇总系统统计和当前进程的控制组限制。已确认存在的控制组限制必须参与计算。
+// 参数：includeMemory 为是否成功、命中或满足该函数所述条件。
+// 返回：baseSample 值；操作失败原因，成功时为 nil。
 func (l *Linux) readBase(includeMemory bool) (baseSample, error) {
 	var s baseSample
 	if includeMemory {
@@ -165,6 +172,7 @@ func (l *Linux) readBase(includeMemory bool) (baseSample, error) {
 
 // hostMemory 按 V0.6 §14.2 读取 Linux 实例的内存统计。
 // 旧内核缺少 MemAvailable 时，使用不含可回收缓存的 MemFree 作为保守估计。
+// 返回：主机总内存、可用内存（均为字节）及读取或解析错误。
 func (l *Linux) hostMemory() (uint64, uint64, error) {
 	body, err := l.text("/proc/meminfo")
 	if err != nil {
@@ -201,6 +209,8 @@ func (l *Linux) hostMemory() (uint64, uint64, error) {
 }
 
 // memoryBytes 校验并换算 procfs 的内存字段。文件中的 kB 按 1024 字节计算。
+// 参数：label 为该操作生成或使用的文本；raw 为该操作生成或使用的文本。
+// 返回：该操作所述的数值；操作失败原因，成功时为 nil。
 func memoryBytes(label, raw string) (uint64, error) {
 	f := strings.Fields(raw)
 	if len(f) != 2 || f[1] != "kB" {
@@ -223,6 +233,8 @@ type cpuRange struct{ from, to uint32 }
 type cpuList []cpuRange
 
 // parseCPUList 解析 Linux CPU 编号和编号区间，要求区间有序且不重叠。
+// 参数：s 为该操作生成或使用的文本。
+// 返回：cpuList 值；操作失败原因，成功时为 nil。
 func parseCPUList(s string) (cpuList, error) {
 	list := make(cpuList, 0, 8)
 	for field := range strings.SplitSeq(strings.TrimSpace(s), ",") {
@@ -242,6 +254,8 @@ func parseCPUList(s string) (cpuList, error) {
 }
 
 // has 判断 CPU 编号是否在列表中。空切片值表示该来源未提供额外限制。
+// 参数：n 为该操作所述的数值。
+// 返回：是否成功、命中或满足该函数所述条件。
 func (set cpuList) has(n uint32) bool {
 	if set == nil {
 		return true
@@ -258,6 +272,8 @@ func (set cpuList) has(n uint32) bool {
 }
 
 // allowedCPUs 读取进程的 CPU 亲和性与控制组的有效 CPU 列表。
+// 参数：group 为hierarchy 值。
+// 返回：一组 cpuList；操作失败原因，成功时为 nil。
 func (l *Linux) allowedCPUs(group hierarchy) ([]cpuList, error) {
 	body, err := l.text("/proc/self/status")
 	if err != nil {
@@ -286,6 +302,8 @@ func (l *Linux) allowedCPUs(group hierarchy) ([]cpuList, error) {
 }
 
 // hostCPU 统计进程可用的在线 CPU 核数及其累计忙碌时间。
+// 参数：allowed 为一组 cpuList。
+// 返回：cpuSample 值；操作失败原因，成功时为 nil。
 func (l *Linux) hostCPU(allowed []cpuList) (cpuSample, error) {
 	body, err := l.text("/proc/stat")
 	if err != nil {
@@ -334,6 +352,9 @@ func (l *Linux) hostCPU(allowed []cpuList) (cpuSample, error) {
 
 const unknownDomain = "UNKNOWN"
 
+// bootDomain 生成当前系统启动域标识。
+// 参数：prefix 为该操作生成或使用的文本。
+// 返回：该操作生成或使用的文本。
 func (l *Linux) bootDomain(prefix string) string {
 	l.bootOnce.Do(func() {
 		if data, err := l.read("/proc/sys/kernel/random/boot_id"); err == nil {
@@ -346,6 +367,9 @@ func (l *Linux) bootDomain(prefix string) string {
 	return prefix + ":" + l.bootID
 }
 
+// cpuHostDomain 生成主机 CPU 统计域标识。
+// 参数：online 为一组 uint32。
+// 返回：该操作生成或使用的文本。
 func (l *Linux) cpuHostDomain(online []uint32) string {
 	id := l.bootDomain("cpu:host")
 	if id == unknownDomain {
@@ -359,6 +383,9 @@ func (l *Linux) cpuHostDomain(online []uint32) string {
 	return fmt.Sprintf("%s:%x", id, sha256.Sum256(cpus))
 }
 
+// cgroupDomain 生成 cgroup 资源域标识。
+// 参数：resourceType 为发生错误的资源类型；directory 为该操作生成或使用的文本；version 为待校验的协议或布局版本。
+// 返回：该操作生成或使用的文本。
 func (l *Linux) cgroupDomain(resourceType, directory string, version int) string {
 	id := l.bootDomain(resourceType)
 	if id == unknownDomain {

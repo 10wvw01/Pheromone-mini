@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+// TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes 验证请求标识生成彼此隔离的 Node 与 Queue 信封。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes(t *testing.T) {
 	identity, err := NewRequestIdentity(NodeProtocol)
 	if err != nil {
@@ -56,6 +58,8 @@ func TestRequestIdentityCreatesSeparatedNodeAndQueueEnvelopes(t *testing.T) {
 	}
 }
 
+// TestNodeConnectionCorrelatesConcurrentResponsesAndEvents 验证并发 Node 响应按标识关联且事件独立交付。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestNodeConnectionCorrelatesConcurrentResponsesAndEvents(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 	serverCtx, cancelServer := context.WithCancel(context.Background())
@@ -144,6 +148,8 @@ func TestNodeConnectionCorrelatesConcurrentResponsesAndEvents(t *testing.T) {
 	}
 }
 
+// TestQueueConnectionUsesQueueProtocolAndAllowsSameEnvelopeReplay 验证 Queue 线协议和相同信封重放。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueConnectionUsesQueueProtocolAndAllowsSameEnvelopeReplay(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 	serverCtx, cancelServer := context.WithCancel(context.Background())
@@ -190,6 +196,8 @@ func TestQueueConnectionUsesQueueProtocolAndAllowsSameEnvelopeReplay(t *testing.
 	}
 }
 
+// TestServeConnReturnsRemoteErrorCode 验证服务端错误码能传到客户端。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestServeConnReturnsRemoteErrorCode(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 	serverCtx, cancelServer := context.WithCancel(context.Background())

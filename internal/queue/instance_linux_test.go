@@ -15,6 +15,8 @@ import (
 	"triggerEngine/internal/config"
 )
 
+// TestQueueDeploymentIdentity 验证 Queue 部署身份的生成和校验。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueDeploymentIdentity(t *testing.T) {
 	root := filepath.Join("..", "..", "config")
 	t.Setenv("PHEROMONE_NODE_CONFIG", filepath.Join(root, "node_scheduler.yaml"))
@@ -31,6 +33,8 @@ func TestQueueDeploymentIdentity(t *testing.T) {
 	}
 }
 
+// TestControlSharedMemorySurvivesInstanceClose 验证关闭实例后控制共享内存仍可重开。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestControlSharedMemorySurvivesInstanceClose(t *testing.T) {
 	name := fmt.Sprintf("/pheromone-control-test-%d", os.Getpid())
 	cfg := config.QueueInstanceConfig{
@@ -82,6 +86,8 @@ func TestControlSharedMemorySurvivesInstanceClose(t *testing.T) {
 	}
 }
 
+// TestQueueInstanceRecoveryAfterSIGKILL 验证强制终止后 Queue 实例恢复。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueInstanceRecoveryAfterSIGKILL(t *testing.T) {
 	identity := controlIdentity{bootID: [16]byte{1}, configDigest: [32]byte{2}}
 	cfg := config.QueueInstanceConfig{
@@ -142,6 +148,8 @@ func TestQueueInstanceRecoveryAfterSIGKILL(t *testing.T) {
 	}
 }
 
+// TestQueueInstanceCrashChild 在子进程中构造供恢复测试使用的实例。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueInstanceCrashChild(t *testing.T) {
 	name := os.Getenv("PHEROMONE_QUEUE_TEST_SHM")
 	if name == "" {

@@ -13,6 +13,7 @@ import (
 	"triggerEngine/internal/queue"
 )
 
+// flushSources 持续把待提交任务写入来源 lane。
 func (l *localScheduler) flushSources() {
 	var unknown *queue.WriteRequest
 	for l.ctx.Err() == nil {
@@ -24,6 +25,7 @@ func (l *localScheduler) flushSources() {
 			}
 			continue
 		}
+		// 重新连接后先重试结果未知的提交，避免后续待处理项越过队首。
 		if unknown != nil {
 			err := l.writeSource(*unknown)
 			if queue.IsCode(err, queue.CodeQueueProcessUnavailable) || queue.IsCode(err, queue.CodeRequestLedgerFull) {
@@ -57,6 +59,9 @@ func (l *localScheduler) flushSources() {
 	}
 }
 
+// sourceSession 建立来源 lane 的提交会话。
+// 参数：conn 为本次会话使用的底层连接；input 为queue.QueueDescriptor 值；snap 为queue.SubscriptionSnapshot 值。
+// 返回：指向 queue.WriteRequest 的引用。
 func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescriptor, snap queue.SubscriptionSnapshot) *queue.WriteRequest {
 	defer l.setSourceWritable(false)
 	var ledgerBlocked *queue.WriteRequest
@@ -69,6 +74,7 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 			item = l.pending[0]
 		}
 		l.mu.Unlock()
+		// 同时检查本地待提交项、账本背压和队列容量提示；最终是否写入由 Queue 决定。
 		if item.size != 0 && ledgerBlocked == nil && snap.Writable && snap.AvailableSlots > 0 && snap.AvailableBytes >= item.size {
 			perftrace.Detail("pending.taken", perftrace.Forward(item.task))
 			req := queue.WriteRequest{QueueID: input.QueueID, QueueGeneration: input.QueueGeneration, Task: item.task}
@@ -118,6 +124,7 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 			if err := json.Unmarshal(envelope.Payload, &event); err != nil {
 				return ledgerBlocked
 			}
+			// 订阅快照无法接续该事件时结束会话，由外层重新订阅恢复视图。
 			if !snap.ApplyEvent(event) {
 				continue
 			}
@@ -131,6 +138,8 @@ func (l *localScheduler) sourceSession(conn *ipc.Conn, input queue.QueueDescript
 	}
 }
 
+// setSourceWritable 更新来源侧可写状态。
+// 参数：writable 为来源队列当前是否有写入空间。
 func (l *localScheduler) setSourceWritable(writable bool) {
 	l.mu.Lock()
 	l.sourceWritable = writable
@@ -140,6 +149,8 @@ func (l *localScheduler) setSourceWritable(writable bool) {
 	l.mu.Unlock()
 }
 
+// completeSourceAttempt 完成本次来源写入尝试并推进队列状态。
+// 参数：taskID 为任务唯一标识；err 为当前操作返回的错误。
 func (l *localScheduler) completeSourceAttempt(taskID string, err error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -148,6 +159,8 @@ func (l *localScheduler) completeSourceAttempt(taskID string, err error) {
 	}
 }
 
+// completeSourceItem 结束一个来源待处理项。
+// 参数：item 为待处理队列中的当前条目；err 为当前操作返回的错误。
 func completeSourceItem(item *sourceItem, err error) {
 	if item.firstResult != nil {
 		item.firstResult <- err
@@ -155,6 +168,9 @@ func completeSourceItem(item *sourceItem, err error) {
 	}
 }
 
+// writeSource 向来源 lane 提交任务。
+// 参数：req 为本次调用的请求。
+// 返回：操作失败原因，成功时为 nil。
 func (l *localScheduler) writeSource(req queue.WriteRequest) error {
 	ctx, cancel := context.WithTimeout(l.ctx, 500*time.Millisecond)
 	defer cancel()
@@ -162,6 +178,8 @@ func (l *localScheduler) writeSource(req queue.WriteRequest) error {
 	return l.source.Call(ctx, "TRY_WRITE", req, &result)
 }
 
+// finishSource 收尾来源侧任务的处理状态。
+// 参数：req 为本次调用的请求；err 为当前操作返回的错误。
 func (l *localScheduler) finishSource(req queue.WriteRequest, err error) {
 	if queue.IsCode(err, queue.CodeQueueFull) {
 		return
@@ -206,7 +224,9 @@ type targetSettlement struct {
 	terminal bool
 }
 
+// watchTargets 监听目标 lane 上的可读事件并消费任务。
 func (l *localScheduler) watchTargets() {
+	// 按任务标识记住已经入池的转发任务，重连重投时据此去重。
 	accepted := make(map[string]queue.ForwardTask)
 	var pending *targetSettlement
 	var priorOutput queue.QueueDescriptor
@@ -241,11 +261,15 @@ func (l *localScheduler) watchTargets() {
 		_ = l.target.Resume(ctx)
 		conn, err := l.target.Connection(ctx)
 		var snap queue.SubscriptionSnapshot
+		events := []string{queue.EventQueueStateChanged, queue.EventRequestLedgerWritable}
+		if !queue.DirectReadable() {
+			events = append(events, queue.EventReadable)
+		}
 		if err == nil {
 			err = l.target.Call(ctx, "SUBSCRIBE", queue.SubscribeRequest{
 				QueueID: output.QueueID, QueueGeneration: output.QueueGeneration,
 				SubscriberID: info.ProcessID + ":target", Mode: queue.SubscriptionConsumer,
-				EventMask: []string{queue.EventReadable, queue.EventQueueStateChanged, queue.EventRequestLedgerWritable},
+				EventMask: events,
 			}, &snap)
 		}
 		cancel()
@@ -261,12 +285,23 @@ func (l *localScheduler) watchTargets() {
 	}
 }
 
+// targetSession 建立目标 lane 的消费会话。
+// 参数：conn 为本次会话使用的底层连接；info 为node.RegisterResponse 值；snap 为queue.SubscriptionSnapshot 值；accepted 为按任务标识保存的已入池任务记录。
+// 返回：指向 targetSettlement 的引用。
 func (l *localScheduler) targetSession(conn *ipc.Conn, info node.RegisterResponse, snap queue.SubscriptionSnapshot,
 	accepted map[string]queue.ForwardTask,
 ) *targetSettlement {
+	setup, cancel := context.WithTimeout(l.ctx, time.Second)
+	readable, err := l.target.WatchReadable(setup, l.ctx, snap)
+	cancel()
+	if err != nil {
+		l.log.Warn("Local readable subscription setup failed", "error", err)
+		return nil
+	}
+	defer readable.Close()
 	needRead := snap.ReadyCount > 0
 	for {
-		for needRead && l.ctx.Err() == nil {
+		for needRead && l.ctx.Err() == nil && readable.HasReady() {
 			var delivery queue.Delivery
 			ctx, cancel := context.WithTimeout(l.ctx, time.Second)
 			err := l.target.Call(ctx, "RECEIVE", queue.ReceiveRequest{
@@ -302,6 +337,11 @@ func (l *localScheduler) targetSession(conn *ipc.Conn, info node.RegisterRespons
 			return nil
 		case <-conn.Done():
 			return nil
+		case _, ok := <-readable.Wake:
+			if !ok {
+				return nil
+			}
+			needRead = true
 		case <-l.targetWake:
 			if newInfo := l.infoSnapshot(); newInfo.TaskOutput.QueueGeneration != snap.QueueGeneration {
 				return nil
@@ -328,11 +368,15 @@ func (l *localScheduler) targetSession(conn *ipc.Conn, info node.RegisterRespons
 	}
 }
 
+// admitTarget 尝试将收到的目标任务交给本地池。
+// 参数：delivery 为 Queue 领取响应，包含转发任务和当前租约；targetID 为目标对象或业务进程的标识；accepted 为按任务标识保存的已入池任务记录。
+// 返回：原投递、是否按已受理结算及拒绝原因，供调用方发送 ACK 或 REJECT。
 func (l *localScheduler) admitTarget(delivery queue.Delivery, targetID string, accepted map[string]queue.ForwardTask) targetSettlement {
 	task := delivery.Task
 	result := targetSettlement{delivery: delivery}
 	record := queue.DeliveryTrace(delivery)
 	perftrace.Detail("target.validate_start", record)
+	// 对同标识的投递检查内容；内容相同则只做结算，冲突则拒绝。
 	if prior, exists := accepted[task.TaskID]; exists {
 		if prior != task {
 			result.reason = node.ReasonInvalidTask
@@ -356,6 +400,7 @@ func (l *localScheduler) admitTarget(delivery queue.Delivery, targetID string, a
 		result.reason = node.ReasonInvalidTask
 		return result
 	}
+	// 只用租约的一部分进行资源检查和入池，为结算保留时间。
 	timeout := min(200*time.Millisecond, time.Duration(delivery.LeaseDurationMS)*time.Millisecond/2)
 	ctx, cancel := context.WithTimeout(l.ctx, timeout)
 	defer cancel()
@@ -377,6 +422,9 @@ func (l *localScheduler) admitTarget(delivery queue.Delivery, targetID string, a
 	return result
 }
 
+// settleTarget 将目标任务的处理结果确认给 Queue。
+// 参数：settlement 为targetSettlement 值。
+// 返回：操作失败原因，成功时为 nil。
 func (l *localScheduler) settleTarget(settlement targetSettlement) error {
 	ctx, cancel := context.WithTimeout(l.ctx, time.Second)
 	defer cancel()
@@ -398,11 +446,15 @@ func (l *localScheduler) settleTarget(settlement targetSettlement) error {
 	if err == nil {
 		ipc.Trace(l.log, "Local Output ACK confirmed", "task_id", delivery.Task.TaskID, "session_id", delivery.Task.SessionID,
 			"data_addr", delivery.Task.DataAddr, "delivery_id", delivery.DeliveryID, "queue_id", delivery.QueueID)
-		l.log.Info("Local acknowledged forwarded task", "task_id", delivery.Task.TaskID, "delivery_id", delivery.DeliveryID)
+		l.log.Info("Local acknowledged forwarded task", "task_id", delivery.Task.TaskID, "delivery_id", delivery.DeliveryID,
+			"queue_id", delivery.QueueID, "final_state", "ACKED")
 	}
 	return err
 }
 
+// close 停止本地调度并释放连接。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：操作失败原因，成功时为 nil。
 func (l *localScheduler) close(ctx context.Context) error {
 	defer func() {
 		l.cancel()
@@ -418,6 +470,7 @@ func (l *localScheduler) close(ctx context.Context) error {
 		flush, cancel = context.WithDeadline(ctx, deadline.Add(-reserve))
 		defer cancel()
 	}
+	// 先尝试排空来源待提交项，再用剩余关闭时间向 Node 注销。
 	flushErr := l.waitForSourceDrain(flush)
 	l.mu.Lock()
 	conn, info := l.nodeConn, l.info
@@ -432,6 +485,9 @@ func (l *localScheduler) close(ctx context.Context) error {
 	return errors.Join(flushErr, err)
 }
 
+// waitForSourceDrain 等待来源侧的未完成提交排空。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：操作失败原因，成功时为 nil。
 func (l *localScheduler) waitForSourceDrain(ctx context.Context) error {
 	for {
 		l.mu.Lock()

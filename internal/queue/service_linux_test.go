@@ -12,6 +12,8 @@ import (
 	"triggerEngine/internal/ipc"
 )
 
+// TestQueueServiceTransfersAndReplaysOverUnixSocket 验证真实 Unix 套接字上的转移和请求重放。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueServiceTransfersAndReplaysOverUnixSocket(t *testing.T) {
 	cfg := testStorageConfig(t, "service")
 	cfg.TaskInput.MaxInflight, cfg.TaskInput.LeaseDurationMS = 1, 10_000

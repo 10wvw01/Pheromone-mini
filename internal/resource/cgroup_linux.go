@@ -29,6 +29,7 @@ type mount struct {
 }
 
 // groups 按 V0.6 §14.2 从进程所属组和可见挂载点定位各资源控制器。
+// 返回：hierarchy 值；err 为当前操作返回的错误。
 func (l *Linux) groups() (cpu, memory, cpuset hierarchy, err error) {
 	body, err := l.text("/proc/self/cgroup")
 	if err != nil {
@@ -106,6 +107,7 @@ func (l *Linux) groups() (cpu, memory, cpuset hierarchy, err error) {
 
 // noCgroupFilesystem 用内核文件系统清单识别未提供 cgroup 的 Linux 环境。
 // 若清单不可读或仍包含 cgroup，就保留原成员文件读取错误。
+// 返回：错误表示 cgroup 文件系统不可用时为 true。
 func (l *Linux) noCgroupFilesystem() bool {
 	body, err := l.text("/proc/filesystems")
 	if err != nil {
@@ -128,11 +130,15 @@ func (l *Linux) noCgroupFilesystem() bool {
 }
 
 // safeAbsolute 检查路径是否为已规范化且不含空字符的绝对路径。
+// 参数：p 为该操作生成或使用的文本。
+// 返回：路径是可接受的绝对路径时为 true。
 func safeAbsolute(p string) bool {
 	return strings.HasPrefix(p, "/") && path.Clean(p) == p && !strings.ContainsRune(p, 0)
 }
 
 // parseMounts 从 Linux 挂载记录中提取控制组挂载点并还原路径转义。
+// 参数：body 为待解析或发送的消息正文。
+// 返回：一组 mount；操作失败原因，成功时为 nil。
 func parseMounts(body string) ([]mount, error) {
 	var candidates []mount
 	points := make(map[string]string)
@@ -179,6 +185,8 @@ func parseMounts(body string) ([]mount, error) {
 }
 
 // locate 为进程所属控制组选择挂载点，列出从该组到挂载根目录的路径。
+// 参数：mounts 为一组 mount；group 为该操作生成或使用的文本；controller 为待定位的 cgroup 资源控制器；version 为待校验的协议或布局版本。
+// 返回：hierarchy 值；操作失败原因，成功时为 nil。
 func locate(mounts []mount, group, controller string, version int) (hierarchy, error) {
 	var selected mount
 	for _, m := range mounts {
@@ -210,6 +218,8 @@ func locate(mounts []mount, group, controller string, version int) (hierarchy, e
 }
 
 // hasMountOption 检查逗号分隔的挂载选项，避免只匹配到控制器名称的一部分。
+// 参数：options 为该操作生成或使用的文本；name 为该操作生成或使用的文本。
+// 返回：挂载选项包含指定字段时为 true。
 func hasMountOption(options, name string) bool {
 	for option := range strings.SplitSeq(options, ",") {
 		if option == name {
@@ -221,6 +231,8 @@ func hasMountOption(options, name string) bool {
 
 // v2LimitAbsent 判断缺少的限额文件是否符合 v2 的控制器启用规则。
 // 子组只有在父组向下启用该控制器后才有对应限额文件。挂载根之外无法核验父组。
+// 参数：h 为hierarchy 值；index 为条目索引；controller 为待定位的 cgroup 资源控制器；err 为当前操作返回的错误。
+// 返回：错误允许按 v2 控制项缺失处理时为 true。
 func (l *Linux) v2LimitAbsent(h hierarchy, index int, controller string, err error) bool {
 	if h.version != 2 || !errors.Is(err, fs.ErrNotExist) {
 		return false
@@ -256,6 +268,8 @@ func (l *Linux) v2LimitAbsent(h hierarchy, index int, controller string, err err
 }
 
 // readCPUSet 查找进程控制组或其祖先提供的有效 CPU 列表。
+// 参数：h 为hierarchy 值。
+// 返回：cpuList 值；操作失败原因，成功时为 nil。
 func (l *Linux) readCPUSet(h hierarchy) (cpuList, error) {
 	for _, dir := range h.paths {
 		name := "cpuset.cpus.effective"
@@ -286,6 +300,8 @@ func (l *Linux) readCPUSet(h hierarchy) (cpuList, error) {
 }
 
 // readCPUGroup 读取控制组各层的 CPU 配额与累计使用时间。
+// 参数：h 为hierarchy 值；samples 为map[string]cpuSample 值。
+// 返回：操作失败原因，成功时为 nil。
 func (l *Linux) readCPUGroup(h hierarchy, samples map[string]cpuSample) error {
 	for i, dir := range h.paths {
 		limit, err := l.cpuLimit(dir, h.version)
@@ -322,6 +338,8 @@ func (l *Linux) readCPUGroup(h hierarchy, samples map[string]cpuSample) error {
 }
 
 // cpuLimit 将控制组的 CPU 配额换算成核数，返回零表示没有配额限制。
+// 参数：dir 为待读写的目录路径；version 为待校验的协议或布局版本。
+// 返回：该操作所述的数值；操作失败原因，成功时为 nil。
 func (l *Linux) cpuLimit(dir string, version int) (float64, error) {
 	var q, p, unlimited string
 	// v1 和 v2 使用不同的文件和不限额标记。
@@ -363,6 +381,8 @@ func (l *Linux) cpuLimit(dir string, version int) (float64, error) {
 }
 
 // cpuUsageV2 读取控制组累计使用的 CPU 时间，并从微秒换算为纳秒。
+// 参数：dir 为待读写的目录路径。
+// 返回：解析出的 cgroup CPU 累计使用量及读取错误。
 func (l *Linux) cpuUsageV2(dir string) (uint64, error) {
 	file := path.Join(dir, "cpu.stat")
 	raw, err := l.text(file)
@@ -395,6 +415,8 @@ func (l *Linux) cpuUsageV2(dir string) (uint64, error) {
 }
 
 // readMemoryGroup 逐层检查控制组的内存限制和使用量，保留最小的可用内存。
+// 参数：h 为hierarchy 值；s 为指向 baseSample 的引用。
+// 返回：操作失败原因，成功时为 nil。
 func (l *Linux) readMemoryGroup(h hierarchy, s *baseSample) error {
 	for i, dir := range h.paths {
 		limitFile, usageFile := "memory.max", "memory.current"

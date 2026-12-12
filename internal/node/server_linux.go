@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"net"
+	"os"
 	"reflect"
 	"sync"
 	"time"
@@ -23,6 +24,8 @@ type nodePeer struct {
 	cancel context.CancelFunc
 }
 
+// publish 向 Node 客户端推送进程状态变化。
+// 参数：event 为待处理的事件。
 func (p *nodePeer) publish(event ProcessStateEvent) {
 	select {
 	case p.events <- event:
@@ -31,6 +34,9 @@ func (p *nodePeer) publish(event ProcessStateEvent) {
 	}
 }
 
+// serve 启动接受 Node IPC 客户端的循环。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；listener 为接受客户端连接的监听器。
+// 返回：操作失败原因，成功时为 nil。
 func (s *scheduler) serve(ctx context.Context, listener net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
@@ -58,6 +64,9 @@ func (s *scheduler) serve(ctx context.Context, listener net.Listener) error {
 	}
 }
 
+// servePeer 处理单个 Node 客户端会话。
+// 参数：parent 为控制等待、取消和截止时间的上下文；conn 为本次会话使用的底层连接。
+// 返回：操作失败原因，成功时为 nil。
 func (s *scheduler) servePeer(parent context.Context, conn net.Conn) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -102,6 +111,9 @@ func (s *scheduler) servePeer(parent context.Context, conn net.Conn) error {
 	return err
 }
 
+// handleNodeRequest 按 Node 请求类型分派业务操作。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；peer 为请求所属的客户端会话；req 为本次调用的请求。
+// 返回：与当前请求类型对应的值；操作失败原因，成功时为 nil。
 func (s *scheduler) handleNodeRequest(ctx context.Context, peer *nodePeer, req ipc.IncomingRequest) (any, error) {
 	switch req.MessageType {
 	case "REGISTER_PROCESS":
@@ -127,6 +139,9 @@ func (s *scheduler) handleNodeRequest(ctx context.Context, peer *nodePeer, req i
 	}
 }
 
+// decodePayload 将入站请求负载解码成指定类型。
+// 参数：req 为本次调用的请求。
+// 返回：T 值；操作失败原因，成功时为 nil。
 func decodePayload[T any](req ipc.IncomingRequest) (T, error) {
 	var value T
 	decoder := json.NewDecoder(bytes.NewReader(req.Payload))
@@ -137,10 +152,16 @@ func decodePayload[T any](req ipc.IncomingRequest) (T, error) {
 	return value, nil
 }
 
+// nodeError 构造 Node RPC 错误。
+// 参数：code 为机器可读的错误状态码；message 为用于诊断的文字说明。
+// 返回：指向 ipc.RPCError 的引用。
 func nodeError(code, message string) *ipc.RPCError {
 	return &ipc.RPCError{Code: code, Message: message}
 }
 
+// register 验证并注册业务进程并准备运行所需资源。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；req 为本次调用的请求；peer 为请求所属的客户端会话。
+// 返回：RegisterResponse 值；操作失败原因，成功时为 nil。
 func (s *scheduler) register(ctx context.Context, req RegisterRequest, peer *nodePeer) (RegisterResponse, error) {
 	if req.NodeBootID != s.bootID || !process.Alive(req.PID, req.StartTicks) {
 		return RegisterResponse{}, nodeError("INVALID_PROCESS_IDENTITY", "NodeBootID, PID or StartTicks does not match a live process")
@@ -196,12 +217,26 @@ func (s *scheduler) register(ctx context.Context, req RegisterRequest, peer *nod
 	return s.registerResponse(id, entry), nil
 }
 
+// registerResponse 从注册记录构造返回客户端的响应。
+// 参数：id 为当前记录或对象的标识；entry 为业务进程的注册记录。
+// 返回：RegisterResponse 值。
 func (s *scheduler) registerResponse(id string, entry *registration) RegisterResponse {
 	return RegisterResponse{
 		ProcessID: id, ProcessState: entry.state, ConfigDigest: s.digest, TaskInput: s.input, TaskOutput: entry.output,
 	}
 }
 
+// 链路控制器需要用这些周期性快照确认资源状态，其余运行按 Debug 诊断处理。
+var logResourceSnapshot = func() func(*slog.Logger, string, ...any) {
+	if os.Getenv("PHEROMONE_CHAIN_CONTROL") == "1" {
+		return ipc.ControlEvent
+	}
+	return ipc.Trace
+}()
+
+// report 更新并校验业务进程负载报告。
+// 参数：report 为业务进程上报的负载信息。
+// 返回：LoadResult 值；操作失败原因，成功时为 nil。
 func (s *scheduler) report(report LoadReport) (LoadResult, error) {
 	result := LoadResult{ProcessID: report.ProcessID, Sequence: report.Sequence}
 	s.mu.Lock()
@@ -237,7 +272,7 @@ func (s *scheduler) report(report LoadReport) (LoadResult, error) {
 				"report_age_ns", now-report.SampledAtMonotonicRawNS)
 		}
 		entry.report = report
-		ipc.Trace(slog.Default(), "Node accepted resource snapshot", "process_id", report.ProcessID, "sequence", report.Sequence,
+		logResourceSnapshot(slog.Default(), "Node accepted resource snapshot", "process_id", report.ProcessID, "sequence", report.Sequence,
 			"cpu_available", report.CPUAvailableCores, "memory_available", report.MemoryAvailableBytes,
 			"sampled_at_monotonic_raw_ns", report.SampledAtMonotonicRawNS,
 			"cpu_domains", report.CPUResourceDomainIDs, "memory_domains", report.MemoryResourceDomainIDs, "cgroup", report.CgroupPath)
@@ -248,6 +283,9 @@ func (s *scheduler) report(report LoadReport) (LoadResult, error) {
 	return result, nil
 }
 
+// validDomains 校验报告中的资源域标识。
+// 参数：ids 为一组 string。
+// 返回：是否成功、命中或满足该函数所述条件。
 func validDomains(ids []string) bool {
 	if len(ids) == 0 {
 		return false
@@ -260,6 +298,9 @@ func validDomains(ids []string) bool {
 	return true
 }
 
+// unregister 注销业务进程并返回资源退役结果。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；req 为本次调用的请求。
+// 返回：UnregisterResponse 值；操作失败原因，成功时为 nil。
 func (s *scheduler) unregister(ctx context.Context, req UnregisterRequest) (UnregisterResponse, error) {
 	if req.ProcessID == "" || req.ReasonCode == "" {
 		return UnregisterResponse{}, nodeError("INVALID_ARGUMENT", "Unregister requires ProcessID and reason")

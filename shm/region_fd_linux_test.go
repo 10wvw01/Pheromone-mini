@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestAnonymousMmap 验证匿名共享映射可使用。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestAnonymousMmap(t *testing.T) {
 	p, err := NewShmPoolMmap(PoolConfig{64, 8, 2, 4})
 	if err != nil {
@@ -15,7 +17,7 @@ func TestAnonymousMmap(t *testing.T) {
 	}
 	defer p.Close()
 	s := NewDataSdk(p)
-	r, err := s.Put(1, []byte("anonymous"))
+	r, err := s.Put(1, []byte("anonymous"), PutOptions{StoreOnly: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,6 +29,8 @@ func TestAnonymousMmap(t *testing.T) {
 
 // Python creates one actual memfd and passes the same descriptor to three
 // separately exec'd Go processes. No named file or inherited virtual address.
+// TestMemfdAcrossExec 验证 memfd 支持跨 exec 访问同一共享池。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestMemfdAcrossExec(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
@@ -56,6 +60,8 @@ finally:
 	}
 }
 
+// TestMemfdHelper 作为测试子进程校验共享数据。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestMemfdHelper(t *testing.T) {
 	mode := os.Getenv("SHM_TEST_MODE")
 	if mode == "" {
@@ -72,7 +78,7 @@ func TestMemfdHelper(t *testing.T) {
 	defer p.Close()
 	s := NewDataSdk(p)
 	if mode == "write" {
-		r, err := s.Put(42, []byte("from another PID"))
+		r, err := s.Put(42, []byte("from another PID"), PutOptions{StoreOnly: true})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -259,6 +259,8 @@ type Error struct {
 	RequestID string
 }
 
+// Error 生成 Queue 错误文本。
+// 返回：用于日志或调用方诊断的错误文本。
 func (e *Error) Error() string {
 	if e == nil {
 		return ""
@@ -266,6 +268,9 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
 }
 
+// queueError 构造带状态码的 Queue 错误。
+// 参数：code 为机器可读的错误状态码；format 为该操作生成或使用的文本；args 为按调用顺序提供的一组 any。
+// 返回：操作失败原因，成功时为 nil。
 func queueError(code, format string, args ...any) error {
 	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
 }
@@ -277,6 +282,9 @@ type QueueEventStream interface {
 
 // ApplyEvent reconciles a subscription against a newer queue state hint. Each
 // event carries the current counts so a later event also covers a sequence gap.
+// ApplyEvent 将注册表事件合并到本地快照。
+// 参数：event 为待处理的事件。
+// 返回：是否成功、命中或满足该函数所述条件。
 func (s *SubscriptionSnapshot) ApplyEvent(event QueueEvent) bool {
 	if event.QueueID != s.QueueID || event.QueueGeneration != s.QueueGeneration || event.EventSequence <= s.EventSequence {
 		return false

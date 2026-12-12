@@ -25,6 +25,9 @@ type controlIdentity struct {
 
 // All fields occupy fixed offsets. The final four bytes are reserved and
 // remain zero in ABI v2. No Go values are placed in mapped storage.
+// writeControlHeader 把控制区元数据写到共享内存头。
+// 参数：region 为该函数处理的字节数据；identity 为用于校验部署一致性的身份信息；generation 为用于区分队列实例复用的代际。
+// 返回：操作失败原因，成功时为 nil。
 func writeControlHeader(region []byte, identity controlIdentity, generation uint64) error {
 	if len(region) < controlHeaderSize || generation == 0 {
 		return queueError(CodeQueueRecoveryFailed, "invalid Control SHM size or generation")
@@ -43,6 +46,9 @@ func writeControlHeader(region []byte, identity controlIdentity, generation uint
 	return nil
 }
 
+// readControlHeader 从共享内存控制头读取元数据。
+// 参数：region 为该函数处理的字节数据；identity 为用于校验部署一致性的身份信息。
+// 返回：该操作所述的数值；操作失败原因，成功时为 nil。
 func readControlHeader(region []byte, identity controlIdentity) (uint64, error) {
 	if len(region) < controlHeaderSize {
 		return 0, queueError(CodeQueueRecoveryFailed, "Control SHM header is truncated")

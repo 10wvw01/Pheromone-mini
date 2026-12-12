@@ -9,6 +9,8 @@ import (
 	"triggerEngine/internal/timing"
 )
 
+// TestSnapshotUpdatesOnlyOnCommittedSamples 验证只有样本提交后才触发快照更新通知。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestSnapshotUpdatesOnlyOnCommittedSamples(t *testing.T) {
 	linux := NewLinux(timing.System{}, nil)
 	ctx := t.Context()

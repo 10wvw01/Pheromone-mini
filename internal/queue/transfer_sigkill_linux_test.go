@@ -16,9 +16,12 @@ import (
 
 	"triggerEngine/internal/config"
 	"triggerEngine/internal/ipc"
+	"triggerEngine/internal/logging"
 	"triggerEngine/internal/process"
 )
 
+// TestTransferSIGKILLRecovery 验证强制终止后的转移恢复。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestTransferSIGKILLRecovery(t *testing.T) {
 	for _, cut := range []struct {
 		name        string
@@ -174,6 +177,9 @@ func TestTransferSIGKILLRecovery(t *testing.T) {
 	}
 }
 
+// startTransferHelper 启动用于制造转移中断的子进程。
+// 参数：t 为测试上下文，用于断言及清理；ctx 为控制等待、取消和截止时间的上下文；dir 为待读写的目录路径；cfg 为用于本次操作的配置；marker 为该操作生成或使用的文本；state 为读取或发布的状态值。
+// 返回：指向 exec.Cmd 的引用。
 func startTransferHelper(t *testing.T, ctx context.Context, dir string, cfg []byte, marker string, state uint32) *exec.Cmd {
 	t.Helper()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestQueueTransferHelper$")
@@ -202,11 +208,16 @@ func startTransferHelper(t *testing.T, ctx context.Context, dir string, cfg []by
 	return cmd
 }
 
+// TestQueueTransferHelper 在子进程执行测试指定的 Queue 操作。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueTransferHelper(t *testing.T) {
 	raw := os.Getenv("PHEROMONE_CUT_CONFIG")
 	manifest := os.Getenv("PHEROMONE_CUT_QUEUE_YAML")
 	if raw == "" && manifest == "" {
 		t.Skip("only runs as the independent Queue fault-injection process")
+	}
+	if err := logging.Configure(false); err != nil {
+		t.Fatal(err)
 	}
 	var cfg config.QueueProcessConfig
 	var identity controlIdentity
@@ -287,6 +298,9 @@ func TestQueueTransferHelper(t *testing.T) {
 	}
 }
 
+// newServiceTestClient 构造连接测试服务的客户端。
+// 参数：t 为测试上下文，用于断言及清理；cfg 为用于本次操作的配置。
+// 返回：指向 Client 的引用。
 func newServiceTestClient(t *testing.T, cfg config.QueueProcessConfig) *Client {
 	t.Helper()
 	client, err := NewClient(cfg.IPC.SocketPath, uint32(cfg.Message.MaxFrameBytes))
@@ -297,6 +311,8 @@ func newServiceTestClient(t *testing.T, cfg config.QueueProcessConfig) *Client {
 	return client
 }
 
+// callService 发送测试请求并解码响应。
+// 参数：t 为测试上下文，用于断言及清理；ctx 为控制等待、取消和截止时间的上下文；client 为指向 Client 的引用；op 为当前执行的操作名；input 为与当前请求类型对应的值；output 为与当前请求类型对应的值。
 func callService(t *testing.T, ctx context.Context, client *Client, op string, input, output any) {
 	t.Helper()
 	if err := client.Call(ctx, op, input, output); err != nil {
@@ -304,6 +320,8 @@ func callService(t *testing.T, ctx context.Context, client *Client, op string, i
 	}
 }
 
+// dialWhenReady 轮询直到可连接服务。
+// 参数：t 为测试上下文，用于断言及清理；ctx 为控制等待、取消和截止时间的上下文；socket 为部署使用的 Unix 套接字路径。
 func dialWhenReady(t *testing.T, ctx context.Context, socket string) {
 	t.Helper()
 	dialer := net.Dialer{}
@@ -318,6 +336,8 @@ func dialWhenReady(t *testing.T, ctx context.Context, socket string) {
 	t.Fatalf("Queue Socket not available: %v", ctx.Err())
 }
 
+// waitForCut 等待转移到达测试指定的中断点。
+// 参数：t 为测试上下文，用于断言及清理；ctx 为控制等待、取消和截止时间的上下文；marker 为该操作生成或使用的文本。
 func waitForCut(t *testing.T, ctx context.Context, marker string) {
 	t.Helper()
 	for ctx.Err() == nil {

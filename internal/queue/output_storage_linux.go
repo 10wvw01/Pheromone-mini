@@ -15,13 +15,19 @@ import (
 	"triggerEngine/internal/process"
 )
 
+// outputLayout 计算输出 lane 的共享内存布局。
+// 参数：entry 为registryRecord 值。
+// 返回：laneLayout 值。
 func (s *queueStorage) outputLayout(entry registryRecord) laneLayout {
 	return laneLayout{
 		generation: entry.generation, capacity: entry.capacity,
-		payload: uint32(s.cfg.Message.MaxPayloadBytes), kind: QueueTypeTaskOutput,
+		payload: uint32(s.cfg.Message.MaxPayloadBytes), kind: QueueTypeTaskOutput, binaryTasks: s.binaryTasks,
 	}
 }
 
+// descriptor 生成输出 lane 对外描述。
+// 参数：entry 为registryRecord 值；state 为读取或发布的状态值。
+// 返回：QueueDescriptor 值。
 func (s *queueStorage) descriptor(entry registryRecord, state string) QueueDescriptor {
 	boot := hex.EncodeToString(s.identity.bootID[:])
 	return QueueDescriptor{
@@ -32,6 +38,9 @@ func (s *queueStorage) descriptor(entry registryRecord, state string) QueueDescr
 	}
 }
 
+// createTaskOutput 为指定所有者创建任务输出 lane。
+// 参数：req 为本次调用的请求。
+// 返回：QueueDescriptor 值；操作失败原因，成功时为 nil。
 func (s *queueStorage) createTaskOutput(req CreateTaskOutputRequest) (QueueDescriptor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -104,6 +113,9 @@ func (s *queueStorage) createTaskOutput(req CreateTaskOutputRequest) (QueueDescr
 	return s.descriptor(entry, QueueStateActive), nil
 }
 
+// publishOutput 公开已创建的输出 lane。
+// 参数：entry 为registryRecord 值；row 为当前持久记录的字节视图。
+// 返回：lane 的共享内存映射及布局；操作失败原因，成功时为 nil。
 func (s *queueStorage) publishOutput(entry registryRecord, row []byte) (*laneMemory, error) {
 	staging := entry.shmName + "_creating"
 	if err := unlinkIfPresent(staging); err != nil {
@@ -138,10 +150,14 @@ func (s *queueStorage) publishOutput(entry registryRecord, row []byte) (*laneMem
 			return nil, errors.Join(queueError(CodeQueueRecoveryFailed, "unpublished Task Output has occupied slots"), lane.close())
 		}
 	}
+	s.markRegistryChanged()
 	storeState(row, registryPublished)
 	return lane, nil
 }
 
+// outputState 读取输出 lane 当前状态。
+// 参数：entry 为registryRecord 值。
+// 返回：该操作生成或使用的文本。
 func (s *queueStorage) outputState(entry registryRecord) string {
 	lane := s.outputs[entry.queueID()]
 	if lane == nil || loadState(lane.data[laneStateOffset:]) == laneRetired {
@@ -153,6 +169,8 @@ func (s *queueStorage) outputState(entry registryRecord) string {
 	return QueueStateActive
 }
 
+// listTaskOutputs 列举已注册的任务输出。
+// 返回：一组 QueueDescriptor；操作失败原因，成功时为 nil。
 func (s *queueStorage) listTaskOutputs() ([]QueueDescriptor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -174,6 +192,9 @@ func (s *queueStorage) listTaskOutputs() ([]QueueDescriptor, error) {
 
 // beginOutputRetirement and finishOutputRetirement run under s.mu. The
 // service must settle the Journal and terminate pending deliveries between them.
+// beginOutputRetirement 启动指定输出 lane 的退役。
+// 参数：req 为本次调用的请求。
+// 返回：registryRecord 值；操作失败原因，成功时为 nil。
 func (s *queueStorage) beginOutputRetirement(req RetireTaskOutputRequest) (registryRecord, error) {
 	id := outputQueuePrefix + req.ProcessID
 	if req.QueueID != id || req.ProcessID == "" || strings.ContainsAny(req.ProcessID, "/\x00") || req.QueueGeneration == 0 || req.ReasonCode == "" {
@@ -196,6 +217,9 @@ func (s *queueStorage) beginOutputRetirement(req RetireTaskOutputRequest) (regis
 	return entry, nil
 }
 
+// finishOutputRetirement 收尾输出 lane 的退役并更新状态。
+// 参数：entry 为registryRecord 值。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) finishOutputRetirement(entry registryRecord) error {
 	row := s.registry.row(entry)
 	if loadState(row) == registryRetired {
@@ -214,6 +238,7 @@ func (s *queueStorage) finishOutputRetirement(entry registryRecord) error {
 			}
 		}
 		storeState(lane.data[laneStateOffset:], laneRetired)
+		s.markRegistryChanged()
 		storeState(row, registryUnlinking)
 		if err := lane.close(); err != nil {
 			return err
@@ -223,6 +248,9 @@ func (s *queueStorage) finishOutputRetirement(entry registryRecord) error {
 	return s.unlinkOutput(entry, row)
 }
 
+// unlinkOutput 删除输出 lane 所用的共享内存对象。
+// 参数：entry 为registryRecord 值；row 为当前持久记录的字节视图。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) unlinkOutput(entry registryRecord, row []byte) error {
 	if err := unlinkIfPresent(entry.shmName); err != nil {
 		return err
@@ -236,6 +264,9 @@ func (s *queueStorage) unlinkOutput(entry registryRecord, row []byte) error {
 	return nil
 }
 
+// unlinkIfPresent 删除共享内存对象并容许其已不存在。
+// 参数：name 为该操作生成或使用的文本。
+// 返回：操作失败原因，成功时为 nil。
 func unlinkIfPresent(name string) error {
 	err := unlinkSharedMemory(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -244,6 +275,9 @@ func unlinkIfPresent(name string) error {
 	return err
 }
 
+// retireTaskOutput 退役指定任务输出。
+// 参数：req 为本次调用的请求。
+// 返回：QueueDescriptor 值；操作失败原因，成功时为 nil。
 func (s *queueStorage) retireTaskOutput(req RetireTaskOutputRequest) (QueueDescriptor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -263,6 +297,9 @@ func (s *queueStorage) retireTaskOutput(req RetireTaskOutputRequest) (QueueDescr
 	return s.descriptor(entry, QueueStateRetired), nil
 }
 
+// finalizeRetiringOutput 在可回收时完成正在退役的输出。
+// 参数：entry 为registryRecord 值。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) finalizeRetiringOutput(entry registryRecord) error {
 	if lane := s.outputs[entry.queueID()]; lane != nil {
 		for index := uint32(0); index < lane.layout.capacity; index++ {
@@ -276,6 +313,9 @@ func (s *queueStorage) finalizeRetiringOutput(entry registryRecord) error {
 	return s.finishOutputRetirement(entry)
 }
 
+// outputSHMName 生成输出 lane 的共享内存名称。
+// 参数：controlName 为控制区共享内存对象名；processID 为用于识别业务进程实例的标识。
+// 返回：由队列实例和所有者标识派生的共享对象名称。
 func outputSHMName(controlName, processID string) string {
 	name := sha256.Sum256([]byte(controlName + "\x00" + processID))
 	return fmt.Sprintf("/pheromone_output_%x", name)

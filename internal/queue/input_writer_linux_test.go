@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestTaskInputConcurrentWritesAndRestartDeduplication 验证并发输入写入和重启后的去重。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestTaskInputConcurrentWritesAndRestartDeduplication(t *testing.T) {
 	cfg := testStorageConfig(t, "trywrite")
 	identity := controlIdentity{bootID: [16]byte{1}, configDigest: [32]byte{2}}

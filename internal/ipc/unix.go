@@ -18,10 +18,16 @@ const maxUnixSocketPathBytes = 107
 
 // ListenUnix creates a UDS listener after removing only a stale socket file.
 // The caller must hold the owning process's flock before calling this method.
+// ListenUnix 创建 Unix 套接字监听器。
+// 参数：path 为要访问的文件或套接字路径；directoryMode 为os.FileMode 值；socketMode 为os.FileMode 值。
+// 返回：监听器；操作失败原因，成功时为 nil。
 func ListenUnix(path string, directoryMode, socketMode os.FileMode) (net.Listener, error) {
 	return listenUnix(path, directoryMode, socketMode, -1)
 }
 
+// ListenUnixGroup 按指定组权限创建 Unix 套接字监听器。
+// 参数：path 为要访问的文件或套接字路径；directoryMode 为os.FileMode 值；socketMode 为os.FileMode 值；groupName 为用于控制套接字访问的系统组名。
+// 返回：监听器；操作失败原因，成功时为 nil。
 func ListenUnixGroup(path string, directoryMode, socketMode os.FileMode, groupName string) (net.Listener, error) {
 	group, err := user.LookupGroup(groupName)
 	if err != nil {
@@ -34,6 +40,9 @@ func ListenUnixGroup(path string, directoryMode, socketMode os.FileMode, groupNa
 	return listenUnix(path, directoryMode, socketMode, gid)
 }
 
+// listenUnix 检查套接字路径并绑定监听器。
+// 参数：path 为要访问的文件或套接字路径；directoryMode 为os.FileMode 值；socketMode 为os.FileMode 值；gid 为系统组数字标识。
+// 返回：监听器；操作失败原因，成功时为 nil。
 func listenUnix(path string, directoryMode, socketMode os.FileMode, gid int) (net.Listener, error) {
 	if path == "" || !filepath.IsAbs(path) || len(path) > maxUnixSocketPathBytes {
 		return nil, fmt.Errorf("ipc: invalid Unix socket path %q", path)
@@ -105,6 +114,9 @@ func listenUnix(path string, directoryMode, socketMode os.FileMode, gid int) (ne
 	return listener, nil
 }
 
+// DialUnix 建立到 Unix 套接字的客户端连接。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；path 为要访问的文件或套接字路径；protocol 为ProtocolKind 值；maxFrameBytes 为允许的帧正文最大字节数。
+// 返回：指向 Conn 的引用；操作失败原因，成功时为 nil。
 func DialUnix(ctx context.Context, path string, protocol ProtocolKind, maxFrameBytes uint32) (*Conn, error) {
 	if ctx == nil || path == "" || (protocol != NodeProtocol && protocol != QueueProtocol) {
 		return nil, errors.New("ipc: invalid Unix dial arguments")
@@ -121,6 +133,9 @@ func DialUnix(ctx context.Context, path string, protocol ProtocolKind, maxFrameB
 	return client, nil
 }
 
+// ServeListener 接受连接并交给连接处理器。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；listener 为接受客户端连接的监听器；protocol 为ProtocolKind 值；maxFrameBytes 为允许的帧正文最大字节数；handler 为Handler 值。
+// 返回：操作失败原因，成功时为 nil。
 func ServeListener(ctx context.Context, listener net.Listener, protocol ProtocolKind, maxFrameBytes uint32, handler Handler) error {
 	if ctx == nil || listener == nil || handler == nil {
 		return errors.New("ipc: invalid ServeListener arguments")

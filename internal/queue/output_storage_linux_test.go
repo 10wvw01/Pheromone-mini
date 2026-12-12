@@ -11,6 +11,8 @@ import (
 	"triggerEngine/internal/process"
 )
 
+// TestOutputLifecycleRecovery 验证输出 lane 生命周期和恢复。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestOutputLifecycleRecovery(t *testing.T) {
 	cfg := testStorageConfig(t, "output-lifecycle")
 	cfg.TaskOutput.CapacitySlotsPerProcess = 2
@@ -121,6 +123,8 @@ func TestOutputLifecycleRecovery(t *testing.T) {
 	}
 }
 
+// TestRetiredRegistryReusesCapacityWithoutReusingGeneration 验证退役记录回收容量且代际标识不会复用。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestRetiredRegistryReusesCapacityWithoutReusingGeneration(t *testing.T) {
 	cfg := testStorageConfig(t, "output-recycle")
 	cfg.TaskOutput.CapacitySlotsPerProcess = 1

@@ -15,12 +15,15 @@ type step struct {
 	execute  func(api.TaskInvocation, []int) ([]int, error)
 }
 
+// main 运行示例并在执行失败时退出。
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}
 }
 
+// run 初始化示例应用并运行数据驱动流程。
+// 返回：操作失败原因，成功时为 nil。
 func run() error {
 	if err := initialize("examples/app.json", "examples/app-score.json", "examples/app-report.json"); err != nil {
 		return err
@@ -79,6 +82,9 @@ func run() error {
 	return nil
 }
 
+// runChain 提交首批输入并逐阶段验证链路输出。
+// 参数：sdk 为指向 demoSDK 的引用；key 为用于匹配或索引数据的键；input 为一组 int；steps 为一组 step；want 为测试期望值。
+// 返回：操作失败原因，成功时为 nil。
 func runChain(sdk *demoSDK, key batchKey, input []int, steps []step, want []int) error {
 	// 跨 App 链的入口由 Actor 提交本地批次，来源函数标识为空。
 	if err := sdk.commit(key, session, input, api.FunctionIdentity{}); err != nil {
@@ -126,11 +132,16 @@ func runChain(sdk *demoSDK, key batchKey, input []int, steps []step, want []int)
 }
 
 // sendObject 模拟任务通过 send_object 把产出的整批数据交给 Data SDK。
+// 参数：sdk 为指向 demoSDK 的引用；task 为待处理的任务调用；key 为用于匹配或索引数据的键；data 为当前解析或处理的输入数据。
+// 返回：操作失败原因，成功时为 nil。
 func sendObject(sdk *demoSDK, task api.TaskInvocation, key batchKey, data []int) error {
 	source := api.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName}
 	return sdk.commit(key, task.SessionID, data, source)
 }
 
+// mapValues 构造逐元素应用变换的任务处理函数。
+// 参数：transform 为对每个输入元素执行的转换回调。
+// 返回：用于该步骤的回调 func(api.TaskInvocation, []int) ([]int, error)。
 func mapValues(transform func(int) int) func(api.TaskInvocation, []int) ([]int, error) {
 	return func(_ api.TaskInvocation, values []int) ([]int, error) {
 		out := make([]int, len(values))
@@ -141,8 +152,14 @@ func mapValues(transform func(int) int) func(api.TaskInvocation, []int) ([]int, 
 	}
 }
 
+// add 求两个整数之和。
+// 参数：a 为该操作所述的数值；b 为待访问的共享区或编码缓冲区。
+// 返回：两个输入整数之和。
 func add(a, b int) int { return a + b }
 
+// combine 构造读取远端批次后逐元素合并的处理函数。
+// 参数：sdk 为指向 demoSDK 的引用；remote 为batchKey 值；operation 为要执行或重放的操作。
+// 返回：用于该步骤的回调 func(api.TaskInvocation, []int) ([]int, error)。
 func combine(sdk *demoSDK, remote batchKey, operation func(int, int) int) func(api.TaskInvocation, []int) ([]int, error) {
 	return func(task api.TaskInvocation, local []int) ([]int, error) {
 		other, err := sdk.read(remote, task.SessionID)

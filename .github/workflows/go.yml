@@ -14,6 +14,7 @@ jobs:
           cache: false
       - name: Format, build and verify
         run: |
+          # 先检查 Go 格式及 Python 脚本语法，再编译、执行示例并运行测试。
           unformatted=$(gofmt -l api cmd internal tests examples mockpool testsupport shm)
           if [ -n "$unformatted" ]; then
             printf "Unformatted files:\n%s\n" "$unformatted"
@@ -26,7 +27,9 @@ jobs:
           go run ./examples
           go test -count=1 ./...
           go vet ./...
+          # 检查并发执行时的竞争，关闭竞态检测器默认的退出延迟。
           GORACE=atexit_sleep_ms=0 go test -race -count=1 ./...
+      # 分别覆盖配置解析、通知入口和任务受理序列。
       - name: Fuzz configuration and event sequences
         run: |
           go test ./tests/config -run='^$' -fuzz='^FuzzConfig$' -fuzztime=30s -parallel=4

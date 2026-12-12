@@ -7,7 +7,9 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"os"
 	"sync"
+	"time"
 	"triggerEngine/internal/perftrace"
 
 	"triggerEngine/internal/ipc"
@@ -15,6 +17,7 @@ import (
 )
 
 type queueService struct {
+	sharedPayload any
 	mu            sync.Mutex
 	storage       *queueStorage
 	subscriptions *subscriptionBook
@@ -23,6 +26,9 @@ type queueService struct {
 
 // Run opens the deployment's Control SHM under flock and completes recovery
 // before starting the Queue socket.
+// Run 加载部署并运行 Queue 服务。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；path 为要访问的文件或套接字路径。
+// 返回：操作失败原因，成功时为 nil。
 func Run(ctx context.Context, path string) error {
 	cfg, identity, err := loadQueueDeployment(path)
 	if err != nil {
@@ -31,7 +37,7 @@ func Run(ctx context.Context, path string) error {
 	if cfg.Idempotency.MaxClientInstances >= uint64(int(^uint(0)>>1)) {
 		return queueError(CodeInvalidArgument, "Queue Registry capacity overflows")
 	}
-	storage, err := openQueueStorageChecked(cfg, identity, int(cfg.Idempotency.MaxClientInstances)+1, process.Check)
+	storage, err := openQueueStorageFormat(cfg, identity, int(cfg.Idempotency.MaxClientInstances)+1, process.Check, chainSharedQueuePath() != "")
 	if err != nil {
 		return err
 	}
@@ -48,6 +54,9 @@ func Run(ctx context.Context, path string) error {
 	return serveQueue(ctx, listener, storage)
 }
 
+// serveQueue 接收 Unix IPC 连接并执行维护。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；listener 为接受客户端连接的监听器；storage 为指向 queueStorage 的引用。
+// 返回：操作失败原因，成功时为 nil。
 func serveQueue(ctx context.Context, listener net.Listener, storage *queueStorage) error {
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
@@ -63,6 +72,31 @@ func serveQueue(ctx context.Context, listener net.Listener, storage *queueStorag
 		defer workers.Done()
 		service.maintain(ctx)
 	}()
+	if storage.tx != nil {
+		socket := storage.cfg.IPC.SocketPath + ".shm"
+		grantListener, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: socket, Net: "unixpacket"})
+		if err != nil {
+			return err
+		}
+		defer grantListener.Close()
+		if err := os.Chmod(socket, 0600); err != nil {
+			return err
+		}
+		closeGrant := context.AfterFunc(ctx, func() { _ = grantListener.Close() })
+		defer closeGrant()
+		workers.Add(2)
+		go func() {
+			defer workers.Done()
+			if err := serveChainControlGrant(ctx, grantListener, storage.cfg.Instance.ControlSHMName); err != nil {
+				slog.Error("shared Queue control descriptor listener", "error", err)
+				cancel()
+			}
+		}()
+		go func() {
+			defer workers.Done()
+			service.watchSharedEvents(ctx)
+		}()
+	}
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -81,6 +115,9 @@ func serveQueue(ctx context.Context, listener net.Listener, storage *queueStorag
 	}
 }
 
+// servePeer 处理单个 Queue 连接和关联订阅。
+// 参数：parent 为控制等待、取消和截止时间的上下文；conn 为本次会话使用的底层连接。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueService) servePeer(parent context.Context, conn net.Conn) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -117,28 +154,60 @@ func (s *queueService) servePeer(parent context.Context, conn net.Conn) error {
 					}
 				}()
 			})
-			return s.handle(peer, request)
+			return s.handleContext(ctx, peer, request)
 		})
 	cancel()
 	s.mu.Lock()
-	peer.closed = true
-	for id, sub := range s.subscriptions.byID {
-		if sub.peer == peer {
-			s.unsubscribe(sub.queueID, id, peer)
+	cleanupCtx, stopCleanup := context.WithTimeout(context.Background(), time.Second)
+	defer stopCleanup()
+	cleanupErr := s.storage.withSharedTransaction(cleanupCtx, func() error {
+		peer.closed = true
+		for id, sub := range s.subscriptions.byID {
+			if sub.peer == peer {
+				s.unsubscribe(sub.queueID, id, peer)
+			}
 		}
-	}
+		return nil
+	})
 	s.mu.Unlock()
+	err = errors.Join(err, cleanupErr)
 	writer.Wait()
 	return err
 }
 
+// handle 校验请求并按账本状态执行或重放。
+// 参数：peer 为请求所属的客户端会话；req 为本次调用的请求。
+// 返回：与当前请求类型对应的值；操作失败原因，成功时为 nil。
 func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (any, error) {
+	return s.handleContext(context.Background(), peer, req)
+}
+
+func (s *queueService) handleContext(ctx context.Context, peer *subscriptionPeer, req ipc.IncomingRequest) (result any, callErr error) {
 	trace := perftrace.Record{Request: req.RequestID, Operation: req.MessageType}
 	perftrace.Detail("D04.lock_request", trace)
 	s.mu.Lock()
 	perftrace.Detail("D04.lock_acquired", trace)
 	defer s.mu.Unlock()
 
+	if s.storage.tx != nil && isSharedTaskOperation(req.MessageType) {
+		return nil, queueRPCError(queueError(CodeInvalidArgument, "task operation requires shared Queue mapping"))
+	}
+	err := s.storage.withTracedSharedTransaction(ctx, trace, func() error {
+		result, callErr = s.handleLocked(peer, req)
+		if s.fault != nil {
+			return s.fault
+		}
+		return nil
+	})
+	if err != nil && callErr == nil {
+		callErr = queueRPCError(err)
+	}
+	return result, callErr
+}
+
+// handleLocked 执行已通过传输和事务边界检查的 Queue 请求。
+func (s *queueService) handleLocked(peer *subscriptionPeer, req ipc.IncomingRequest) (any, error) {
+	trace := perftrace.Record{Request: req.RequestID, Operation: req.MessageType}
 	if s.fault != nil {
 		return nil, queueRPCError(queueError(CodeQueueRecoveryFailed, "Queue requires restart after a failed durable decision"))
 	}
@@ -156,6 +225,7 @@ func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (
 	if err != nil {
 		return nil, queueRPCError(err)
 	}
+	// 已受理且已记录结果的请求走重放，避免再次执行存储变更。
 	if cached != nil {
 		return s.replay(peer, req.MessageType, cached, now)
 	}
@@ -171,6 +241,7 @@ func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (
 		s.fault = err
 		return nil, queueRPCError(err)
 	}
+	// 未由存储操作提交结果时，把当前响应补写到账本供后续重放。
 	if loadState(ticket.row) == ledgerReserved {
 		response := ledgerResponse{}
 		if err != nil {
@@ -201,11 +272,15 @@ func (s *queueService) handle(peer *subscriptionPeer, req ipc.IncomingRequest) (
 	return result, nil
 }
 
+// replay 返回或恢复已受理请求的结果。
+// 参数：peer 为请求所属的客户端会话；operation 为要执行或重放的操作；cached 为指向 ledgerResponse 的引用；now 为用于计算时效的当前时间。
+// 返回：与当前请求类型对应的值；操作失败原因，成功时为 nil。
 func (s *queueService) replay(peer *subscriptionPeer, operation string, cached *ledgerResponse, now uint64) (any, error) {
 	if cached.ErrorCode != "" {
 		return nil, &ipc.RPCError{Code: cached.ErrorCode, Message: cached.ErrorMessage}
 	}
 	switch operation {
+	// 重放领取响应前重新检查租约，防止把已过期的投递交给调用者。
 	case "RECEIVE":
 		var delivery Delivery
 		if err := json.Unmarshal(cached.Payload, &delivery); err != nil {
@@ -233,6 +308,9 @@ func (s *queueService) replay(peer *subscriptionPeer, operation string, cached *
 	return cached.Payload, nil
 }
 
+// queueRPCError 把错误转换为 Queue RPC 错误。
+// 参数：err 为当前操作返回的错误。
+// 返回：指向 ipc.RPCError 的引用。
 func queueRPCError(err error) *ipc.RPCError {
 	var qerr *Error
 	if errors.As(err, &qerr) {
@@ -241,6 +319,9 @@ func queueRPCError(err error) *ipc.RPCError {
 	return &ipc.RPCError{Code: CodeInternalError, Message: err.Error()}
 }
 
+// decodeQueuePayload 将 Queue 请求的负载解码为指定类型。
+// 参数：req 为本次调用的请求。
+// 返回：T 值；操作失败原因，成功时为 nil。
 func decodeQueuePayload[T any](req ipc.IncomingRequest) (T, error) {
 	var value T
 	decoder := json.NewDecoder(bytes.NewReader(req.Payload))
@@ -251,6 +332,9 @@ func decodeQueuePayload[T any](req ipc.IncomingRequest) (T, error) {
 	return value, nil
 }
 
+// lane 按标识查找 lane。
+// 参数：id 为当前记录或对象的标识；generation 为用于区分队列实例复用的代际；discover 为是否成功、命中或满足该函数所述条件。
+// 返回：lane 的共享内存映射及布局；操作失败原因，成功时为 nil。
 func (s *queueService) lane(id string, generation uint64, discover bool) (*laneMemory, error) {
 	lane := s.storage.outputs[id]
 	if id == TaskInputQueueID {

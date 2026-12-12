@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestLaneMappingStagesThenPublishesChecksummedPayload 验证 lane 先暂存再发布带校验和的载荷。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestLaneMappingStagesThenPublishesChecksummedPayload(t *testing.T) {
 	name := fmt.Sprintf("/pheromone-lane-test-%d", os.Getpid())
 	layout := laneLayout{generation: 3, capacity: 2, payload: 129, kind: QueueTypeTaskInput}

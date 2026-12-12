@@ -64,12 +64,16 @@ var output = os.Getenv("PHEROMONE_PERF_FILE")
 var buffer = newRecorder()
 var processID atomic.Pointer[string]
 
+// SetProcessID 设置跟踪记录中的进程标识。
+// 参数：id 为当前记录或对象的标识。
 func SetProcessID(id string) {
 	if buffer != nil && id != "" {
 		processID.Store(&id)
 	}
 }
 
+// newRecorder 创建并配置跟踪记录器。
+// 返回：指向 recorder 的引用。
 func newRecorder() *recorder {
 	if output == "" || (mode != "1" && mode != "detail") {
 		return nil
@@ -81,9 +85,16 @@ func newRecorder() *recorder {
 	return &recorder{records: make([]Record, capacity)}
 }
 
-func Enabled() bool  { return buffer != nil }
+// Enabled 检查是否启用性能跟踪。
+// 返回：启用跟踪记录时为 true。
+func Enabled() bool { return buffer != nil }
+
+// Detailed 检查是否记录细分阶段。
+// 返回：启用细分跟踪记录时为 true。
 func Detailed() bool { return buffer != nil && mode == "detail" }
 
+// Now 取得当前跟踪时间戳。
+// 返回：该操作所述的数值。
 func Now() uint64 {
 	if buffer == nil {
 		return 0
@@ -96,13 +107,20 @@ func Now() uint64 {
 	return at
 }
 
+// Mark 写入一个常规跟踪阶段。
+// 参数：stage 为待记录或读取的跟踪阶段名称；r 为Record 值。
 func Mark(stage string, r Record) { Save(Now(), stage, r) }
+
+// Detail 写入一个细粒度跟踪阶段。
+// 参数：stage 为待记录或读取的跟踪阶段名称；r 为Record 值。
 func Detail(stage string, r Record) {
 	if Detailed() {
 		Mark(stage, r)
 	}
 }
 
+// Save 保存跟踪记录。
+// 参数：at 为预期触发时刻；stage 为待记录或读取的跟踪阶段名称；r 为Record 值。
 func Save(at uint64, stage string, r Record) {
 	if at == 0 || buffer == nil || buffer.stopped.Load() {
 		return
@@ -118,14 +136,23 @@ func Save(at uint64, stage string, r Record) {
 	buffer.active.Add(-1)
 }
 
+// Task 构造带任务上下文的跟踪记录。
+// 参数：t 为测试上下文，用于断言及清理。
+// 返回：从本地任务调用提取的跟踪记录。
 func Task(t contract.TaskInvocation) Record {
 	return Record{TaskID: t.TaskID, Session: t.SessionID, Data: t.DataAddr, App: t.AppName, Func: t.FuncName, SO: t.SOName}
 }
 
+// Forward 构造带转发上下文的跟踪记录。
+// 参数：t 为测试上下文，用于断言及清理。
+// 返回：从转发任务中提取的跟踪记录。
 func Forward(t contract.ForwardTask) Record {
 	return Record{TaskID: t.TaskID, Session: t.SessionID, Data: t.DataAddr, App: t.AppName, Func: t.FuncName, SO: t.SOName}
 }
 
+// Event 构造通用事件跟踪记录。
+// 参数：e 为待匹配的就绪事件，含应用、桶、键、会话和数据地址。
+// 返回：从数据就绪事件提取的跟踪记录。
 func Event(e contract.DataReadyEvent) Record {
 	return Record{Session: e.SessionID, Data: e.DataAddr, App: e.AppName, Result: e.Bucket}
 }
@@ -137,6 +164,8 @@ var ScopeKey scopeKey
 
 // Flush is called at process shutdown. The active-writer count establishes
 // visibility before export and handles late diagnostic goroutines without locks.
+// Flush 将缓存记录刷入跟踪输出。
+// 返回：err 为当前操作返回的错误。
 func Flush() (err error) {
 	if buffer == nil || buffer.stopped.Swap(true) {
 		return nil

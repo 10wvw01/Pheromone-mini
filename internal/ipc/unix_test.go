@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestUnixNodeIPCUsesRealSocket 验证 Node IPC 可通过实际 Unix 套接字运行。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestUnixNodeIPCUsesRealSocket(t *testing.T) {
 	socketPath := filepath.Join(t.TempDir(), "ipc", "node.sock")
 	listener, err := ListenUnix(socketPath, 0700, 0600)
@@ -70,6 +72,8 @@ func TestUnixNodeIPCUsesRealSocket(t *testing.T) {
 	}
 }
 
+// TestUnixListenerProtectsActiveSocketAndExistingDirectory 验证创建监听器时保护活动套接字及已有目录。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestUnixListenerProtectsActiveSocketAndExistingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {
@@ -94,6 +98,8 @@ func TestUnixListenerProtectsActiveSocketAndExistingDirectory(t *testing.T) {
 	}
 }
 
+// TestUnixListenerRecoversStaleSocket 验证能在陈旧套接字路径上重新监听。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestUnixListenerRecoversStaleSocket(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {

@@ -112,6 +112,9 @@ type primitive struct {
 }
 
 // Parse validates application configuration and builds the function and trigger indexes.
+// Parse 解析应用配置并建立用于触发匹配的索引。
+// 参数：data 为当前解析或处理的输入数据。
+// 返回：指向 App 的引用；操作失败原因，成功时为 nil。
 func Parse(data []byte) (*App, error) {
 	var raw fileConfig
 	if err := decode(data, &raw); err != nil {
@@ -131,6 +134,7 @@ func Parse(data []byte) (*App, error) {
 	if err := app.addFunctions(raw.Functions); err != nil {
 		return nil, err
 	}
+	// 为未指定库名的函数引用建立反查表，再用该表校验依赖和触发规则。
 	names := make(map[string][]contract.FunctionIdentity, len(app.Functions))
 	for id := range app.Functions {
 		names[id.FuncName] = append(names[id.FuncName], id)
@@ -145,6 +149,8 @@ func Parse(data []byte) (*App, error) {
 }
 
 // addFunctions 按 V0.6 §5.3、§13.2 和附录 B 校验函数标识、资源数量及可选采集配置。
+// 参数：functions 为一组 function。
+// 返回：操作失败原因，成功时为 nil。
 func (app *App) addFunctions(functions []function) error {
 	var disk, network bool
 	for i, fn := range functions {
@@ -177,6 +183,7 @@ func (app *App) addFunctions(functions []function) error {
 		network = network || r.NetworkMbps != 0
 	}
 	// 任一函数使用磁盘或网络时，应用必须提供对应的采集配置。
+	// 只有声明资源需求或显式提供探测域时，才校验对应系统资源配置。
 	domain := app.Domain
 	if disk || domain.DiskPath != "" {
 		if !filepath.IsAbs(domain.DiskPath) {
@@ -195,8 +202,12 @@ func (app *App) addFunctions(functions []function) error {
 }
 
 // resolveFunction resolves explicit pairs and legacy names that identify a single function.
+// resolveFunction 在应用范围内解析函数引用。
+// 参数：ref 为functionRef 值；names 为map[string][]contract.FunctionIdentity 值。
+// 返回：生产数据的函数身份，外部 Actor 使用零值；操作失败原因，成功时为 nil。
 func (app *App) resolveFunction(ref functionRef, names map[string][]contract.FunctionIdentity) (contract.FunctionIdentity, error) {
 	id := contract.FunctionIdentity{AppName: app.Name, SOName: ref.SOName, FuncName: ref.FuncName}
+	// 省略库名时只接受唯一同名函数，避免在多个库之间选择不确定的目标。
 	if id.SOName == "" {
 		matches := names[id.FuncName]
 		switch len(matches) {
@@ -215,6 +226,8 @@ func (app *App) resolveFunction(ref functionRef, names map[string][]contract.Fun
 }
 
 // addDependencies 按 V0.6 §6.1–6.3 校验并建立来源函数到多个目标动作的索引。
+// 参数：deps 为一组 dependency；names 为map[string][]contract.FunctionIdentity 值。
+// 返回：操作失败原因，成功时为 nil。
 func (app *App) addDependencies(deps []dependency, names map[string][]contract.FunctionIdentity) error {
 	seen := make(map[[2]contract.FunctionIdentity]bool)
 	for i, dep := range deps {
@@ -230,6 +243,7 @@ func (app *App) addDependencies(deps []dependency, names map[string][]contract.F
 			if err != nil {
 				return fmt.Errorf("dependencies[%d].tgt_functions[%d]: %w", i, j, err)
 			}
+			// 对每条来源到目标的边去重，避免同一直接依赖重复投递。
 			pair := [2]contract.FunctionIdentity{source, target}
 			if seen[pair] {
 				return fmt.Errorf("dependencies[%d].tgt_functions[%d]: duplicate DIRECT pair", i, j)
@@ -242,6 +256,8 @@ func (app *App) addDependencies(deps []dependency, names map[string][]contract.F
 }
 
 // addRules 按 V0.6 §7.2–7.4 校验规则，按 Bucket 保存规则，供运行时按优先级匹配。
+// 参数：rules 为一组 trigger；names 为map[string][]contract.FunctionIdentity 值。
+// 返回：操作失败原因，成功时为 nil。
 func (app *App) addRules(rules []trigger, names map[string][]contract.FunctionIdentity) error {
 	seen := make(map[string]bool)
 	for i, t := range rules {
@@ -257,6 +273,7 @@ func (app *App) addRules(rules []trigger, names map[string][]contract.FunctionId
 		}
 		var key string
 		// 立即触发不设名称条件，按名称触发保留配置中的原始键值。
+		// 将即时触发与按名称触发统一存入桶索引，后者保留原始匹配键。
 		switch t.Type {
 		case "IMMEDIATE":
 			if t.Primitive.Key != nil {
@@ -277,15 +294,21 @@ func (app *App) addRules(rules []trigger, names map[string][]contract.FunctionId
 }
 
 // blank 判断字符串是否为空或只含空白字符。
+// 参数：s 为该操作生成或使用的文本。
+// 返回：输入为空或仅含空白时为 true。
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
 
 // safeName 检查名称是否适合用作单个路径组件，拒绝路径分隔符、目录引用和控制字符。
+// 参数：s 为该操作生成或使用的文本。
+// 返回：名称符合配置标识约束时为 true。
 func safeName(s string) bool {
 	return !blank(s) && s != "." && s != ".." &&
 		!strings.ContainsAny(s, "/\\") && strings.IndexFunc(s, func(r rune) bool { return r < ' ' || r == 127 }) < 0
 }
 
 // validInterfaceName 按 Linux 网卡命名约束校验附录 B §B.4 的 network_interface。
+// 参数：name 为该操作生成或使用的文本。
+// 返回：接口名符合 Linux 接口命名约束时为 true。
 func validInterfaceName(name string) bool {
 	return len(name) < 16 && safeName(name) && !strings.ContainsAny(name, " :")
 }

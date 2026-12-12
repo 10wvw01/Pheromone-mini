@@ -4,6 +4,8 @@ import (
 	"testing"
 )
 
+// BenchmarkMonotonicRaw 测量原始单调时钟的读取开销。
+// 参数：b 为基准测试上下文。
 func BenchmarkMonotonicRaw(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
@@ -13,6 +15,8 @@ func BenchmarkMonotonicRaw(b *testing.B) {
 	}
 }
 
+// BenchmarkTrace 测量跟踪阶段的记录开销。
+// 参数：b 为基准测试上下文。
 func BenchmarkTrace(b *testing.B) {
 	for _, name := range []string{"disabled", "record_only", "main", "detail"} {
 		b.Run(name, func(b *testing.B) {

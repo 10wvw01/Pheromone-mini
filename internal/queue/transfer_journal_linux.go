@@ -39,6 +39,9 @@ type transferRecord struct {
 	requestFingerprint    [32]byte
 }
 
+// find 查找与请求关联的转移日志记录。
+// 参数：sourceDeliveryID 为要转移的来源投递标识。
+// 返回：匹配的日志记录、首个空闲记录及扫描错误；未找到的记录返回 nil。
 func (j *transferJournal) find(sourceDeliveryID string) (existing []byte, free []byte, err error) {
 	for offset := 0; offset < len(j.data); offset += journalRecordSize {
 		row := j.data[offset : offset+journalRecordSize]
@@ -62,6 +65,8 @@ func (j *transferJournal) find(sourceDeliveryID string) (existing []byte, free [
 	return existing, free, nil
 }
 
+// writeTransferRecord 将转移记录写入日志。
+// 参数：row 为当前持久记录的字节视图；record 为需要读取、写入或重放的记录。
 func writeTransferRecord(row []byte, record transferRecord) {
 	storeState(row, journalWriting)
 	clear(row[4:])
@@ -82,6 +87,9 @@ func writeTransferRecord(row []byte, record transferRecord) {
 	storeState(row, journalPrepared)
 }
 
+// readTransferRecord 读取转移日志记录。
+// 参数：row 为当前持久记录的字节视图。
+// 返回：transferRecord 值；操作失败原因，成功时为 nil。
 func readTransferRecord(row []byte) (transferRecord, error) {
 	state := loadState(row)
 	sourceLen := binary.LittleEndian.Uint32(row[36:40])

@@ -29,6 +29,9 @@ type sampleResult struct {
 	err error
 }
 
+// files 构造模拟系统文件集。
+// 参数：t 为测试上下文，用于断言及清理；name 为该操作生成或使用的文本。
+// 返回：map[string]string 值。
 func files(t testing.TB, name string) map[string]string {
 	t.Helper()
 	data, err := os.ReadFile("testdata/" + name + ".json")
@@ -42,10 +45,16 @@ func files(t testing.TB, name string) map[string]string {
 	return contents
 }
 
+// fromFiles 从模拟文件构造 Linux 探针。
+// 参数：clock 为timing.Clock 值；before 为map[string]string 值；after 为map[string]string 值。
+// 返回：指向 resource.Linux 的引用。
 func fromFiles(clock timing.Clock, before, after map[string]string) *resource.Linux {
 	return resource.NewLinuxWithSystemReaders(clock, nil, fileReader(clock, before, after), nil)
 }
 
+// fileReader 构造按路径返回模拟文件的读取器。
+// 参数：clock 为timing.Clock 值；before 为map[string]string 值；after 为map[string]string 值。
+// 返回：用于该步骤的回调 func(string) ([]byte, error)。
 func fileReader(clock timing.Clock, before, after map[string]string) func(string) ([]byte, error) {
 	start := clock.Now()
 	return func(path string) ([]byte, error) {
@@ -61,6 +70,8 @@ func fileReader(clock timing.Clock, before, after map[string]string) func(string
 	}
 }
 
+// waitTimer 等待虚拟时钟登记指定计时器。
+// 参数：t 为测试上下文，用于断言及清理；clock 为指向 testclock.Clock 的引用；offset 为相对于缓冲区起点的字节偏移。
 func waitTimer(t *testing.T, clock *testclock.Clock, offset time.Duration) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -70,6 +81,9 @@ func waitTimer(t *testing.T, clock *testclock.Clock, offset time.Duration) {
 	}
 }
 
+// getSample 获取资源探针样本。
+// 参数：t 为测试上下文，用于断言及清理；c 为接收通道 <-chan sampleResult。
+// 返回：sampleResult 值。
 func getSample(t *testing.T, c <-chan sampleResult) sampleResult {
 	t.Helper()
 	select {
@@ -81,6 +95,8 @@ func getSample(t *testing.T, c <-chan sampleResult) sampleResult {
 	}
 }
 
+// TestLinuxFixtures 验证探针读取 Linux 资源夹具。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestLinuxFixtures(t *testing.T) {
 	for _, name := range []string{"v1", "v2", "host"} {
 		t.Run(name, func(t *testing.T) {
@@ -125,6 +141,8 @@ func TestLinuxFixtures(t *testing.T) {
 	}
 }
 
+// TestLinuxInvalidSamples 验证探针能识别无效采样。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestLinuxInvalidSamples(t *testing.T) {
 	cases := []struct {
 		id, path, value, reason string
@@ -168,6 +186,8 @@ func TestLinuxInvalidSamples(t *testing.T) {
 	})
 }
 
+// TestSharedSnapshots 验证资源读取共享快照。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestSharedSnapshots(t *testing.T) {
 	clock := testclock.New()
 	read := fileReader(clock, files(t, "host"), nil)
@@ -220,8 +240,13 @@ func TestSharedSnapshots(t *testing.T) {
 
 type gpuFunc func(context.Context) ([]resource.Device, error)
 
+// Devices 返回测试预设的 GPU 设备信息。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
+// 返回：一组 resource.Device；操作失败原因，成功时为 nil。
 func (f gpuFunc) Devices(ctx context.Context) ([]resource.Device, error) { return f(ctx) }
 
+// TestAdditionalResources 验证扩展资源探测。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestAdditionalResources(t *testing.T) {
 	const mib = config.MiB
 	r := contract.ResourceSpec{CPUCores: 1, MemoryMB: 1, GPU: contract.GPUResourceSpec{Required: true, DeviceCount: 2, MemoryMB: 4}}
@@ -344,6 +369,8 @@ func TestAdditionalResources(t *testing.T) {
 	})
 }
 
+// TestLinuxEnvironment 验证真实 Linux 环境的资源读取。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestLinuxEnvironment(t *testing.T) {
 	l := resource.NewLinux(timing.System{}, nil)
 	full, err := l.Read(t.Context(), config.Domain{}, contract.FunctionInfo{})
@@ -391,6 +418,8 @@ func TestLinuxEnvironment(t *testing.T) {
 	}
 }
 
+// TestBandwidthIntegerPrecision 验证带宽计算的整数精度。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestBandwidthIntegerPrecision(t *testing.T) {
 	clock := testclock.New()
 	probe := fromFiles(clock, files(t, "host"), nil)
@@ -412,6 +441,8 @@ func TestBandwidthIntegerPrecision(t *testing.T) {
 	}
 }
 
+// TestBackgroundSamplingPrewarmsAndRefreshesSharedSnapshots 验证后台采样预热并更新共享快照。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestBackgroundSamplingPrewarmsAndRefreshesSharedSnapshots(t *testing.T) {
 	clock := testclock.New()
 	read := fileReader(clock, files(t, "host"), nil)
@@ -498,6 +529,8 @@ func TestBackgroundSamplingPrewarmsAndRefreshesSharedSnapshots(t *testing.T) {
 	}
 }
 
+// TestCPUAndNetworkSamplingOverlap 验证 CPU 和网络采样窗口可重叠。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestCPUAndNetworkSamplingOverlap(t *testing.T) {
 	clock := testclock.New()
 	probe := fromFiles(clock, files(t, "host"), nil)
@@ -530,6 +563,8 @@ func TestCPUAndNetworkSamplingOverlap(t *testing.T) {
 	}
 }
 
+// TestOptionalSamplingRefreshesAgedBase 验证探测可选资源时过期基础快照会刷新。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestOptionalSamplingRefreshesAgedBase(t *testing.T) {
 	clock := testclock.New()
 	probe := fromFiles(clock, files(t, "host"), nil)
@@ -560,6 +595,9 @@ func TestOptionalSamplingRefreshesAgedBase(t *testing.T) {
 	}
 }
 
+// primeBase 预先建立基础资源快照。
+// 参数：t 为测试上下文，用于断言及清理；clock 为指向 testclock.Clock 的引用；probe 为指向 resource.Linux 的引用。
+// 返回：resource.Snapshot 值。
 func primeBase(t *testing.T, clock *testclock.Clock, probe *resource.Linux) resource.Snapshot {
 	t.Helper()
 	out := make(chan sampleResult, 1)
@@ -576,6 +614,8 @@ func primeBase(t *testing.T, clock *testclock.Clock, probe *resource.Linux) reso
 	return result.s
 }
 
+// TestLinuxResourceCompatibility 检验不同 Linux 资源配置的兼容性。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestLinuxResourceCompatibility(t *testing.T) {
 	const mib = config.MiB
 	v1Files := files(t, "v1")
@@ -748,6 +788,8 @@ func TestLinuxResourceCompatibility(t *testing.T) {
 	}
 }
 
+// TestNamespaceResourceInputs 验证命名空间中的资源采样输入。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestNamespaceResourceInputs(t *testing.T) {
 	t.Run("duplicate network record", func(t *testing.T) {
 		clock := testclock.New()

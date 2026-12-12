@@ -15,11 +15,17 @@ import (
 	"triggerEngine/internal/ipc"
 )
 
+// openServiceFixture 构建并启动 Queue 服务测试夹具。
+// 参数：t 为测试上下文，用于断言及清理；suffix 为该操作生成或使用的文本。
+// 返回：控制等待、取消和截止时间的上下文；config.QueueProcessConfig 值；controlIdentity 值。
 func openServiceFixture(t *testing.T, suffix string) (context.Context, config.QueueProcessConfig, controlIdentity) {
 	t.Helper()
 	return openServiceFixtureConfigured(t, suffix, nil)
 }
 
+// openServiceFixtureConfigured 按给定设置构建 Queue 服务夹具。
+// 参数：t 为测试上下文，用于断言及清理；suffix 为该操作生成或使用的文本；configure 为用于该步骤的回调 func(*config.QueueProcessConfig)。
+// 返回：控制等待、取消和截止时间的上下文；config.QueueProcessConfig 值；controlIdentity 值。
 func openServiceFixtureConfigured(t *testing.T, suffix string, configure func(*config.QueueProcessConfig)) (context.Context, config.QueueProcessConfig, controlIdentity) {
 	t.Helper()
 	cfg := testStorageConfig(t, suffix)
@@ -71,6 +77,8 @@ func openServiceFixtureConfigured(t *testing.T, suffix string, configure func(*c
 	return ctx, cfg, identity
 }
 
+// checkQueueCode 断言返回指定 Queue 错误码。
+// 参数：t 为测试上下文，用于断言及清理；err 为当前操作返回的错误；code 为机器可读的错误状态码。
 func checkQueueCode(t *testing.T, err error, code string) {
 	t.Helper()
 	if !IsCode(err, code) {
@@ -78,6 +86,8 @@ func checkQueueCode(t *testing.T, err error, code string) {
 	}
 }
 
+// TestQueueBackpressureReleasesCapacityAndJournal 验证背压解除后容量和日志空间可继续使用。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueBackpressureReleasesCapacityAndJournal(t *testing.T) {
 	ctx, cfg, identity := openServiceFixture(t, "service-pressure")
 	node := newServiceTestClient(t, cfg)
@@ -155,6 +165,8 @@ func TestQueueBackpressureReleasesCapacityAndJournal(t *testing.T) {
 	}, nil)
 }
 
+// TestQueueSubscriptionAndReceiveReplay 验证订阅和领取投递的重放。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueSubscriptionAndReceiveReplay(t *testing.T) {
 	ctx, cfg, _ := openServiceFixture(t, "service-subscription")
 	socket := cfg.IPC.SocketPath
@@ -247,6 +259,9 @@ func TestQueueSubscriptionAndReceiveReplay(t *testing.T) {
 	}
 }
 
+// serviceTask 构造供服务测试使用的任务。
+// 参数：i 为该操作所述的数值。
+// 返回：ForwardTask 值。
 func serviceTask(i int) ForwardTask {
 	return ForwardTask{
 		TaskID: fmt.Sprintf("service:%d", i), SourceProcessID: "source", AppName: "app", FuncName: "f",
@@ -254,6 +269,8 @@ func serviceTask(i int) ForwardTask {
 	}
 }
 
+// TestQueueSubscriptionSnapshotRaceAndOverflow 验证订阅快照竞争和事件溢出。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueSubscriptionSnapshotRaceAndOverflow(t *testing.T) {
 	ctx, cfg, identity := openServiceFixture(t, "snapshot-overflow")
 	writer, watcher := newServiceTestClient(t, cfg), newServiceTestClient(t, cfg)
@@ -323,6 +340,8 @@ func TestQueueSubscriptionSnapshotRaceAndOverflow(t *testing.T) {
 	}
 }
 
+// TestConcurrentQueueWritersAndUnreservedCapacityHints 验证并发写入与容量提示的非预留语义。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestConcurrentQueueWritersAndUnreservedCapacityHints(t *testing.T) {
 	ctx, cfg, _ := openServiceFixtureConfigured(t, "concurrent-writers", func(cfg *config.QueueProcessConfig) {
 		cfg.TaskInput.CapacitySlots = 4
@@ -384,6 +403,8 @@ func TestConcurrentQueueWritersAndUnreservedCapacityHints(t *testing.T) {
 	}
 }
 
+// TestQueueLedgerBackpressureReplaysUnadmittedWrite 验证因账本背压暂未受理的写入可重试。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueLedgerBackpressureReplaysUnadmittedWrite(t *testing.T) {
 	ctx, cfg, _ := openServiceFixtureConfigured(t, "ledger-client-slots", func(cfg *config.QueueProcessConfig) {
 		cfg.Idempotency.MaxClientInstances = 1
@@ -431,6 +452,8 @@ func TestQueueLedgerBackpressureReplaysUnadmittedWrite(t *testing.T) {
 	}
 }
 
+// TestQueueSettlingInflightWakesConsumer 验证结算在途任务后消费者被唤醒。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueSettlingInflightWakesConsumer(t *testing.T) {
 	ctx, cfg, _ := openServiceFixtureConfigured(t, "settlement-event", func(cfg *config.QueueProcessConfig) {
 		cfg.TaskInput.MaxInflight = 1
@@ -478,6 +501,8 @@ func TestQueueSettlingInflightWakesConsumer(t *testing.T) {
 	}
 }
 
+// TestQueueRejectsOversizedFrameAndKeepsServing 验证超长帧被拒绝且服务可继续响应。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueRejectsOversizedFrameAndKeepsServing(t *testing.T) {
 	ctx, cfg, _ := openServiceFixture(t, "frame-limit")
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", cfg.IPC.SocketPath)
@@ -500,6 +525,8 @@ func TestQueueRejectsOversizedFrameAndKeepsServing(t *testing.T) {
 	callService(t, ctx, client, "LIST_TASK_OUTPUTS", struct{}{}, nil)
 }
 
+// TestSubscriptionSnapshotReconcilesCoalescedEvents 验证订阅快照可补齐合并的事件。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestSubscriptionSnapshotReconcilesCoalescedEvents(t *testing.T) {
 	snapshot := SubscriptionSnapshot{QueueID: TaskInputQueueID, QueueGeneration: 1, EventSequence: 10}
 	hint := QueueEvent{

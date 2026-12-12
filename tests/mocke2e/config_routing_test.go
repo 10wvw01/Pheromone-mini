@@ -40,6 +40,8 @@ type routingLane struct {
 
 // Each motif declares routing rules and independently records its expected
 // executions. The oracle never looks up triggers or follows a DIRECT edge.
+// routingScenarios 列出复杂触发配置路由场景。
+// 返回：一组 scenario。
 func routingScenarios() []scenario {
 	var cases []scenario
 	for emphasis, name := range routingMotifs {
@@ -53,6 +55,8 @@ func routingScenarios() []scenario {
 	return cases
 }
 
+// TestComplexConfigRouting 执行复杂配置路由测试。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestComplexConfigRouting(t *testing.T) {
 	cases := routingScenarios()
 	if len(cases) != 100 {
@@ -61,6 +65,9 @@ func TestComplexConfigRouting(t *testing.T) {
 	runMockScenarios(t, cases)
 }
 
+// makeRoutingPlan 构造一份触发配置与预期执行计划。
+// 参数：emphasis 为该操作所述的数值；scale 为该操作所述的数值。
+// 返回：routingPlan 值。
 func makeRoutingPlan(emphasis, scale int) routingPlan {
 	plan := routingPlan{depth: 11 + scale}
 	appCount := 2 + (emphasis+scale)%3
@@ -104,20 +111,30 @@ func makeRoutingPlan(emphasis, scale int) routingPlan {
 	return plan
 }
 
+// seed 设置计划的初始数据。
+// 参数：bucket 为桶的索引或名称；key 为用于匹配或索引数据的键；session 为当前已建立的队列会话；data 为当前解析或处理的输入数据。
+// 返回：flowInput 值。
 func (l *routingLane) seed(bucket, key, session, data string) flowInput {
 	event := flowInput{bucket, key, session, data, l.app.name}
 	l.plan.graph.inputs = append(l.plan.graph.inputs, event)
 	return event
 }
 
+// rule 加入一条触发规则。
+// 参数：bucket 为桶的索引或名称；key 为用于匹配或索引数据的键；target 为本次操作的目标。
 func (l *routingLane) rule(bucket, key, target string) {
 	l.app.rules = append(l.app.rules, flowRule{bucket: bucket, key: key, target: target})
 }
 
+// direct 加入一个直接触发关系。
+// 参数：source 为来源对象或生产者；target 为本次操作的目标。
 func (l *routingLane) direct(source, target string) {
 	l.app.edges = append(l.app.edges, flowEdge{source: source, target: target})
 }
 
+// expect 登记预期的路由结果。
+// 参数：event 为待处理的事件；target 为本次操作的目标。
+// 返回：flowResult 值。
 func (l *routingLane) expect(event flowInput, target string) flowResult {
 	value := event.data
 	want := flowResult{
@@ -128,6 +145,9 @@ func (l *routingLane) expect(event flowInput, target string) flowResult {
 	return want
 }
 
+// emit 生成计划中的数据产出。
+// 参数：source 为来源对象或生产者；bucket 为桶的索引或名称；key 为用于匹配或索引数据的键。
+// 返回：flowInput 值。
 func (l *routingLane) emit(source flowResult, bucket, key string) flowInput {
 	event := flowInput{bucket, key, source.session, source.output, l.app.name}
 	l.plan.graph.relays = append(l.plan.graph.relays, flowRelay{
@@ -138,6 +158,9 @@ func (l *routingLane) emit(source flowResult, bucket, key string) flowInput {
 	return event
 }
 
+// stage 登记一个流程阶段。
+// 参数：index 为条目索引；motif 为该操作所述的数值；width 为该操作所述的数值；previous 为flowResult 值。
+// 返回：flowResult 值。
 func (l *routingLane) stage(index, motif, width int, previous flowResult) flowResult {
 	segment := fmt.Sprintf("stage-%02d", index)
 	target := fmt.Sprintf("Stage%02d", index)
@@ -245,6 +268,8 @@ func (l *routingLane) stage(index, motif, width int, previous flowResult) flowRe
 	panic("invalid routing motif")
 }
 
+// runRoutingPlan 执行配置路由计划并校验任务。
+// 参数：t 为测试上下文，用于断言及清理；id 为当前记录或对象的标识；plan 为routingPlan 值。
 func runRoutingPlan(t *testing.T, id string, plan routingPlan) {
 	graph := plan.graph
 	h := setup(t, len(graph.want)+32)
@@ -291,6 +316,8 @@ func runRoutingPlan(t *testing.T, id string, plan routingPlan) {
 		len(attempts), len(graph.inputs)+len(plan.produced))
 }
 
+// checkRoutingObjects 校验路由流程保存在 SDK 中的数据对象。
+// 参数：objects 为一组 flowInput。
 func (h *harness) checkRoutingObjects(objects []flowInput) {
 	h.t.Helper()
 	h.sdk.mu.Lock()

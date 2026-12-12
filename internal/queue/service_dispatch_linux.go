@@ -9,6 +9,9 @@ import (
 	"triggerEngine/internal/ipc"
 )
 
+// dispatch 将 Queue RPC 分派给对应的存储或订阅操作。
+// 参数：peer 为请求所属的客户端会话；req 为本次调用的请求；ticket 为账本受理请求后生成的提交凭证；now 为用于计算时效的当前时间。
+// 返回：与当前请求类型对应的值；操作失败原因，成功时为 nil。
 func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest, ticket ledgerTicket, now uint64) (any, error) {
 	storage, subscriptions := s.storage, s.subscriptions
 	commit := storage.commitLaneDecision(ticket, req.RequestID)
@@ -47,7 +50,7 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		}
 		return results, err
 	case "TRY_WRITE":
-		input, err := decodeQueuePayload[WriteRequest](req)
+		input, err := taskPayload[WriteRequest](s, req)
 		if err != nil {
 			return nil, err
 		}
@@ -56,11 +59,11 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 			ipc.Trace(slog.Default(), "Queue Input written", "task_id", input.Task.TaskID, "session_id", input.Task.SessionID,
 				"data_addr", input.Task.DataAddr, "source_process_id", input.Task.SourceProcessID,
 				"queue_id", result.QueueID, "queue_generation", result.QueueGeneration, "accepted", result.Accepted)
-			subscriptions.publish(storage.input, TaskInputQueueID, EventReadable)
+			s.notifyReady(storage.input, TaskInputQueueID)
 		}
 		return result, err
 	case "RECEIVE":
-		input, err := decodeQueuePayload[ReceiveRequest](req)
+		input, err := taskPayload[ReceiveRequest](s, req)
 		if err != nil {
 			return nil, err
 		}
@@ -78,7 +81,7 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		duration, inflight := s.leaseLimits(input.QueueID)
 		return lane.receiveCommitted(input.QueueID, sub.id, now, duration, inflight, commit)
 	case "RENEW_LEASE":
-		input, err := decodeQueuePayload[RenewLeaseRequest](req)
+		input, err := taskPayload[RenewLeaseRequest](s, req)
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +96,7 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		duration, _ := s.leaseLimits(input.QueueID)
 		return lane.renewLeaseCommitted(input.QueueID, input.DeliveryID, sub.id, now, duration, commit)
 	case "ACK":
-		input, err := decodeQueuePayload[AckRequest](req)
+		input, err := taskPayload[AckRequest](s, req)
 		if err != nil {
 			return nil, err
 		}
@@ -107,7 +110,7 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		}
 		return result, err
 	case "REJECT":
-		input, err := decodeQueuePayload[RejectRequest](req)
+		input, err := taskPayload[RejectRequest](s, req)
 		if err != nil {
 			return nil, err
 		}
@@ -122,7 +125,7 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		return result, err
 	case "TRANSFER":
 		at := perftrace.Now()
-		input, err := decodeQueuePayload[TransferRequest](req)
+		input, err := taskPayload[TransferRequest](s, req)
 		if err != nil {
 			return nil, err
 		}
@@ -136,7 +139,7 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 				ipc.Trace(slog.Default(), "Queue Transfer committed", "task_id", result.TaskID, "transfer_id", result.TransferID,
 					"source_delivery_id", result.SourceDeliveryID, "target_process_id", input.TargetProcessID,
 					"queue_id", result.TargetQueueID, "queue_generation", result.TargetQueueGeneration, "status", result.Status)
-				subscriptions.publish(lane, input.TargetQueueID, EventReadable)
+				s.notifyReady(lane, input.TargetQueueID)
 			}
 			s.notifyReady(storage.input, TaskInputQueueID)
 		}
@@ -150,7 +153,11 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 		if err != nil {
 			return nil, err
 		}
-		return subscriptions.subscribe(lane, input, peer)
+		result, err := subscriptions.subscribe(lane, input, peer)
+		if err == nil && input.Mode == SubscriptionConsumer && lane.layout.binaryTasks {
+			lane.setSharedConsumer(result.SubscriptionID)
+		}
+		return result, err
 	case "UNSUBSCRIBE":
 		input, err := decodeQueuePayload[UnsubscribeRequest](req)
 		if err != nil {
@@ -185,6 +192,9 @@ func (s *queueService) dispatch(peer *subscriptionPeer, req ipc.IncomingRequest,
 	return struct{}{}, nil
 }
 
+// subscriptionState 读取用于建立订阅的队列状态。
+// 参数：desc 为QueueDescriptor 值。
+// 返回：QueueDescriptor 值。
 func (s *queueService) subscriptionState(desc QueueDescriptor) QueueDescriptor {
 	if s.subscriptions.hasConsumer(desc.QueueID) {
 		desc.SubscriptionState = SubscriptionStateSubscribed
@@ -192,6 +202,9 @@ func (s *queueService) subscriptionState(desc QueueDescriptor) QueueDescriptor {
 	return desc
 }
 
+// leaseLimits 取得 lane 的租约限制。
+// 参数：id 为当前记录或对象的标识。
+// 返回：该操作所述的数值；该操作所述的数值。
 func (s *queueService) leaseLimits(id string) (uint64, uint64) {
 	if id == TaskInputQueueID {
 		lane := s.storage.cfg.TaskInput
@@ -201,6 +214,9 @@ func (s *queueService) leaseLimits(id string) (uint64, uint64) {
 	return lane.LeaseDurationMS, lane.MaxInflightPerProcess
 }
 
+// settle 结算投递并通知相关订阅。
+// 参数：peer 为请求所属的客户端会话；id 为当前记录或对象的标识；generation 为用于区分队列实例复用的代际；deliveryID 为包含队列代际、槽位序号和尝试号的投递标识；reason 为记录操作原因的说明；now 为用于计算时效的当前时间；commit 为laneCommit 值。
+// 返回：SettlementResult 值；操作失败原因，成功时为 nil。
 func (s *queueService) settle(peer *subscriptionPeer, id string, generation uint64, deliveryID, reason string, now uint64, commit laneCommit) (SettlementResult, error) {
 	lane, err := s.lane(id, generation, false)
 	if err != nil {
@@ -217,20 +233,37 @@ func (s *queueService) settle(peer *subscriptionPeer, id string, generation uint
 	return result, err
 }
 
+// unsubscribe 解除当前订阅。
+// 参数：queueID 为队列的逻辑标识；id 为当前记录或对象的标识；peer 为请求所属的客户端会话。
 func (s *queueService) unsubscribe(queueID, id string, peer *subscriptionPeer) {
-	if s.subscriptions.remove(id, queueID, peer) && queueID != TaskInputQueueID {
-		if lane := s.storage.outputs[queueID]; lane != nil {
-			s.subscriptions.publish(lane, queueID, EventUnsubscribed)
+	if !s.subscriptions.remove(id, queueID, peer) {
+		return
+	}
+	lane := s.storage.outputs[queueID]
+	if queueID == TaskInputQueueID {
+		lane = s.storage.input
+	}
+	if lane != nil && lane.layout.binaryTasks {
+		lane.setSharedConsumer("")
+	}
+	if lane != nil && queueID != TaskInputQueueID {
+		s.subscriptions.publish(lane, queueID, EventUnsubscribed)
+	}
+}
+
+// notifyReady 向订阅者通知队列就绪。
+// 参数：lane 为正在访问的共享内存队列；id 为当前记录或对象的标识。
+func (s *queueService) notifyReady(lane *laneMemory, id string) {
+	if queueSnapshot(lane).ReadyCount > 0 {
+		s.storage.markReadable(lane)
+		if !DirectReadable() {
+			s.subscriptions.publish(lane, id, EventReadable)
 		}
 	}
 }
 
-func (s *queueService) notifyReady(lane *laneMemory, id string) {
-	if queueSnapshot(lane).ReadyCount > 0 {
-		s.subscriptions.publish(lane, id, EventReadable)
-	}
-}
-
+// maintain 周期维护队列状态直到取消。
+// 参数：ctx 为控制等待、取消和截止时间的上下文。
 func (s *queueService) maintain(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
@@ -241,7 +274,7 @@ func (s *queueService) maintain(ctx context.Context) {
 		case <-ticker.C:
 			s.mu.Lock()
 			if s.fault == nil {
-				if err := s.sweep(); err != nil {
+				if err := s.storage.withSharedTransaction(ctx, s.sweep); err != nil && ctx.Err() == nil {
 					s.fault = err
 				}
 			}
@@ -250,6 +283,8 @@ func (s *queueService) maintain(ctx context.Context) {
 	}
 }
 
+// sweep 执行一次到期清理和回收扫描。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueService) sweep() error {
 	now, err := ipc.MonotonicNowNS()
 	if err != nil {
@@ -269,6 +304,8 @@ func (s *queueService) sweep() error {
 	return s.reclaim()
 }
 
+// expireDeliveries 处理已过期的投递。
+// 参数：lane 为正在访问的共享内存队列；id 为当前记录或对象的标识；now 为用于计算时效的当前时间。
 func (s *queueService) expireDeliveries(lane *laneMemory, id string, now uint64) {
 	changed := false
 	for index := uint32(0); index < lane.layout.capacity; index++ {
@@ -280,6 +317,8 @@ func (s *queueService) expireDeliveries(lane *laneMemory, id string, now uint64)
 	}
 }
 
+// reclaim 执行服务侧队列资源回收。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueService) reclaim() error {
 	before := make(map[string]uint32, len(s.storage.outputs)+1)
 	before[TaskInputQueueID] = queueSnapshot(s.storage.input).AvailableSlots
@@ -303,4 +342,13 @@ func (s *queueService) reclaim() error {
 		}
 	}
 	return nil
+}
+
+// taskPayload reuses the already typed shared call. The encoded form is
+// retained for the same ledger fingerprint and replay as RPC.
+func taskPayload[T any](s *queueService, req ipc.IncomingRequest) (T, error) {
+	if payload, ok := s.sharedPayload.(T); ok {
+		return payload, nil
+	}
+	return decodeQueuePayload[T](req)
 }

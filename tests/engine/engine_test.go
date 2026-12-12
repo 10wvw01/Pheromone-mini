@@ -24,12 +24,18 @@ import (
 
 type probeFunc func(context.Context, config.Domain, contract.FunctionInfo) (resource.Snapshot, error)
 
+// Read 把资源读取委托给注入的测试函数。
+// 参数：ctx 为控制等待、取消和截止时间的上下文；d 为决定资源采样范围的配置域；fn 为含资源要求的函数定义。
+// 返回：resource.Snapshot 值；操作失败原因，成功时为 nil。
 func (f probeFunc) Read(ctx context.Context, d config.Domain, fn contract.FunctionInfo) (resource.Snapshot, error) {
 	return f(ctx, d, fn)
 }
 
 type poolFunc func(contract.TaskInvocation) contract.EnqueueResult
 
+// TryEnqueue 把任务受理委托给注入的测试函数。
+// 参数：task 为待处理的任务调用。
+// 返回：任务池返回的受理状态。
 func (f poolFunc) TryEnqueue(task contract.TaskInvocation) contract.EnqueueResult { return f(task) }
 
 type targetLogHandler struct {
@@ -37,8 +43,14 @@ type targetLogHandler struct {
 	bound bool
 }
 
+// Enabled 报告测试日志处理器是否已绑定目标。
+// 参数：控制等待、取消和截止时间的上下文；slog.Level 值。
+// 返回：日志处理器已经绑定目标属性时为 true。
 func (h targetLogHandler) Enabled(context.Context, slog.Level) bool { return h.bound }
 
+// WithAttrs 返回带附加属性的测试日志处理器。
+// 参数：attrs 为一组 slog.Attr。
+// 返回：slog.Handler 值。
 func (h targetLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	for _, attr := range attrs {
 		if attr.Key == "func_name" {
@@ -49,6 +61,8 @@ func (h targetLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return h
 }
 
+// TestNotifySharesOwnedSessionAndLogsBoundTargets 验证通知共享自有的会话数据并记录绑定目标。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestNotifySharesOwnedSessionAndLogsBoundTargets(t *testing.T) {
 	app, err := os.ReadFile(samplePath)
 	if err != nil {
@@ -85,6 +99,8 @@ func TestNotifySharesOwnedSessionAndLogsBoundTargets(t *testing.T) {
 	}
 }
 
+// assertCode 断言 API 错误状态码。
+// 参数：t 为测试上下文，用于断言及清理；err 为当前操作返回的错误；want 为测试期望值。
 func assertCode(t testing.TB, err error, want contract.StatusCode) {
 	t.Helper()
 	if want == 0 {
@@ -101,6 +117,9 @@ func assertCode(t testing.TB, err error, want contract.StatusCode) {
 
 const samplePath = "../config/testdata/app.json"
 
+// writeConfig 把配置写入测试临时文件并返回路径。
+// 参数：t 为测试上下文，用于断言及清理；body 为待解析或发送的消息正文。
+// 返回：该操作生成或使用的文本。
 func writeConfig(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "app.json")
@@ -110,6 +129,8 @@ func writeConfig(t *testing.T, body string) string {
 	return path
 }
 
+// TestInitialization 验证运行时初始化行为。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestInitialization(t *testing.T) {
 	appBody, err := os.ReadFile(samplePath)
 	if err != nil {
@@ -155,6 +176,8 @@ func TestInitialization(t *testing.T) {
 	assertCode(t, r.Init(samplePath), contract.ErrInvalidState)
 }
 
+// TestPublication 验证通知到任务发布流程。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestPublication(t *testing.T) {
 	raw, err := os.ReadFile(samplePath)
 	if err != nil {
@@ -214,6 +237,8 @@ func TestPublication(t *testing.T) {
 	}
 }
 
+// FuzzNotify 对通知入口做模糊测试。
+// 参数：f 为模糊测试上下文。
 func FuzzNotify(f *testing.F) {
 	for _, chain := range [][]byte{{0, 0, 0}, {1, 0, 0}, {2, 0, 2}, {3, 0, 1}, {4, 0, 0}, {5, 0, 0}, {0, 0, 2, 0, 0, 0}} {
 		f.Add(chain)
@@ -257,6 +282,8 @@ func FuzzNotify(f *testing.F) {
 	})
 }
 
+// TestByNamePriorityAndImmediateFallback 验证名称匹配优先级和即时回退。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestByNamePriorityAndImmediateFallback(t *testing.T) {
 	body, err := os.ReadFile(samplePath)
 	if err != nil {
@@ -286,6 +313,8 @@ func TestByNamePriorityAndImmediateFallback(t *testing.T) {
 	}
 }
 
+// TestCloseInFlight 验证关闭期间等待在途调用。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestCloseInFlight(t *testing.T) {
 	start := make(chan struct{})
 	r := engine.New(engine.Dependencies{
@@ -311,6 +340,8 @@ func TestCloseInFlight(t *testing.T) {
 	assertCode(t, r.Notify(contract.DataReadyEvent{AppName: "smc_demo", DataAddr: "mock://data/test", Bucket: "b_input", Key: "k", SessionID: "s"}, contract.FunctionIdentity{}), contract.ErrNotInitialized)
 }
 
+// TestStaticContract 验证静态配置的接口约束。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestStaticContract(t *testing.T) {
 	eventFields := []string{"AppName", "Bucket", "Key", "SessionID", "DataAddr"}
 	taskFields := []string{"TaskID", "AppName", "FuncName", "SOName", "DataAddr", "SessionID"}
@@ -345,6 +376,8 @@ func TestStaticContract(t *testing.T) {
 	}
 }
 
+// FuzzAdmissionSequence 对任务受理序列做模糊测试。
+// 参数：f 为模糊测试上下文。
 func FuzzAdmissionSequence(f *testing.F) {
 	f.Add([]byte{1, 2, 3, 4, 0})
 	f.Add([]byte{5, 4, 4, 4, 0})
@@ -398,6 +431,9 @@ func FuzzAdmissionSequence(f *testing.F) {
 	})
 }
 
+// mustReadConfig 加载测试应用配置并在失败时终止测试。
+// 参数：t 为测试上下文，用于断言及清理。
+// 返回：该函数处理的字节数据。
 func mustReadConfig(t testing.TB) []byte {
 	t.Helper()
 	body, err := os.ReadFile(samplePath)
@@ -407,6 +443,8 @@ func mustReadConfig(t testing.TB) []byte {
 	return body
 }
 
+// TestSameFunctionNameInDifferentLibraries 验证不同库内的同名函数能分别匹配。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestSameFunctionNameInDifferentLibraries(t *testing.T) {
 	var libraries []string
 	r := engine.New(engine.Dependencies{
@@ -454,6 +492,8 @@ func TestSameFunctionNameInDifferentLibraries(t *testing.T) {
 	}
 }
 
+// TestDirectBatchesWithoutBucketTrigger 验证无桶触发器时的直接批次依赖。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestDirectBatchesWithoutBucketTrigger(t *testing.T) {
 	first := [3]int{11, 22, 33}
 	next := [3]int{44, 55, 66}
@@ -504,6 +544,8 @@ func TestDirectBatchesWithoutBucketTrigger(t *testing.T) {
 	}
 }
 
+// TestDefaultPoolSharesQueueAcrossApps 验证各应用使用同一默认模拟任务池。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestDefaultPoolSharesQueueAcrossApps(t *testing.T) {
 	r := engine.New(engine.Dependencies{
 		Probe: probeFunc(func(context.Context, config.Domain, contract.FunctionInfo) (resource.Snapshot, error) {

@@ -3,7 +3,6 @@ package queue
 import (
 	"bytes"
 	"encoding/binary"
-	"encoding/json"
 	"math"
 	"strconv"
 	"strings"
@@ -13,10 +12,16 @@ import (
 
 // tryWriteInput is the storage half of TryWrite. The service must resolve the
 // Request Ledger before calling it and publish the READABLE event afterwards.
+// tryWriteInput 尝试将任务写入目标输入 lane。
+// 参数：req 为本次调用的请求。
+// 返回：WriteResult 值；操作失败原因，成功时为 nil。
 func (s *queueStorage) tryWriteInput(req WriteRequest) (WriteResult, error) {
 	return s.tryWriteInputCommitted(req, s.input.commitDirect)
 }
 
+// tryWriteInputCommitted 写入目标输入 lane 并将结果纳入提交过程。
+// 参数：req 为本次调用的请求；commit 为laneCommit 值。
+// 返回：WriteResult 值；操作失败原因，成功时为 nil。
 func (s *queueStorage) tryWriteInputCommitted(req WriteRequest, commit laneCommit) (WriteResult, error) {
 	if req.QueueID != TaskInputQueueID {
 		return WriteResult{}, queueError(CodeInvalidArgument, "TryWrite requires the Task Input QueueID")
@@ -27,7 +32,7 @@ func (s *queueStorage) tryWriteInputCommitted(req WriteRequest, commit laneCommi
 	record := perftrace.Forward(req.Task)
 	record.Queue, record.Generation, record.Operation = req.QueueID, req.QueueGeneration, "task_input"
 	perftrace.Detail("input.encode_start", record)
-	payload, err := json.Marshal(req.Task)
+	payload, err := s.input.encodeTask(req.Task, s.input.layout.payload)
 	perftrace.Detail("input.encode_end", record)
 	if err != nil {
 		return WriteResult{}, err
@@ -104,6 +109,9 @@ func (s *queueStorage) tryWriteInputCommitted(req WriteRequest, commit laneCommi
 	return result, nil
 }
 
+// validateInputTask 检查写入任务与输入 lane 的约束。
+// 参数：task 为待处理的任务调用。
+// 返回：操作失败原因，成功时为 nil。
 func validateInputTask(task ForwardTask) error {
 	epoch, suffix, found := strings.Cut(task.TaskID, ":")
 	sequence, err := strconv.ParseUint(suffix, 10, 64)

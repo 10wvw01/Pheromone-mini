@@ -27,6 +27,9 @@ type requestLedgerLayout struct {
 	retentionNS, outstanding, window         uint64
 }
 
+// ledgerLayout 计算请求账本共享区布局。
+// 参数：cfg 为用于本次操作的配置。
+// 返回：requestLedgerLayout 值；操作失败原因，成功时为 nil。
 func ledgerLayout(cfg config.QueueProcessConfig) (requestLedgerLayout, error) {
 	c := cfg.Idempotency
 	if c == (config.IdempotencyConfig{}) {
@@ -73,6 +76,9 @@ type ledgerResponse struct {
 // admit runs under the service transaction lock. A new client starts at the
 // first sequence observed on the ordered connection, which also permits an
 // idle, expired client to reconnect with its current sequence.
+// admit 根据客户端水位、请求标识和容量判定受理结果。
+// 参数：req 为本次调用的请求；now 为用于计算时效的当前时间。
+// 返回：受理票据、已处理请求的缓存响应及拒绝受理的错误；新请求没有缓存响应。
 func (l *requestLedger) admit(req ipc.IncomingRequest, now uint64) (ledgerTicket, *ledgerResponse, error) {
 	created := req.RequestCreatedMonotonicRawNS
 	clientID := req.ClientInstanceID
@@ -96,6 +102,7 @@ func (l *requestLedger) admit(req ipc.IncomingRequest, now uint64) (ledgerTicket
 		return ledgerTicket{}, nil, queueError(CodeRequestSequenceOutOfRange, "request sequence outside the admissible window")
 	}
 	fingerprint := requestFingerprint(req)
+	// 扫描账本时同时寻找重放记录、空条目和允许淘汰的已完成记录。
 	var free, evict []byte
 	var pending uint64
 	for i := 0; i < l.layout.entries; i++ {
@@ -123,6 +130,7 @@ func (l *requestLedger) admit(req ipc.IncomingRequest, now uint64) (ledgerTicket
 			evict = row
 		}
 	}
+	// 序号已经落到完成水位内却找不到结果时，旧请求已过期。
 	if req.RequestSequence <= through {
 		return ledgerTicket{}, nil, queueError(CodeRequestExpired, "request result has been evicted")
 	}
@@ -144,6 +152,9 @@ func (l *requestLedger) admit(req ipc.IncomingRequest, now uint64) (ledgerTicket
 	return ledgerTicket{client: client, row: free}, nil, nil
 }
 
+// requestFingerprint 生成请求内容的指纹。
+// 参数：req 为本次调用的请求。
+// 返回：用于判断请求内容冲突的 SHA-256 指纹。
 func requestFingerprint(req ipc.IncomingRequest) [32]byte {
 	hash := sha256.New()
 	var timestamp [8]byte
@@ -155,11 +166,17 @@ func requestFingerprint(req ipc.IncomingRequest) [32]byte {
 	return [32]byte(hash.Sum(nil))
 }
 
+// record 定位请求账本记录。
+// 参数：client 为该函数处理的字节数据；index 为条目索引。
+// 返回：请求记录在账本映射内的字节视图。
 func (l *requestLedger) record(client []byte, index int) []byte {
 	offset := ledgerClientHeader + index*l.layout.recordSize
 	return client[offset : offset+l.layout.recordSize]
 }
 
+// client 定位客户端账本记录。
+// 参数：id 为当前记录或对象的标识。
+// 返回：该函数处理的字节数据。
 func (l *requestLedger) client(id string) []byte {
 	for i := 0; i < l.layout.clients; i++ {
 		row := l.data[i*l.layout.clientSize : (i+1)*l.layout.clientSize]
@@ -171,6 +188,9 @@ func (l *requestLedger) client(id string) []byte {
 	return nil
 }
 
+// allocateClient 在账本中分配客户端记录。
+// 参数：id 为当前记录或对象的标识；base 为该操作所述的数值；now 为用于计算时效的当前时间。
+// 返回：分配出的客户端记录视图；容量耗尽时为 nil。
 func (l *requestLedger) allocateClient(id string, base, now uint64) []byte {
 	for i := 0; i < l.layout.clients; i++ {
 		row := l.data[i*l.layout.clientSize : (i+1)*l.layout.clientSize]
@@ -192,6 +212,9 @@ func (l *requestLedger) allocateClient(id string, base, now uint64) []byte {
 	return nil
 }
 
+// expireClients 清理可过期的客户端记录。
+// 参数：now 为用于计算时效的当前时间。
+// 返回：本轮是否清除了过期客户端记录。
 func (l *requestLedger) expireClients(now uint64) bool {
 	released := false
 	for i := 0; i < l.layout.clients; i++ {
@@ -228,6 +251,9 @@ func (l *requestLedger) expireClients(now uint64) bool {
 	return released
 }
 
+// resolve 把请求结果提交到持久账本。
+// 参数：ticket 为账本受理请求后生成的提交凭证；response 为需要发送或填充的响应。
+// 返回：操作失败原因，成功时为 nil。
 func (l *requestLedger) resolve(ticket ledgerTicket, response ledgerResponse) error {
 	if err := writeLedgerResponse(ticket.row, response, ledgerResolved); err != nil {
 		return err
@@ -236,6 +262,9 @@ func (l *requestLedger) resolve(ticket ledgerTicket, response ledgerResponse) er
 	return nil
 }
 
+// writeLedgerResponse 将结果编码到响应记录。
+// 参数：row 为当前持久记录的字节视图；response 为需要发送或填充的响应；state 为读取或发布的状态值。
+// 返回：操作失败原因，成功时为 nil。
 func writeLedgerResponse(row []byte, response ledgerResponse, state uint32) error {
 	payload, err := json.Marshal(response)
 	if err != nil {
@@ -254,6 +283,9 @@ func writeLedgerResponse(row []byte, response ledgerResponse, state uint32) erro
 	return nil
 }
 
+// readLedgerResponse 从记录解码可重放的响应。
+// 参数：row 为当前持久记录的字节视图。
+// 返回：指向 ledgerResponse 的引用；操作失败原因，成功时为 nil。
 func readLedgerResponse(row []byte) (*ledgerResponse, error) {
 	n := binary.LittleEndian.Uint32(row[56:60])
 	if n == 0 || uint64(n) > uint64(len(row)-ledgerRecordHeader) {
@@ -270,6 +302,8 @@ func readLedgerResponse(row []byte) (*ledgerResponse, error) {
 	return &response, nil
 }
 
+// advance 推进客户端已确认请求水位。
+// 参数：client 为该函数处理的字节数据。
 func (l *requestLedger) advance(client []byte) {
 	through := binary.LittleEndian.Uint64(client[8:16])
 	for through != math.MaxUint64 {
@@ -289,6 +323,9 @@ func (l *requestLedger) advance(client []byte) {
 	}
 }
 
+// openRequestLedger 打开或创建持久请求账本。
+// 参数：region 为该函数处理的字节数据；layout 为requestLedgerLayout 值。
+// 返回：指向 requestLedger 的引用；操作失败原因，成功时为 nil。
 func openRequestLedger(region []byte, layout requestLedgerLayout) (*requestLedger, error) {
 	if len(region) != layout.clients*layout.clientSize {
 		return nil, queueError(CodeQueueRecoveryFailed, "invalid Request Ledger region size")
@@ -341,6 +378,9 @@ func openRequestLedger(region []byte, layout requestLedgerLayout) (*requestLedge
 	return ledger, nil
 }
 
+// bindTransfer 将账本请求绑定到转移日志。
+// 参数：ticket 为账本受理请求后生成的提交凭证；record 为需要读取、写入或重放的记录。
+// 返回：操作失败原因，成功时为 nil。
 func (l *requestLedger) bindTransfer(ticket ledgerTicket, record *transferRecord) error {
 	for i := 0; i < l.layout.clients; i++ {
 		client := l.data[i*l.layout.clientSize : (i+1)*l.layout.clientSize]
@@ -364,6 +404,9 @@ func (l *requestLedger) bindTransfer(ticket ledgerTicket, record *transferRecord
 	return queueError(CodeQueueRecoveryFailed, "Transfer Request Ledger ticket is missing")
 }
 
+// resolveTransfer 将转移结果归入关联请求记录。
+// 参数：record 为需要读取、写入或重放的记录；result 为当前操作结果。
+// 返回：操作失败原因，成功时为 nil。
 func (l *requestLedger) resolveTransfer(record transferRecord, result TransferResult) error {
 	if record.requestClientIndex == 0 {
 		return nil

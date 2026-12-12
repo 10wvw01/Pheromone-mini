@@ -2,16 +2,21 @@ package queue
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"hash/crc32"
 	"math"
 	"triggerEngine/internal/perftrace"
 )
 
+// transfer 发起从来源投递到目标 lane 的转移。
+// 参数：req 为本次调用的请求；sourceSubscription 为领取来源投递时使用的订阅标识；targetSubscribed 为目标 lane 是否已有消费订阅；now 为用于计算时效的当前时间。
+// 返回：转移状态及来源、目标标识；操作失败原因，成功时为 nil。
 func (s *queueStorage) transfer(req TransferRequest, sourceSubscription string, targetSubscribed bool, now uint64) (TransferResult, error) {
 	return s.transferCommitted(req, sourceSubscription, targetSubscribed, now, ledgerTicket{}, perftrace.Record{})
 }
 
+// transferCommitted 持久提交一次转移。
+// 参数：req 为本次调用的请求；sourceSubscription 为领取来源投递时使用的订阅标识；targetSubscribed 为目标 lane 是否已有消费订阅；now 为用于计算时效的当前时间；ticket 为账本受理请求后生成的提交凭证；trace 为用于关联过程事件的性能记录。
+// 返回：转移状态及来源、目标标识；操作失败原因，成功时为 nil。
 func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription string, targetSubscribed bool, now uint64, ticket ledgerTicket, trace perftrace.Record) (TransferResult, error) {
 	perftrace.Detail("transfer.storage_lock_request", trace)
 	s.mu.Lock()
@@ -79,7 +84,7 @@ func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription
 	}
 	perftrace.Detail("transfer.validate_end", trace)
 	perftrace.Detail("transfer.payload_start", trace)
-	taskID, payload, err := transferPayload(source, req.TargetProcessID)
+	taskID, payload, err := s.input.transferPayload(source, req.TargetProcessID)
 	trace.TaskID = taskID
 	perftrace.Detail("transfer.payload_end", trace)
 	if err != nil {
@@ -107,6 +112,9 @@ func (s *queueStorage) transferCommitted(req TransferRequest, sourceSubscription
 	return s.resumeTransferTraced(free, record, trace)
 }
 
+// nextOutputSlot 为转移选择可用的输出槽位。
+// 参数：lane 为正在访问的共享内存队列。
+// 返回：可用槽位的索引、下一条序号和分配错误。
 func nextOutputSlot(lane *laneMemory) (uint32, uint64, error) {
 	free := lane.layout.capacity
 	sequence := binary.LittleEndian.Uint64(lane.data[64:72])
@@ -132,30 +140,40 @@ func nextOutputSlot(lane *laneMemory) (uint32, uint64, error) {
 	return free, sequence + 1, nil
 }
 
-func transferPayload(source []byte, targetProcessID string) (string, []byte, error) {
+// transferPayload 生成待写入目标的任务载荷。
+// 参数：source 为来源槽位的字节视图；targetProcessID 为预期承接转移任务的业务进程标识。
+// 返回：来源任务标识、填入目标身份后的编码载荷及错误。
+func (l *laneMemory) transferPayload(source []byte, targetProcessID string) (string, []byte, error) {
 	taskID, payload, err := checkSlotPayload(source)
 	if err != nil {
 		return "", nil, err
 	}
-	var task ForwardTask
-	if err := json.Unmarshal(payload, &task); err != nil || task.TaskID != taskID || task.TargetProcessID != "" {
+	task, err := l.decodeTask(payload)
+	if err != nil || task.TaskID != taskID || task.TargetProcessID != "" {
 		return "", nil, queueError(CodeQueueRecoveryFailed, "invalid source ForwardTask")
 	}
 	task.TargetProcessID = targetProcessID
-	encoded, err := json.Marshal(task)
+	// 添加目标身份后的载荷长度由实际目标槽位单独校验。
+	encoded, err := l.encodeTask(task, math.MaxUint32)
 	return taskID, encoded, err
 }
 
+// resumeTransfer 按日志继续未完成的转移。
+// 参数：row 为当前持久记录的字节视图；record 为需要读取、写入或重放的记录。
+// 返回：转移状态及来源、目标标识；操作失败原因，成功时为 nil。
 func (s *queueStorage) resumeTransfer(row []byte, record transferRecord) (TransferResult, error) {
 	return s.resumeTransferTraced(row, record, perftrace.Record{})
 }
 
+// resumeTransferTraced 继续转移并记录关键提交阶段。
+// 参数：row 为当前持久记录的字节视图；record 为需要读取、写入或重放的记录；trace 为用于关联过程事件的性能记录。
+// 返回：转移状态及来源、目标标识；操作失败原因，成功时为 nil。
 func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, trace perftrace.Record) (TransferResult, error) {
 	source, err := s.input.deliverySlot(record.sourceDeliveryID)
 	if err != nil {
 		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid Transfer Journal source: %v", err)
 	}
-	taskID, payload, err := transferPayload(source, record.targetProcessID)
+	taskID, payload, err := s.input.transferPayload(source, record.targetProcessID)
 	if err != nil {
 		return TransferResult{}, err
 	}
@@ -171,6 +189,7 @@ func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, t
 	trace.TaskID, trace.Transfer, trace.Queue = taskID, result.TransferID, result.TargetQueueID
 	trace.Delivery, trace.Generation = result.SourceDeliveryID, result.TargetQueueGeneration
 	state := loadState(row)
+	// | state == journalAborted {|终态重放直接返回已提交结果，并校验来源槽位的结算状态。
 	if state == journalPublished || state == journalAborted {
 		wantSource := SlotAcked
 		result.Status = TransferCommitted
@@ -239,6 +258,7 @@ func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, t
 		storeState(row, journalAborting)
 		return finishTransferAbort(row, source, target, result)
 	}
+	// 目标载荷已写入且校验通过，写下提交决定作为恢复依据。
 	if state == journalDestStaged {
 		if sourceState != SlotLeased || targetState != SlotWriting {
 			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during DEST_STAGED")
@@ -248,6 +268,7 @@ func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, t
 		s.journalStage(journalCommitted)
 		state = journalCommitted
 	}
+	// 已提交的转移先确认来源投递，再推进到允许发布目标的阶段。
 	if state == journalCommitted {
 		if (sourceState != SlotLeased && sourceState != SlotAcked) || targetState != SlotWriting {
 			return TransferResult{}, queueError(CodeQueueRecoveryFailed, "invalid source or target state during COMMITTED")
@@ -261,6 +282,7 @@ func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, t
 	if sourceState != SlotAcked {
 		return TransferResult{}, queueError(CodeQueueRecoveryFailed, "SOURCE_ACKED Transfer has an unsettled source")
 	}
+	// 来源已确认后才让目标可读；目标已退役时将其结算为拒绝。
 	switch targetState {
 	case SlotWriting:
 		if laneActiveNow {
@@ -288,6 +310,9 @@ func (s *queueStorage) resumeTransferTraced(row []byte, record transferRecord, t
 	return result, nil
 }
 
+// finishTransferAbort 在转移中止后清理资源并提交结果。
+// 参数：row 为当前持久记录的字节视图；source 为来源投递的槽位视图；target 为转移预留的目标槽位视图；result 为当前操作结果。
+// 返回：转移状态及来源、目标标识；操作失败原因，成功时为 nil。
 func finishTransferAbort(row, source, target []byte, result TransferResult) (TransferResult, error) {
 	if (loadState(source) != SlotLeased && loadState(source) != SlotRejected) ||
 		(loadState(target) != SlotFree && loadState(target) != SlotWriting) {
@@ -300,7 +325,10 @@ func finishTransferAbort(row, source, target []byte, result TransferResult) (Tra
 	return result, nil
 }
 
+// recoverTransfers 扫描并恢复持久转移日志。
+// 返回：操作失败原因，成功时为 nil。
 func (s *queueStorage) recoverTransfers() error {
+	// 先校验日志完整性并检测重复来源，再逐条重放并回填请求账本。
 	seen := make(map[string]struct{})
 	for offset := 0; offset < len(s.journal.data); offset += journalRecordSize {
 		row := s.journal.data[offset : offset+journalRecordSize]
@@ -340,6 +368,8 @@ func (s *queueStorage) recoverTransfers() error {
 	return nil
 }
 
+// journalStage 记录转移日志阶段。
+// 参数：state 为读取或发布的状态值。
 func (s *queueStorage) journalStage(state uint32) {
 	if s.afterJournalState != nil {
 		s.afterJournalState(state)
@@ -349,6 +379,9 @@ func (s *queueStorage) journalStage(state uint32) {
 // The Node owns normal liveness monitoring. When Queue is recovering a
 // logged target, a confirmed PID exit also prevents committing to a dead lane
 // before Node can reconnect and send Retire. An unreadable /proc is inconclusive.
+// ownerExited 判断目标所有者进程是否已确定退出。
+// 参数：queueID 为队列的逻辑标识。
+// 返回：已确认对应进程退出时为 true。
 func (s *queueStorage) ownerExited(queueID string) bool {
 	if s.checkProcess == nil {
 		return false

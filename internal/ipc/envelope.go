@@ -71,6 +71,9 @@ type RequestIdentity struct {
 	sequence         atomic.Uint64
 }
 
+// NewRequestIdentity 创建客户端请求身份和编号器。
+// 参数：protocol 为ProtocolKind 值。
+// 返回：指向 RequestIdentity 的引用；操作失败原因，成功时为 nil。
 func NewRequestIdentity(protocol ProtocolKind) (*RequestIdentity, error) {
 	if protocol != NodeProtocol && protocol != QueueProtocol {
 		return nil, ErrProtocolMismatch
@@ -85,6 +88,8 @@ func NewRequestIdentity(protocol ProtocolKind) (*RequestIdentity, error) {
 	return &RequestIdentity{protocol: protocol, clientInstanceID: id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]}, nil
 }
 
+// ClientInstanceID 取得客户端实例标识。
+// 返回：该请求编号器使用的客户端实例标识。
 func (i *RequestIdentity) ClientInstanceID() string {
 	if i == nil {
 		return ""
@@ -92,6 +97,9 @@ func (i *RequestIdentity) ClientInstanceID() string {
 	return i.clientInstanceID
 }
 
+// NewNodeRequest 创建 Node 请求信封。
+// 参数：messageType 为协议消息类型；payload 为协议或槽位中的业务载荷。
+// 返回：带新标识的 Node 请求信封及负载编码错误。
 func (i *RequestIdentity) NewNodeRequest(messageType string, payload any) (NodeRequestEnvelope, error) {
 	if i == nil || i.clientInstanceID == "" {
 		return NodeRequestEnvelope{}, fmt.Errorf("%w: missing request identity", ErrInvalidEnvelope)
@@ -114,6 +122,9 @@ func (i *RequestIdentity) NewNodeRequest(messageType string, payload any) (NodeR
 	}, nil
 }
 
+// NewQueueRequest 创建 Queue 请求信封。
+// 参数：messageType 为协议消息类型；payload 为协议或槽位中的业务载荷。
+// 返回：含客户端标识、序号和创建时刻的 Queue 请求信封及构造错误。
 func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (QueueRequestEnvelope, error) {
 	if i == nil || i.clientInstanceID == "" {
 		return QueueRequestEnvelope{}, fmt.Errorf("%w: missing request identity", ErrInvalidEnvelope)
@@ -124,6 +135,18 @@ func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (Queu
 	body, err := marshalPayload(payload)
 	if err != nil {
 		return QueueRequestEnvelope{}, err
+	}
+	return i.NewQueueRequestEncoded(messageType, body)
+}
+
+// NewQueueRequestEncoded builds an envelope around an already encoded JSON
+// object. The caller keeps the payload immutable while the request is pending.
+func (i *RequestIdentity) NewQueueRequestEncoded(messageType string, body json.RawMessage) (QueueRequestEnvelope, error) {
+	if i == nil || i.clientInstanceID == "" {
+		return QueueRequestEnvelope{}, fmt.Errorf("%w: missing request identity", ErrInvalidEnvelope)
+	}
+	if i.protocol != QueueProtocol {
+		return QueueRequestEnvelope{}, ErrProtocolMismatch
 	}
 	if !validRequestType(QueueProtocol, messageType) || !objectPayload(body) {
 		return QueueRequestEnvelope{}, ErrInvalidEnvelope
@@ -141,6 +164,9 @@ func (i *RequestIdentity) NewQueueRequest(messageType string, payload any) (Queu
 	}, nil
 }
 
+// ValidateNodeRequest 验证 Node 请求的信封约束。
+// 参数：req 为本次调用的请求。
+// 返回：操作失败原因，成功时为 nil。
 func ValidateNodeRequest(req NodeRequestEnvelope) error {
 	if req.ProtocolVersion != ProtocolVersion || req.ClientInstanceID == "" ||
 		req.RequestSequence == 0 || req.RequestID != fmt.Sprintf("%s:%d", req.ClientInstanceID, req.RequestSequence) ||
@@ -150,6 +176,9 @@ func ValidateNodeRequest(req NodeRequestEnvelope) error {
 	return nil
 }
 
+// ValidateQueueRequest 验证 Queue 请求的信封约束。
+// 参数：req 为本次调用的请求。
+// 返回：操作失败原因，成功时为 nil。
 func ValidateQueueRequest(req QueueRequestEnvelope) error {
 	if req.ProtocolVersion != ProtocolVersion || req.ClientInstanceID == "" ||
 		req.RequestSequence == 0 || req.RequestCreatedMonotonicRawNS == 0 ||
@@ -160,6 +189,9 @@ func ValidateQueueRequest(req QueueRequestEnvelope) error {
 	return nil
 }
 
+// marshalPayload 将业务负载编码为 JSON。
+// 参数：payload 为协议或槽位中的业务载荷。
+// 返回：原始 JSON 数据；操作失败原因，成功时为 nil。
 func marshalPayload(payload any) (json.RawMessage, error) {
 	if payload == nil {
 		return json.RawMessage("{}"), nil

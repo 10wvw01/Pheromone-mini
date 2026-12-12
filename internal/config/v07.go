@@ -108,6 +108,9 @@ type queueProcessFile struct {
 	Queue QueueProcessConfig `yaml:"queue"`
 }
 
+// LoadNodeSchedulerConfig 从路径读取 Node 配置并处理相对路径。
+// 参数：path 为要访问的文件或套接字路径。
+// 返回：已解析的 Node 配置及文件读取或校验错误。
 func LoadNodeSchedulerConfig(path string) (NodeSchedulerConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -135,6 +138,9 @@ func LoadNodeSchedulerConfig(path string) (NodeSchedulerConfig, error) {
 	return cfg, nil
 }
 
+// ParseNodeSchedulerConfig 解析并验证 Node YAML 配置。
+// 参数：data 为当前解析或处理的输入数据。
+// 返回：已解析的 Node 配置及格式或校验错误。
 func ParseNodeSchedulerConfig(data []byte) (NodeSchedulerConfig, error) {
 	var file nodeSchedulerFile
 	if err := decodeStrictYAML(data, &file); err != nil {
@@ -146,6 +152,8 @@ func ParseNodeSchedulerConfig(data []byte) (NodeSchedulerConfig, error) {
 	return file.NodeScheduler, nil
 }
 
+// Validate 检查 Node 地址、权限和调度参数。
+// 返回：操作失败原因，成功时为 nil。
 func (c NodeSchedulerConfig) Validate() error {
 	if len(c.AppConfigPaths) == 0 {
 		return errors.New("node_scheduler.app_config_paths must not be empty")
@@ -208,6 +216,8 @@ func (c NodeSchedulerConfig) Validate() error {
 	return nil
 }
 
+// SocketModes 将 Node 配置中的权限转换成套接字文件模式。
+// 返回：套接字目录权限、套接字文件权限及解析错误。
 func (c NodeSchedulerConfig) SocketModes() (directoryMode, socketMode os.FileMode, err error) {
 	directoryMode, err = parseSocketMode(c.NodeSocketDirMode)
 	if err != nil {
@@ -217,6 +227,9 @@ func (c NodeSchedulerConfig) SocketModes() (directoryMode, socketMode os.FileMod
 	return directoryMode, socketMode, err
 }
 
+// LoadQueueProcessConfig 从路径加载 Queue 配置。
+// 参数：path 为要访问的文件或套接字路径。
+// 返回：已解析的 Queue 配置及文件读取或校验错误。
 func LoadQueueProcessConfig(path string) (QueueProcessConfig, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -229,6 +242,9 @@ func LoadQueueProcessConfig(path string) (QueueProcessConfig, error) {
 	return cfg, nil
 }
 
+// ParseQueueProcessConfig 解析并验证 Queue YAML 配置。
+// 参数：data 为当前解析或处理的输入数据。
+// 返回：已解析的 Queue 配置及格式或校验错误。
 func ParseQueueProcessConfig(data []byte) (QueueProcessConfig, error) {
 	var file queueProcessFile
 	if err := decodeStrictYAML(data, &file); err != nil {
@@ -240,6 +256,8 @@ func ParseQueueProcessConfig(data []byte) (QueueProcessConfig, error) {
 	return file.Queue, nil
 }
 
+// Validate 检查 Queue 实例、容量和租约配置。
+// 返回：操作失败原因，成功时为 nil。
 func (c QueueProcessConfig) Validate() error {
 	if c.Instance.LockPath == "" || !filepath.IsAbs(c.Instance.LockPath) {
 		return errors.New("queue.instance.lock_path must be an absolute path")
@@ -297,6 +315,9 @@ func (c QueueProcessConfig) Validate() error {
 	return nil
 }
 
+// validateQueueLane 验证单个队列 lane 的容量和大小。
+// 参数：name 为该操作生成或使用的文本；lane 为正在访问的共享内存队列。
+// 返回：操作失败原因，成功时为 nil。
 func validateQueueLane(name string, lane QueueLaneConfig) error {
 	if lane.CapacitySlots == 0 || lane.MaxInflight == 0 || lane.MaxInflight > lane.CapacitySlots {
 		return fmt.Errorf("queue.%s capacity_slots and max_inflight are invalid", name)
@@ -304,6 +325,9 @@ func validateQueueLane(name string, lane QueueLaneConfig) error {
 	return validateLease(name, lane.LeaseDurationMS, lane.RenewIntervalMS)
 }
 
+// validateLease 检查租约期限的取值关系。
+// 参数：name 为该操作生成或使用的文本；leaseMS 为初始租约时长，单位为毫秒；renewMS 为续租时申请的租约时长，单位为毫秒。
+// 返回：操作失败原因，成功时为 nil。
 func validateLease(name string, leaseMS, renewMS uint64) error {
 	if leaseMS == 0 || renewMS == 0 || renewMS > leaseMS/3 {
 		return fmt.Errorf("queue.%s renew_interval_ms must be positive and no greater than lease_duration_ms / 3", name)
@@ -311,6 +335,8 @@ func validateLease(name string, leaseMS, renewMS uint64) error {
 	return nil
 }
 
+// SocketModes 将 Queue 配置中的权限转换成套接字文件模式。
+// 返回：套接字目录权限、套接字文件权限及解析错误。
 func (c QueueProcessConfig) SocketModes() (directoryMode, socketMode os.FileMode, err error) {
 	directoryMode, err = parseSocketMode(c.IPC.SocketDirMode)
 	if err != nil {
@@ -320,6 +346,9 @@ func (c QueueProcessConfig) SocketModes() (directoryMode, socketMode os.FileMode
 	return directoryMode, socketMode, err
 }
 
+// ValidateNodeQueueConfig 验证 Node 与 Queue 的部署配置能否配套运行。
+// 参数：node 为NodeSchedulerConfig 值；queue 为QueueProcessConfig 值。
+// 返回：操作失败原因，成功时为 nil。
 func ValidateNodeQueueConfig(node NodeSchedulerConfig, queue QueueProcessConfig) error {
 	if err := node.Validate(); err != nil {
 		return err
@@ -343,6 +372,9 @@ func ValidateNodeQueueConfig(node NodeSchedulerConfig, queue QueueProcessConfig)
 	return nil
 }
 
+// parseSocketMode 解析八进制套接字权限。
+// 参数：value 为该操作生成或使用的文本。
+// 返回：转换后的文件权限位及格式校验错误。
 func parseSocketMode(value string) (os.FileMode, error) {
 	if len(value) < 3 || len(value) > 4 {
 		return 0, errors.New("mode must be a three- or four-digit octal string")
@@ -354,6 +386,9 @@ func parseSocketMode(value string) (os.FileMode, error) {
 	return os.FileMode(n), nil
 }
 
+// decodeStrictYAML 严格解码单份 YAML 配置。
+// 参数：data 为当前解析或处理的输入数据；target 为本次操作的目标。
+// 返回：操作失败原因，成功时为 nil。
 func decodeStrictYAML(data []byte, target any) error {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return errors.New("configuration is empty")

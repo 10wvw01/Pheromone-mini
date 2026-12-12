@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+// TestDisconnectIsNotDefiniteRemoteRejection 验证断线结果与远端明确拒绝的区别。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestDisconnectIsNotDefiniteRemoteRejection(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 	defer serverSide.Close()
@@ -65,6 +67,8 @@ func TestDisconnectIsNotDefiniteRemoteRejection(t *testing.T) {
 	}
 }
 
+// TestCancelBlockedWriteClosesConnection 验证取消阻塞写入时连接关闭。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestCancelBlockedWriteClosesConnection(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 	defer serverSide.Close()
@@ -95,6 +99,8 @@ func TestCancelBlockedWriteClosesConnection(t *testing.T) {
 	}
 }
 
+// TestEventBufferOverflowDisconnects 验证事件缓冲溢出时连接终止。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestEventBufferOverflowDisconnects(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 	defer serverSide.Close()
@@ -121,6 +127,8 @@ func TestEventBufferOverflowDisconnects(t *testing.T) {
 	}
 }
 
+// TestOversizeRequestLeavesConnectionUsable 验证超长请求被拒绝后连接仍可用。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestOversizeRequestLeavesConnectionUsable(t *testing.T) {
 	clientSide, serverSide := net.Pipe()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -155,6 +163,8 @@ func TestOversizeRequestLeavesConnectionUsable(t *testing.T) {
 	}
 }
 
+// TestPreviousCallCleanupPreservesReplay 验证旧调用清理不会删除重放调用的等待项。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestPreviousCallCleanupPreservesReplay(t *testing.T) {
 	previous := make(chan callResult, 1)
 	replay := make(chan callResult, 1)
@@ -165,6 +175,8 @@ func TestPreviousCallCleanupPreservesReplay(t *testing.T) {
 	}
 }
 
+// TestQueueResponseTimeoutReplaysOriginalEnvelope 验证 Queue 响应超时后重发原信封。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestQueueResponseTimeoutReplaysOriginalEnvelope(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

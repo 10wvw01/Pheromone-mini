@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestRegistryPersistsAndValidatesMappings 验证注册表持久化及其映射校验。
+// 参数：t 为测试上下文，用于断言及清理。
 func TestRegistryPersistsAndValidatesMappings(t *testing.T) {
 	name := fmt.Sprintf("/pheromone-registry-test-%d", os.Getpid())
 	const size = registryRecordSize * 2

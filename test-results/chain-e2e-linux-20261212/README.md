@@ -2,6 +2,8 @@
 
 同台服务器复测了最新代码 `169ae20` 的 `A→B→C→D`，并从 `a843791` 的历史原始 Trace 重算基准。最新有屏障组的整链 P50 和 P99 小幅下降，最大值上升。按链扣除测试控制器等待后，P50 从 4.675 ms 降到 2.251 ms，P99 从 7.594 ms 降到 3.585 ms。最新无屏障组的整链 P50 为 2.192 ms，300 条正式链均超过 1 ms。
 
+B、C 的跨进程调度拆到 T05→T21 的 16 个相邻区间，并补充 Input 写入、Transfer 事务和 Output ACK。A、D 的进程内调度，以及 B、C 在目标进程中的入池、唤醒和执行，也按节点逐项对比。 [逐步调度报告](scheduling-breakdown.md) · [分轮与分位数 CSV](scheduling-comparison.csv)
+
 ## 结果
 
 延迟单位为 ms。每行使用 300 条正式链。 [逐轮和汇总 CSV](comparison.csv)

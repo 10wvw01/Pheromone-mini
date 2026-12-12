@@ -1,78 +1,49 @@
-# 共享队列直读直写改造方案
+# 共享任务队列直读直写实现
 
-状态：方案已审批。A→D 功能验收入口已启用共享队列数据面。一般部署入口继续使用现有 Queue 协议。
+适用版本：Pheromone-mini V0.7.0；当前分支 `feature/v07-shm-pool-datasdk`；实现核对基准 [`0e654b2e25fe`](https://github.com/10wvw01/Pheromone-mini/tree/0e654b2e25fe49e6a45f735fdcf45d000ecf93e7)。本文描述已存在的实现，实验专用能力及未验收范围单独标明。
 
-## 目标与现状
+## 1. 启用与职责
 
-将业务进程和 Node 的任务操作统一迁移到共享内存，保留队列订阅、背压、租约、请求重放、跨 lane 转移和进程退出恢复。Queue 继续管理队列实例和共享区。Data SDK 继续管理业务数据，队列记录只携带任务描述和不透明的 `DataAddr`。
+最新 A→D 性能组选择 --queue-backend shared --direct-readable --lock-wait futex。普通部署未设置 PHEROMONE_CHAIN_QUEUE_CONFIG 时走 RPC。shared 由同一配置路径启用，所有参与进程须匹配布局，不混用。直连可读由 PHEROMONE_CHAIN_DIRECT_READABLE=1 启用；PHEROMONE_CHAIN_LOCK_TIMER=1 是仍可用的定时等待对照。默认 futex 锁等待并不等于 futex 互斥锁。
 
-现有 Queue 已将槽位映射到共享内存，但调用方经过 Unix Socket 请求 Queue 代为访问。在历史 A→D 样本中，Task Input 写入请求到 `READY` 的 P50 为 243.87 µs，同一批样本的槽位写入与 CRC 为 1.32 µs。Task Output 从 `READY` 到目标进程取得投递的 P50 为 562.23 µs。改造优先消除这两段中的逐任务 IPC、通知转发和序列化。历史数字用于定位开销，验收时在相同环境重新建立基线。 [历史原始采集](../test-results/shm-pool-latency/README.md) · [计时点说明](../test-results/shm-pool-latency/source-index.md) · [历史耗时拆解](V0.7.0-latency-breakdown.md)
+Queue Process 负责创建/恢复共享区、控制面、订阅、回收与状态事件。shared 路径的 TRY_WRITE、RECEIVE、RENEW_LEASE、TRANSFER、ACK、REJECT 在调用者进程内执行同一 Queue handler，不通过逐任务 UDS RPC。其他操作继续走控制连接。Queue 仍会转发 WRITABLE、JOURNAL_WRITABLE 等事件。
 
-## 进程职责
+## 2. 映射与事务
 
-| 进程 | 稳态任务职责 | 控制职责 |
-| --- | --- | --- |
-| 业务进程 | 多生产者直写 Task Input。每个业务进程只领取、续租和结算自己的 Task Output | 注册身份和资源，建立来源与目标订阅，响应代际失效与重连 |
-| Node | 直读并领取 Task Input，按现有规则选择目标，直接完成跨 lane 转移 | 管理进程就绪状态，协调 Queue 注册表和队列退役 |
-| Queue | 回收过期租约和已结算记录，恢复退出进程留下的中间状态 | 创建和授权映射，管理注册表和订阅，协调恢复、代际切换和清理 |
+Queue 监听 queue.sock 与 queue.sock.shm（unixpacket）。同 UID 的客户端经 SO_PEERCRED 校验，由 SCM_RIGHTS 接收 Control SHM 文件描述符。每次授权独立 open（不能 dup 同一 flock open-file-description），客户端再按共享注册表及部署配置映射任务 lane。控制区记录 ABI、部署摘要、Epoch、Dirty、Events、Released、RegistryRevision。shared 实验信任同 UID 的协作进程，不承诺不可信进程隔离或每 lane 页级权限隔离。
 
-`TRY_WRITE`、`RECEIVE`、`RENEW_LEASE`、`TRANSFER`、`ACK` 和 `REJECT` 均由调用方直接访问映射。Unix Socket 负责进程注册、共享区描述符交付、订阅建立及解除、队列退役、状态查询和重连。Node 既有负载上报及进程控制语义继续使用现有控制接口。 [Node 与 Queue 契约](V0.7.0-Node-Queue-Integration-Contract.md) · [现有 Queue 接口](V0.7.0-Queue-Process-Interface-Contract.md)
+Client.callRequest 根据配置选择 callSharedRequest；callShared 组装请求身份与载荷，withTracedSharedTransaction 内刷新 Output 注册映射、重建当前消费者视图并执行 handleLocked。请求结果不明时保存原请求；仍有部分 JSON 请求编码用于协议/重放，不是完全消除 JSON。
 
-## 共享区、ABI 与身份
+共享事务：进程内 sync.Mutex + 独立打开控制文件的 flock(LOCK_EX|LOCK_NB)，冲突时等待 Released futex（1ms 有界重检）或 timer 对照；释放 flock 后更新 Released 并唤醒。进入时检查 Epoch；Dirty 非零先恢复，执行前置 Dirty=1，成功清零。进程退出由 OS 释放 flock，遗留操作由恢复路径处理。
 
-- **共享区。** Queue 创建可在进程退出后重开的命名共享对象。经认证的控制连接使用 `SCM_RIGHTS` 交付所需文件描述符。每个进程映射自己的角色所需区域，观察者使用只读映射。对象名称仅服务于 Queue 恢复，客户端通过授权描述符访问。部署前确认业务进程属于同一信任域，允许直接写入所分配的共享区。若需隔离不可信业务进程，必须先评审页级隔离和写入权限模型。
-- **控制区。** 保存 ABI 版本、容量、部署标识、实例纪元、队列注册表以及请求和恢复记录。映射前校验版本、大小、对齐与容量，关联进程身份时使用 PID 和启动刻度，避免 PID 复用。
-- **每条 lane。** 保存固定头、任务槽位、空闲索引、就绪索引、租约记录和事件计数器。槽位头包含槽位索引、队列代际、任务序号、状态、载荷长度和校验值。任务描述使用版本化二进制布局，保持 `DataAddr` 的原有编码和生命周期约定。
-- **原子发布。** 填完载荷和元数据后发布 `READY`，读取端先读取已发布状态，再访问载荷。分别定义入队、领取、续租和终态发布的原子提交点。原子字段应自然对齐。共享区上的进程间锁和预留记录必须能处理持有者退出。
-- **数据与索引。** 槽位状态及已提交的决策记录是恢复依据，空闲和就绪索引可重建。稳态使用索引寻找可用槽位和可读任务，保持现有 FIFO 契约。并行生产者的排序以成功提交顺序为准，若现有契约要求保留较早预留的顺序，则必须在 ABI 评审时明确如何处理未提交的队首槽位。
-- **代际与写入资格。** 客户端写入时校验实例纪元、队列代际和写入资格。Queue 重启时先把共享区置为恢复中，等待存活写入者停止并确认，或验证相关进程已退出，再接管旧预留。单独更新纪元无法阻止正在运行的旧映射继续写入，因此超时后仍无法确认的写入者不得与新一代共用可写槽位。
+## 3. 任务记录布局
 
-## 任务操作
+Queue 配置 ABI=2；RPC lane magic PHERQLAN，头80B；shared lane magic PHERQLDS，头120B；SlotHeader 224B；步长 align8(224+MaxPayloadBytes)。共享 Task Record v1：版本1B、标志1B、8个 uint16 小端长度、连续 UTF-8 字符串。字段顺序 TaskID、SourceProcessID、TargetProcessID、AppName、FuncName、SOName、DataAddr、SessionID。Input 允许目标为空，其他字段必填；字段长度及总长度有界，CRC32C 检查由槽位实现。RPC 任务槽使用 JSON。具体布局以 lane_abi、task_record、control_header 源码为准。
 
-| 操作 | 正常路径 | 中断与重放 |
-| --- | --- | --- |
-| 写入 Task Input | 多生产者原子领取空闲槽位，登记拥有者和请求标识，写入任务并发布 `READY` | 写入者退出后回收未提交槽位。请求结果未知时，按原标识查询或重放，内容冲突应拒绝 |
-| 领取任务 | 从就绪索引取下一条可领取任务，验证槽位代际，原子建立带持有者、尝试号和截止时间的租约 | 保留最大在途数限制。租约到期后重新进入可领取状态，新尝试产生新的投递标识 |
-| 续租 | 用投递标识、持有者和版本更新截止时间 | 与过期回收按同一状态判定竞争。只有当前租约能续期 |
-| 转移 | Node 绑定来源租约，预留并暂存目标，写入转移决策，结算来源，再发布目标 `READY` | 提交前撤销目标预留，提交后补齐来源结算和目标发布。同一转移重放返回既定结果 |
-| ACK 或 REJECT | 校验当前投递标识及租约，提交终态 | 相同结算可幂等重放，冲突终态及迟到的旧投递请求应拒绝。终态槽位在转移、请求重放等引用释放后才能复用 |
+## 4. 通知
 
-写入和结算的请求记录保留原有请求身份、内容冲突检查、结果重放和过期水位语义。请求账本容量耗尽时返回既有的背压类别，保留重试所需的请求身份。若提交结果已经可以被下游引用，失败重试不能回收对应对象。Data SDK 对象的释放仍由现有数据生命周期契约决定。 [现有写入与去重实现](../internal/queue/input_writer_linux.go) · [现有投递与租约](../internal/queue/delivery_storage_linux.go) · [现有请求账本](../internal/queue/request_ledger_linux.go)
+发布 READY 后更新 lane 事件序号，事务结束后 futex wake。WatchReadable 在订阅存续期间持有独立映射，读取事件序号、检查 hasReady、通过 Go channel 通知消费循环，必要时 runtime.Gosched；随后带序号进入 futex 等待，EAGAIN/EINTR/超时后重检。事件为状态提示，可合并，真正领取仍校验租约、状态、代际。没有实现 futex_waitv/epoll/eventfd 多队列等待方案，不将其列为当前功能。
 
-### 转移的提交边界
+```mermaid
+sequenceDiagram
+ participant L as Source Local
+ participant I as Shared Input
+ participant N as Node
+ participant O as Shared Output
+ participant T as Target Local
+ L->>I: TRY_WRITE / READY
+ I-->>N: lane futex + watcher
+ N->>I: RECEIVE / lease
+ N->>N: candidates / route
+ N->>O: TRANSFER / source ACK / target READY
+ O-->>T: lane futex + watcher
+ T->>O: RECEIVE / lease
+ T->>T: admit + TryEnqueue
+ T->>O: ACK
+```
 
-用包含来源投递身份、目标队列代际和目标槽位序号的共享转移记录关联两端。跨 lane 记录至少表达下列状态。
+## 5. 恢复与部署约束
 
-1. **已预留。** 来源租约绑定本次转移，目标槽位暂存但不可领取。租约回收与转移绑定使用同一来源状态判定。
-2. **已提交。** 记录提交决策。此后恢复只能继续完成该决定。来源结算完成后才能把目标发布为 `READY`。
-3. **已发布或已撤销。** 完成结果可供重放。释放转移与来源记录前，须满足任务引用和请求保留条件。
+复用请求账本、槽位决策和 Transfer Journal；Queue 持续维护过期租约、已结算槽与退役注册。升级布局需排空 Pending、Input、Output、未决 Transfer 和未知请求，停止全部写者，使用独立共享对象重建。不能仅凭 ABI 数字相同就认定 RPC/shared 布局兼容。不要在线切换同一 lane 的编码。保留旧区用于对账，清理须由部署方确认。独立实验结果只证明已执行场景，不代表所有故障组合已在 shared 下重新实测。
 
-目标退役与转移提交使用可检验的先后关系。提交前目标失效时可撤销预留并按契约处理来源。提交后由恢复路径归并既定结果，并按退役规则结算目标。每个中间状态都要明确哪个进程有权继续，以及如何认定原持有者已经退出。 [现有转移状态机](../internal/queue/transfer_linux.go)
-
-## 订阅、唤醒与背压
-
-- **订阅注册。** 控制面返回共享区描述符、队列代际、初始状态快照及事件序号，保留消费者和观察者的区别。队列注册、退役与订阅失效继续由控制面管理。
-- **稳态通知。** 每条 lane 设置自然对齐的共享 futex 字。提交方在队列状态变化后更新对应序号，唤醒等待可读、可写或状态变更的订阅方。事件表示状态可能已改变，订阅者应读取共享区确认，可以一次处理多条就绪任务。多个事件允许合并。
-- **避免漏唤醒。** 等待方先取序号，再检查条件，仅在序号仍相同时休眠。唤醒、信号中断、序号变化或超时后重新检查队列条件。发布状态到执行唤醒之间若进程退出，恢复流程补发通知。等待端以有界超时重新检查状态和代际，覆盖这一窗口且避免忙轮询。
-- **多队列等待。** 优先评估 Linux 多 futex 等待能力及目标内核支持情况。需要接入 `epoll` 或兼容较旧内核时，通过阻塞等待适配到 `eventfd`，由控制面登记或交付描述符。适配信号只用于唤醒，重新读取共享序号以恢复真实状态。ABI 评审时需确定支持的内核组合和回退方案。
-- **背压。** 队列满、账本满或达到在途额度时，延续既有结果和重试语义。来源待处理队列等待可写通知后用原请求身份重试。退役停止服务新请求，唤醒所有受影响的等待者，并等待请求结算或撤销后解除映射。 [现有订阅实现](../internal/queue/subscription_linux.go)
-
-## 整体切换与回滚
-
-在同一个版本交付共享区 ABI、直读直写客户端、Node 转移、业务进程接入、订阅和恢复。更新协议契约、部署配置和 A→D 控制器。同一 lane 只允许一个可写协议版本。
-
-1. 冻结旧部署的新提交，排空 Pending、Input、Output 和在途租约，确认没有未决转移或结果未知的请求。排空失败时中止切换并保留旧区。
-2. 结束旧进程对共享区的写入，使用新 ABI 创建独立对象，按 Queue、Node、业务进程的依赖顺序启动。仅在配置、映射代际和订阅完成一致性检查后开放输入。
-3. 需回滚时，先停止新部署接收请求并结算已受理任务，再从独立旧版共享区启动。对于无法排空的故障回滚，先保留新区及日志，由应用的对账或重放流程处理结果未知的任务。
-
-## 验收
-
-| 范围 | 通过条件 |
-| --- | --- |
-| 业务与契约 | A→D 执行位置、结果、转发原因及对象回收与现有验收一致。并发写入、队列满、重投、幂等和退役均符合现有契约 |
-| 订阅 | 覆盖订阅建立时的并发写入、通知合并、多个观察者、从满到可写、退役唤醒和进程在发布后唤醒前退出。确认等待端可在有界时间内恢复 |
-| 故障恢复 | 在槽位预留、载荷写入、`READY` 发布、领取、续租、转移提交、目标发布、ACK 等边界中断进程。检查已提交任务可恢复、未提交槽位可回收、旧投递无法结算新任务 |
-| 整体切换 | 验证旧 ABI 拒绝新映射、重启后的代际隔离、排空失败保护，以及使用独立共享对象回滚 |
-| 性能 | 在相同硬件、cgroup 配额、有效负载、容量和并发度下，以 Info 日志比较写入、领取、转移和 ACK 的 P50/P95/P99，同时记录吞吐、空闲 CPU 和系统调用计数。验证稳态任务路径无逐次 Socket 往返，等待端无忙轮询 |
-
-开始实现前，需评审共享区访问权限、支持的内核和等待接口、并发提交顺序、写入者接管条件、请求记录和转移记录容量。性能达标阈值以同机基线为依据，在实施前确定。
+源码：[internal/queue/chain_shared_linux.go](../internal/queue/chain_shared_linux.go)、[internal/queue/shared_transaction_linux.go](../internal/queue/shared_transaction_linux.go)、[internal/queue/shared_signal_linux.go](../internal/queue/shared_signal_linux.go)、[internal/queue/task_record_linux.go](../internal/queue/task_record_linux.go)、[internal/queue/lane_abi_linux.go](../internal/queue/lane_abi_linux.go)、[internal/queue/storage_linux.go](../internal/queue/storage_linux.go)。

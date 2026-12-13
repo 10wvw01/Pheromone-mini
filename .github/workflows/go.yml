@@ -65,6 +65,7 @@ jobs:
             --rounds 1 --warmup 1 --samples 5 --unblocked --direct-readable \
             --defer-worker-logs --batch-trace \
             --results "$RUNNER_TEMP/chain-low-noise" --queue-backend shared
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/chain-low-noise"
           python3 -B scripts/v07-latency-analyze.py "$RUNNER_TEMP/chain-low-noise"
       - uses: actions/upload-artifact@v4
         if: always()

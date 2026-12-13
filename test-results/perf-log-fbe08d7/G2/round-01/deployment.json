@@ -1,0 +1,423 @@
+{
+  "round": 1,
+  "run_dir": "/tmp/ph-lat-tki6dl7x",
+  "log_level": "INFO",
+  "processes": {
+    "queue": {
+      "pid": 1630133,
+      "start_ticks": 38907279,
+      "cgroup": "/system.slice/tat_agent.service",
+      "process_id": "queue:1630133",
+      "namespaces": {
+        "time": "time:[4026531834]",
+        "pid": "pid:[4026531836]"
+      },
+      "command": [
+        "queue-process",
+        "--config",
+        "/tmp/ph-lat-tki6dl7x/queue.yaml"
+      ]
+    },
+    "node": {
+      "pid": 1630141,
+      "start_ticks": 38907282,
+      "cgroup": "/system.slice/tat_agent.service",
+      "process_id": "node:1630141",
+      "namespaces": {
+        "time": "time:[4026531834]",
+        "pid": "pid:[4026531836]"
+      },
+      "command": [
+        "node-scheduler"
+      ]
+    },
+    "business-1": {
+      "pid": 1630149,
+      "start_ticks": 38907284,
+      "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+      "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+      "namespaces": {
+        "time": "time:[4026531834]",
+        "pid": "pid:[4026531836]"
+      },
+      "command": [
+        "business-process",
+        "--chain",
+        "--shm-fd",
+        "3",
+        "--shm-init",
+        "--pool-capacity",
+        "16"
+      ],
+      "limits": {
+        "cpu.max": "40000 100000",
+        "cpu.stat": "usage_usec 6545\nuser_usec 2618\nsystem_usec 3927\ncore_sched.force_idle_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.max": "268435456",
+        "memory.current": "1253376",
+        "cgroup.controllers": "cpu memory",
+        "cgroup.subtree_control": ""
+      },
+      "cpu_domains": [
+        "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+      ],
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+      "queue_generation": 2,
+      "pool_capacity": 16,
+      "workers": 1,
+      "shm_mapping": {
+        "time": "2026-12-13T20:59:14.814225852+08:00",
+        "level": "INFO",
+        "msg": "Business SHM mapped",
+        "pid": 1630149,
+        "device": 1,
+        "inode": 581,
+        "initialized": true,
+        "config": {
+          "SlotSize": 64,
+          "SlotCount": 32,
+          "BucketCount": 8,
+          "RingCap": 16
+        },
+        "fd_closed": true,
+        "process": "business-1"
+      }
+    },
+    "business-2": {
+      "pid": 1630157,
+      "start_ticks": 38907297,
+      "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+      "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+      "namespaces": {
+        "time": "time:[4026531834]",
+        "pid": "pid:[4026531836]"
+      },
+      "command": [
+        "business-process",
+        "--chain",
+        "--shm-fd",
+        "3",
+        "--pool-capacity",
+        "1"
+      ],
+      "limits": {
+        "cpu.max": "80000 100000",
+        "cpu.stat": "usage_usec 6232\nuser_usec 3341\nsystem_usec 2890\ncore_sched.force_idle_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.max": "268435456",
+        "memory.current": "1310720",
+        "cgroup.controllers": "cpu memory",
+        "cgroup.subtree_control": ""
+      },
+      "cpu_domains": [
+        "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+      ],
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+      "queue_generation": 3,
+      "pool_capacity": 1,
+      "workers": 1,
+      "shm_mapping": {
+        "time": "2026-12-13T20:59:14.942913861+08:00",
+        "level": "INFO",
+        "msg": "Business SHM mapped",
+        "pid": 1630157,
+        "device": 1,
+        "inode": 581,
+        "initialized": false,
+        "config": {
+          "SlotSize": 64,
+          "SlotCount": 32,
+          "BucketCount": 8,
+          "RingCap": 16
+        },
+        "fd_closed": true,
+        "process": "business-2"
+      }
+    }
+  },
+  "queue_backend": "shared",
+  "unblocked": true,
+  "direct_readable": true,
+  "lock_wait": "futex",
+  "defer_worker_logs": true,
+  "batch_trace": false,
+  "data_backend": "memfd/MAP_SHARED",
+  "shm_pool": {
+    "SlotSize": 64,
+    "SlotCount": 32,
+    "BucketCount": 8,
+    "RingCap": 16,
+    "device": 1,
+    "inode": 581
+  },
+  "registered_outputs": [
+    {
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+      "owner_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+      "pid": 1630149,
+      "start_ticks": 38907284,
+      "node_boot_id": "d005eb62-f597-47d4-b495-312fbf0f2393",
+      "config_digest": "e3328135b869351b6430fa0e37b83f97e042bc9e4f20f8cbb886a6770b294c5f",
+      "queue_generation": 2,
+      "capacity": 64,
+      "queue_state": "ACTIVE",
+      "subscription_state": "SUBSCRIBED"
+    },
+    {
+      "queue_id": "pq://v1/task-output/d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+      "owner_process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+      "pid": 1630157,
+      "start_ticks": 38907297,
+      "node_boot_id": "d005eb62-f597-47d4-b495-312fbf0f2393",
+      "config_digest": "e3328135b869351b6430fa0e37b83f97e042bc9e4f20f8cbb886a6770b294c5f",
+      "queue_generation": 3,
+      "capacity": 64,
+      "queue_state": "ACTIVE",
+      "subscription_state": "SUBSCRIBED"
+    }
+  ],
+  "infrastructure_warmup": {
+    "business-1": [
+      {
+        "local": {
+          "time": "2026-12-13T20:59:15.33042287+08:00",
+          "level": "INFO",
+          "msg": "Chain cached snapshot",
+          "pid": 1630149,
+          "sequence": 5,
+          "sampled_at_monotonic_raw_ns": 389077347260075,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.011939029751036822,
+          "cpu_available": 0.3880609702489632,
+          "memory_available": 266784768,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "monotonic_raw_ns": 389077347287742,
+          "process": "business-1"
+        },
+        "node": {
+          "time": "2026-12-13T20:59:15.330649887+08:00",
+          "level": "INFO",
+          "msg": "Node accepted resource snapshot",
+          "pid": 1630141,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "sequence": 5,
+          "cpu_available": 0.3880609702489632,
+          "memory_available": 266784768,
+          "sampled_at_monotonic_raw_ns": 389077347260075,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "monotonic_raw_ns": 389077347515291,
+          "process": "node"
+        }
+      },
+      {
+        "local": {
+          "time": "2026-12-13T20:59:15.431716641+08:00",
+          "level": "INFO",
+          "msg": "Chain cached snapshot",
+          "pid": 1630149,
+          "sequence": 6,
+          "sampled_at_monotonic_raw_ns": 389077448557281,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.00978317869790334,
+          "cpu_available": 0.3902168213020967,
+          "memory_available": 266403840,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "monotonic_raw_ns": 389077448583418,
+          "process": "business-1"
+        },
+        "node": {
+          "time": "2026-12-13T20:59:15.431936358+08:00",
+          "level": "INFO",
+          "msg": "Node accepted resource snapshot",
+          "pid": 1630141,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "sequence": 6,
+          "cpu_available": 0.3902168213020967,
+          "memory_available": 266403840,
+          "sampled_at_monotonic_raw_ns": 389077448557281,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "monotonic_raw_ns": 389077448803528,
+          "process": "node"
+        }
+      },
+      {
+        "local": {
+          "time": "2026-12-13T20:59:15.532995924+08:00",
+          "level": "INFO",
+          "msg": "Chain cached snapshot",
+          "pid": 1630149,
+          "sequence": 7,
+          "sampled_at_monotonic_raw_ns": 389077549840607,
+          "cpu_limit": 0.4,
+          "cpu_used": 0.01154206158774949,
+          "cpu_available": 0.3884579384122505,
+          "memory_available": 266338304,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "monotonic_raw_ns": 389077549864315,
+          "process": "business-1"
+        },
+        "node": {
+          "time": "2026-12-13T20:59:15.533212132+08:00",
+          "level": "INFO",
+          "msg": "Node accepted resource snapshot",
+          "pid": 1630141,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "sequence": 7,
+          "cpu_available": 0.3884579384122505,
+          "memory_available": 266338304,
+          "sampled_at_monotonic_raw_ns": 389077549840607,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86767"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630149-38907284",
+          "monotonic_raw_ns": 389077550080745,
+          "process": "node"
+        }
+      }
+    ],
+    "business-2": [
+      {
+        "local": {
+          "time": "2026-12-13T20:59:15.357477022+08:00",
+          "level": "INFO",
+          "msg": "Chain cached snapshot",
+          "pid": 1630157,
+          "sequence": 2,
+          "sampled_at_monotonic_raw_ns": 389077374317981,
+          "cpu_limit": 0.8,
+          "cpu_used": 0.014709579820066881,
+          "cpu_available": 0.7852904201799331,
+          "memory_available": 266633216,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "monotonic_raw_ns": 389077374342439,
+          "process": "business-2"
+        },
+        "node": {
+          "time": "2026-12-13T20:59:15.357672773+08:00",
+          "level": "INFO",
+          "msg": "Node accepted resource snapshot",
+          "pid": 1630141,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "sequence": 2,
+          "cpu_available": 0.7852904201799331,
+          "memory_available": 266633216,
+          "sampled_at_monotonic_raw_ns": 389077374317981,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "monotonic_raw_ns": 389077374540011,
+          "process": "node"
+        }
+      },
+      {
+        "local": {
+          "time": "2026-12-13T20:59:15.458788741+08:00",
+          "level": "INFO",
+          "msg": "Chain cached snapshot",
+          "pid": 1630157,
+          "sequence": 3,
+          "sampled_at_monotonic_raw_ns": 389077475578340,
+          "cpu_limit": 0.8,
+          "cpu_used": 0.013549401651707614,
+          "cpu_available": 0.7864505983482925,
+          "memory_available": 266493952,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "monotonic_raw_ns": 389077475655664,
+          "process": "business-2"
+        },
+        "node": {
+          "time": "2026-12-13T20:59:15.458990791+08:00",
+          "level": "INFO",
+          "msg": "Node accepted resource snapshot",
+          "pid": 1630141,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "sequence": 3,
+          "cpu_available": 0.7864505983482925,
+          "memory_available": 266493952,
+          "sampled_at_monotonic_raw_ns": 389077475578340,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "monotonic_raw_ns": 389077475859794,
+          "process": "node"
+        }
+      },
+      {
+        "local": {
+          "time": "2026-12-13T20:59:15.560035289+08:00",
+          "level": "INFO",
+          "msg": "Chain cached snapshot",
+          "pid": 1630157,
+          "sequence": 4,
+          "sampled_at_monotonic_raw_ns": 389077576874446,
+          "cpu_limit": 0.8,
+          "cpu_used": 0.008332091746360229,
+          "cpu_available": 0.7916679082536399,
+          "memory_available": 266375168,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "monotonic_raw_ns": 389077576902974,
+          "process": "business-2"
+        },
+        "node": {
+          "time": "2026-12-13T20:59:15.560267625+08:00",
+          "level": "INFO",
+          "msg": "Node accepted resource snapshot",
+          "pid": 1630141,
+          "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "sequence": 4,
+          "cpu_available": 0.7916679082536399,
+          "memory_available": 266375168,
+          "sampled_at_monotonic_raw_ns": 389077576874446,
+          "cpu_domains": [
+            "cpu:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "memory_domains": [
+            "memory:d005eb62-f597-47d4-b495-312fbf0f2393:v2:29:86812"
+          ],
+          "cgroup": "/ph-perf-fbe08d7/ph-lat-tki6dl7x/pheromone-d005eb62-f597-47d4-b495-312fbf0f2393-1630157-38907297",
+          "monotonic_raw_ns": 389077577137132,
+          "process": "node"
+        }
+      }
+    ]
+  }
+}

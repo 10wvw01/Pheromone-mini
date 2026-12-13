@@ -1,0 +1,17 @@
+package perftrace
+
+import "testing"
+
+func BenchmarkSingleMark(b *testing.B) {
+	originalBuffer, originalMode := buffer, mode
+	defer func() { buffer, mode = originalBuffer, originalMode }()
+	buffer, mode = &recorder{records: make([]Record, 1024)}, "1"
+	r := Record{TaskID: "sample-task", Session: "sample-session"}
+	b.ReportAllocs()
+	for b.Loop() {
+		if buffer.next.Load() == uint64(len(buffer.records)) {
+			buffer.next.Store(0)
+		}
+		Mark("T01", r)
+	}
+}

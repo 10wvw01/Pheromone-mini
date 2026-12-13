@@ -1,0 +1,63 @@
+queue PID=1629367
+node PID=1629374
+business-1 PID=1629383
+Traceback (most recent call last):
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-latency-chain.py", line 320, in main
+    outcome["counts"] = test.run_sessions(args.warmup, args.samples, environment["run_id"])
+                        ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-latency-chain.py", line 180, in run_sessions
+    self.prepare()
+    ~~~~~~~~~~~~^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 366, in prepare
+    registration = self.wait_event("Local registered", name)
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 273, in wait_event
+    return self.wait(lambda: next(iter(self.events(message, process, **fields)), None),
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     f"{message} {process} {fields}")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 267, in wait
+    raise RuntimeError(f"{self.phase}: timed out waiting for {description}")
+RuntimeError: warm: timed out waiting for Local registered business-1 {}
+
+queue PID=1629426
+node PID=1629434
+business-1 PID=1629442
+Traceback (most recent call last):
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-latency-chain.py", line 320, in main
+    outcome["counts"] = test.run_sessions(args.warmup, args.samples, environment["run_id"])
+                        ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-latency-chain.py", line 180, in run_sessions
+    self.prepare()
+    ~~~~~~~~~~~~^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 366, in prepare
+    registration = self.wait_event("Local registered", name)
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 273, in wait_event
+    return self.wait(lambda: next(iter(self.events(message, process, **fields)), None),
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     f"{message} {process} {fields}")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 267, in wait
+    raise RuntimeError(f"{self.phase}: timed out waiting for {description}")
+RuntimeError: warm: timed out waiting for Local registered business-1 {}
+
+queue PID=1629503
+node PID=1629511
+business-1 PID=1629519
+Traceback (most recent call last):
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-latency-chain.py", line 320, in main
+    outcome["counts"] = test.run_sessions(args.warmup, args.samples, environment["run_id"])
+                        ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-latency-chain.py", line 180, in run_sessions
+    self.prepare()
+    ~~~~~~~~~~~~^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 366, in prepare
+    registration = self.wait_event("Local registered", name)
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 273, in wait_event
+    return self.wait(lambda: next(iter(self.events(message, process, **fields)), None),
+           ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     f"{message} {process} {fields}")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/codes/Pheromone-mini/scripts/v07-chain.py", line 267, in wait
+    raise RuntimeError(f"{self.phase}: timed out waiting for {description}")
+RuntimeError: warm: timed out waiting for Local registered business-1 {}
+

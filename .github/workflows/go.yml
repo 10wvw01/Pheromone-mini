@@ -35,3 +35,35 @@ jobs:
           go test ./tests/config -run='^$' -fuzz='^FuzzConfig$' -fuzztime=30s -parallel=4
           go test ./tests/engine -run='^$' -fuzz='^FuzzNotify$' -fuzztime=30s -parallel=4
           go test ./tests/engine -run='^$' -fuzz='^FuzzAdmissionSequence$' -fuzztime=30s -parallel=4
+
+  chain-quota-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Real cgroup quota chain functional smoke
+        run: |
+          set -euo pipefail
+          build=$(mktemp -d)
+          delegated="/sys/fs/cgroup/pheromone-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sudo mkdir "$delegated"
+          trap 'sudo rmdir "$delegated"; rm -rf "$build"' EXIT
+          bash scripts/v07.sh build "$build"
+          sudo env PATH="$PATH" GOMAXPROCS=2 PHEROMONE_V07_BUILD="$build" \
+            bash scripts/v07.sh e2e --chain --delegated-path "$delegated" \
+            --rounds 3 --results "$RUNNER_TEMP/chain-quota-functional" --queue-backend shared
+          sudo env PATH="$PATH" GOMAXPROCS=2 PHEROMONE_V07_BUILD="$build" \
+            bash scripts/v07.sh latency-chain --delegated-path "$delegated" \
+            --rounds 1 --warmup 1 --samples 5 --unblocked --direct-readable \
+            --results "$RUNNER_TEMP/chain-quota-unblocked" --queue-backend shared
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chain-quota-evidence
+          path: |
+            ${{ runner.temp }}/chain-quota-functional
+            ${{ runner.temp }}/chain-quota-unblocked

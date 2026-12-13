@@ -2,7 +2,12 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"triggerEngine/internal/contract"
+	"triggerEngine/internal/resource"
+)
 
 // TestChainSum 验证链路求和负载的计算结果。
 // 参数：t 为测试上下文，用于断言及清理。
@@ -19,5 +24,33 @@ func TestChainSum(t *testing.T) {
 	}
 	if result != 800040010 {
 		t.Fatalf("chain result = %d, want 800040010", result)
+	}
+}
+
+// TestChainQuotaAdmission covers the CPU routing matrix without a fixture override.
+// Real cgroup evidence is checked separately by the Linux E2E controller.
+func TestChainQuotaAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		available float64
+		required  float64
+		want      string
+	}{
+		{"A-P1", 0.4, 0.2, ""},
+		{"B-P1-idle", 0.4, 0.6, "cpu"},
+		{"B-P1-busy", 0.3, 0.6, "cpu"},
+		{"B-P2", 0.8, 0.6, ""},
+		{"B-P2-insufficient", 0.5, 0.6, "cpu"},
+		{"C-P2", 0.8, 0.2, ""},
+		{"C-P1", 0.4, 0.2, ""},
+		{"D-P1", 0.4, 0.2, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := resource.Evaluate(contract.ResourceSpec{CPUCores: tc.required, MemoryMB: 8},
+				resource.Snapshot{CPUAvailable: tc.available, MemoryAvailable: 256 * 1024 * 1024})
+			if err != nil || got != tc.want {
+				t.Fatalf("Evaluate = %q, %v; want %q", got, err, tc.want)
+			}
+		})
 	}
 }

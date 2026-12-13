@@ -129,7 +129,7 @@ class LatencyRound(ChainRound):
             for snapshot in snapshots[-3:]:
                 at = snapshot["sampled_at_monotonic_raw_ns"]
                 report = reports.get(at)
-                if (not report or snapshot["cpu_limit"] != 0.4 or snapshot["cpu_available"] < base["CPU_NEED"]
+                if (not report or snapshot["cpu_limit"] != base["CPU_LIMIT"][name] or snapshot["cpu_available"] < base["minimum_available"](name)
                         or snapshot["memory_available"] < base["MEMORY_NEED"]
                         or snapshot["cpu_domains"] != self.result["processes"][name]["cpu_domains"]
                         or report["cpu_available"] != snapshot["cpu_available"]):
@@ -226,7 +226,7 @@ class LatencyRound(ChainRound):
         super().close()
         self.result["cleanup"].update(load_starts=self.load_counts["Chain CPU load started"],
                                       load_stops=self.load_counts["Chain CPU load stopped"])
-        need(self.result["cleanup"]["load_starts"] == self.result["cleanup"]["load_stops"],
+        need(self.result["cleanup"]["load_starts"] == self.result["cleanup"]["load_stops"] == 0,
              self.result["cleanup"])
 
     # 归档本轮采样证据。
@@ -255,7 +255,7 @@ def main():
     parser.add_argument("--queue-backend", choices=("shared", "rpc"), default="shared",
                         help="Queue data plane for all processes (default: shared)")
     parser.add_argument("--trace-mode", choices=("1", "detail"), default="1")
-    parser.add_argument("--unblocked", action="store_true", help="measure A to D with fixture state and no controller barriers")
+    parser.add_argument("--unblocked", action="store_true", help="measure A to D with real cgroup quotas and no controller barriers")
     parser.add_argument("--direct-readable", action="store_true", help="wake shared queue consumers directly")
     parser.add_argument("--lock-wait", choices=("futex", "timer"), default="futex")
     parser.add_argument("--capacity", type=int, default=131072)

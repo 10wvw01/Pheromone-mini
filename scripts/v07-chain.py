@@ -25,8 +25,19 @@ CGROUP_ROOT = pathlib.Path("/sys/fs/cgroup")
 SHM = pathlib.Path("/dev/shm")
 MI_B = 1024 * 1024
 CPU_NEED = 0.2
+B_CPU_NEED = 0.6
 MEMORY_NEED = 8 * MI_B
-CPU_MAX, MEMORY_MAX = "40000 100000", str(256 * MI_B)
+CPU_LIMIT = {"business-1": 0.4, "business-2": 0.8}
+CPU_MAX = {"business-1": "40000 100000", "business-2": "80000 100000"}
+MEMORY_MAX = str(256 * MI_B)
+
+
+def cpu_need(fn):
+    return B_CPU_NEED if fn == "B" else CPU_NEED
+
+
+def minimum_available(name):
+    return B_CPU_NEED if name == "business-2" else CPU_NEED
 SHM_CONFIG = dict(SlotSize=64, SlotCount=32, BucketCount=8, RingCap=16)
 ROLES = {"queue": "queue-process", "node": "node-scheduler",
          "business-1": "business-process", "business-2": "business-process"}
@@ -130,7 +141,7 @@ def preflight(delegated):
                 continue
             domain = describe_domain(path)
             quota, period = domain.get("cpu.max", "max 100000").split()
-            need(quota == "max" or int(quota) / int(period) >= 1, (path, domain))
+            need(quota == "max" or int(quota) / int(period) >= 1.2, (path, domain))
             if domain.get("memory.max", "max") != "max":
                 headroom = int(domain["memory.max"]) - int(domain["memory.current"])
                 need(headroom >= 512 * MI_B, (path, domain))
@@ -274,7 +285,7 @@ class ChainRound:
     # 筛选指定进程提交的资源快照。
     # 参数：name 为角色、套接字或输出的名称；after 为只纳入此位置或时刻之后的记录；busy 为是否选取负载状态下的记录。
     # 返回：筛选指定进程提交的资源快照所得的结果。
-    def snapshots(self, name, after=0, busy=False):
+    def snapshots(self, name, after=0):
         """Require a fresh Local cache update also accepted by Node for this leaf."""
         process = self.result["processes"][name]
         node = {r["sampled_at_monotonic_raw_ns"]: r for r in self.events(
@@ -285,13 +296,10 @@ class ChainRound:
         snapshot = latest[-1]
         at = snapshot["sampled_at_monotonic_raw_ns"]
         if (at <= after or raw() - at > 150_000_000 or at not in node
-                or snapshot["cpu_limit"] != 0.4 or snapshot["memory_available"] < MEMORY_NEED
+                or not math.isclose(snapshot["cpu_limit"], CPU_LIMIT[name]) or snapshot["memory_available"] < MEMORY_NEED
                 or snapshot["cpu_domains"] != process["cpu_domains"]):
             return None
-        if busy:
-            enough = 0.25 <= snapshot["cpu_used"] <= 0.35 and snapshot["cpu_available"] < CPU_NEED
-        else:
-            enough = snapshot["cpu_available"] >= CPU_NEED
+        enough = snapshot["cpu_available"] >= minimum_available(name)
         if enough and node[at]["cpu_available"] == snapshot["cpu_available"]:
             return {"local": snapshot, "node": node[at]}
         return None
@@ -362,8 +370,12 @@ class ChainRound:
             leaf = self.leaf_parent / ("pheromone-" + registration["process_id"])
             actual = identify_process(process["pid"])
             need(CGROUP_ROOT / actual["cgroup"].lstrip("/") == leaf, actual)
+            # Node creates every leaf with the default 400m. Set the P2 test quota
+            # once, before any session, and wait for fresh Local/Node samples below.
+            if name == "business-2":
+                (leaf / "cpu.max").write_text(CPU_MAX[name] + "\n")
             limits = describe_domain(leaf)
-            need(limits["cpu.max"] == CPU_MAX and limits["memory.max"] == MEMORY_MAX, limits)
+            need(limits["cpu.max"] == CPU_MAX[name] and limits["memory.max"] == MEMORY_MAX, limits)
             need(read(leaf / "cgroup.procs").split() == [str(process["pid"])], "business leaf membership")
             process.update(actual, limits=limits, cpu_domains=cpu_domains(leaf),
                            process_id=registration["process_id"], queue_id=registration["queue_id"],
@@ -387,16 +399,11 @@ class ChainRound:
         self.phase = "A-local"
         self.control("business-1", "submit", app_name="chain", bucket="input", key="ready", session_id=self.session, values=[10])
         self.wait_event("Chain barrier reached", "business-1", gate="a-output")
-        # 先在来源进程制造 CPU 压力，验证 B 因资源条件转发。
+        # P1 has a real 400m limit, so B (600m) must fail admission even when idle.
         self.phase = "B-cpu"
-        self.control("business-1", "start-load")
-        started = self.wait_event("Chain CPU load started", "business-1")["monotonic_raw_ns"]
-        gates["B"] = self.wait(lambda: self.ready_pair(after=started + 100_000_000, busy=True),
-                               "post-load local and Node snapshots (P1 0.25–0.35 cores used; P2 eligible)")
+        gates["B"] = self.wait(self.ready_pair, "fresh Local/Node quota snapshots")
         self.control("business-1", "release", gate="a-output")
         self.wait_event("Chain barrier reached", "business-2", gate="b-output")
-        self.control("business-1", "stop-load")
-        stopped = self.wait_event("Chain CPU load stopped", "business-1")["monotonic_raw_ns"]
 
         # 保持执行屏障并占满来源侧任务池，验证 C 因池容量转发。
         self.phase = "C-full"
@@ -409,8 +416,7 @@ class ChainRound:
                                              queue_length=0, available_slots=16)
         gates["C_pool_P2"] = self.wait_event("Chain Pool inspected", "business-2", queue_capacity=1,
                                              queue_length=1, available_slots=0)
-        gates["C"] = self.wait(lambda: self.ready_pair(after=stopped + 100_000_000),
-                               "post-load P1 recovery and both current Node reports")
+        gates["C"] = self.wait(self.ready_pair, "both current Node reports")
         self.control("business-2", "release", gate="b-output")
         self.wait_event("Chain barrier reached", "business-2", gate="b-worker")
         self.wait_event("Chain Worker calculated", "business-1", func_name="C", session_id=self.session)
@@ -442,8 +448,8 @@ class ChainRound:
     # 取得两侧业务进程符合条件的就绪快照。
     # 参数：after 为只纳入此位置或时刻之后的记录；busy 为是否选取负载状态下的记录。
     # 返回：取得两侧业务进程符合条件的就绪快照所得的结果。
-    def ready_pair(self, after=0, busy=False):
-        first = self.snapshots("business-1", after=after, busy=busy)
+    def ready_pair(self, after=0):
+        first = self.snapshots("business-1", after=after)
         second = self.snapshots("business-2")
         return {"business-1": first, "business-2": second} if first and second else None
 
@@ -509,7 +515,7 @@ class ChainRound:
         self.result["cleanup"] = result
         need(all(value == 0 for value in result["exit_codes"].values())
              and all(result[key] for key in ("cgroup_removed", "sockets_removed", "shm_removed", "memfd_closed"))
-             and result["load_starts"] == result["load_stops"], result)
+             and result["load_starts"] == result["load_stops"] == 0, result)
 
     # Info 模式只用控制事件核对业务结果、路由原因和结算。内部阶段由 perftrace 离线校验。
     def validate_performance(self, *, require_info=True):
@@ -536,17 +542,14 @@ class ChainRound:
                 ack = self.one("Local acknowledged forwarded task", task["execution"], task_id=task["task_id"])
                 need(ack["final_state"] == "ACKED" and ack["queue_id"] == self.result["processes"][task["execution"]]["queue_id"], ack)
                 task.update(dispatch="cross-process", reason=reason, output_ack=ack)
-                if fn == "B" and getattr(self, "unblocked", False):
-                    need(refusal["source"] == "chain-fixture" and refusal["cpu_available"] < CPU_NEED, refusal)
+                if fn == "B":
+                    limits = describe_domain(self.leaves[task["source"]])
+                    need(limits["cpu.max"] == CPU_MAX[task["source"]]
+                         and refusal["source"].startswith("procfs+cgroup(v2 CPU")
+                         and 0 <= refusal["cpu_available"] <= CPU_LIMIT[task["source"]] < B_CPU_NEED,
+                         (refusal, limits))
                     task["cpu_snapshot_source"] = refusal["source"]
-                elif fn == "B":
-                    # Info 拒绝日志使用墙上时钟。用同轮负载窗口及独立 cpu.stat 取证。
-                    gate = self.result["gates"]["B"][task["source"]]["local"]
-                    samples = [r for r in self.samples if r["process"] == task["source"] and r["phase"] == "B-cpu"
-                               and 0 <= gate["monotonic_raw_ns"] - r["monotonic_raw_ns"] < 200_000_000
-                               and r["cpu_used_cores"] is not None and r["cpu_used_cores"] > 0.2]
-                    need(refusal["cpu_available"] < CPU_NEED and samples, (refusal, samples))
-                    task["cpu_stat_evidence"] = samples[-1]
+                    task["cpu_quota_evidence"] = limits
         need(not self.events("RESOURCE_PROBE_FAILED", session_id=session)
              and not any(self.events("Local rejected forwarded task", task_id=t["task_id"]) for t in tasks.values()),
              "unexpected probe failure or forwarded rejection")
@@ -659,7 +662,7 @@ class ChainRound:
             task_id, src, dst = task["task_id"], task["source"], task["execution"]
             source = self.one("Resource admission", src, role="source", task_id=task_id)
             need(source["error"] is None and source["sampled_at_monotonic_raw_ns"] > 0
-                 and source["cpu_limit"] == 0.4 and source["memory_available"] >= MEMORY_NEED
+                 and math.isclose(source["cpu_limit"], CPU_LIMIT[src]) and source["memory_available"] >= MEMORY_NEED
                  and source["cpu_domains"] == self.result["processes"][src]["cpu_domains"], source)
             pools = self.events("Chain Pool.TryEnqueue", src, task_id=task_id)
             input_writes = self.events("Queue Input written", "queue", task_id=task_id)
@@ -670,14 +673,12 @@ class ChainRound:
             timeline.append(source)
             if fn == "B":
                 refusal = self.one("RESOURCE_INSUFFICIENT", src, task_id=task_id, dimension="cpu")
+                limits = describe_domain(self.leaves[src])
                 need(not source["passed"] and source["dimension"] == "cpu" and not pools
-                     and 0.25 <= source["cpu_used"] <= 0.35 and source["cpu_available"] < CPU_NEED
-                     and math.isclose(source["cpu_used"] + source["cpu_available"], 0.4), (source, pools))
-                relevant = [r for r in self.samples if r["process"] == src and r["phase"] == "B-cpu"
-                            and 0 <= source["monotonic_raw_ns"] - r["monotonic_raw_ns"] < 200_000_000
-                            and r["cpu_used_cores"] is not None and r["cpu_used_cores"] > 0.2]
-                need(relevant, "no independent cpu.stat counter delta corroborates B's CPU refusal")
-                task["cpu_stat_evidence"] = relevant[-1]
+                     and 0 <= source["cpu_available"] <= CPU_LIMIT[src] < B_CPU_NEED
+                     and refusal["source"].startswith("procfs+cgroup(v2 CPU")
+                     and limits["cpu.max"] == CPU_MAX[src], (source, refusal, limits))
+                task["cpu_quota_evidence"] = limits
                 task["reason"] = refusal["msg"]
             else:
                 need(source["passed"] and source["dimension"] == "" and source["cpu_available"] >= CPU_NEED, source)
@@ -722,15 +723,16 @@ class ChainRound:
                  and transfer["source_delivery_id"] == receive["delivery_id"]
                  and transfer["transfer_id"] == confirmed["transfer_id"]
                  and transfer["status"] == confirmed["status"] == "COMMITTED", (write, selected, transfer, confirmed, output, ack))
-            need(target["passed"] and target["error"] is None and target["cpu_available"] >= CPU_NEED
+            need(target["passed"] and target["error"] is None and target["cpu_available"] >= cpu_need(fn)
+                 and math.isclose(target["cpu_limit"], CPU_LIMIT[dst])
                  and target["memory_available"] >= MEMORY_NEED and target["cpu_domains"] == target_info["cpu_domains"]
-                 and report["cpu_available_cores"] >= CPU_NEED and report["memory_available_bytes"] >= MEMORY_NEED
+                 and report["cpu_available_cores"] >= cpu_need(fn) and report["memory_available_bytes"] >= MEMORY_NEED
                  and report["cpu_resource_domain_ids"] == target_info["cpu_domains"]
                  and enqueue["result"] == "Accepted" and ack["final_state"] == "ACKED"
                  and local_ack["delivery_id"] == output["delivery_id"], (target, report, enqueue, local_ack, ack))
             if fn == "C":
                 need(report["sampled_at_monotonic_raw_ns"] >= self.result["gates"]["C"][dst]["node"]["sampled_at_monotonic_raw_ns"],
-                     "Node selected P1 using a report older than its recovery gate")
+                     "Node selected P1 using a report older than its resource gate")
             ordered(source, *pools, write, receive, selected, transfer, output, target, enqueue, ack, local_ack)
             ordered(enqueue, timeline[0])
             timeline.extend([write, receive, selected, transfer, confirmed, output, target, enqueue, ack, local_ack])

@@ -152,7 +152,6 @@ type chainFixture struct {
 	probe     *resource.Linux
 	pool      *chainPool
 	active    atomic.Pointer[chainSession]
-	latest    atomic.Pointer[resource.Snapshot]
 	unblocked bool
 	pending   func() int
 	load      chan bool
@@ -160,7 +159,6 @@ type chainFixture struct {
 
 type chainSession struct {
 	id          string
-	busyCPU     resource.Snapshot
 	release     map[string]chan struct{}
 	released    map[string]bool
 	submitted   bool
@@ -207,9 +205,6 @@ func (f *chainFixture) run(ctx context.Context) error {
 		defer workers.Done()
 		for update := range updates {
 			s := update.Snapshot
-			if f.unblocked {
-				f.latest.Store(&s)
-			}
 			ipc.ControlEvent(f.log, "Chain cached snapshot", "sequence", update.Sequence,
 				"sampled_at_monotonic_raw_ns", update.SampledAtMonotonicRawNS, "cpu_limit", s.CPULimit,
 				"cpu_used", s.CPUUsed, "cpu_available", s.CPUAvailable, "memory_available", s.MemoryAvailable,
@@ -286,17 +281,6 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 					break
 				}
 				session = newChainSession(cmd.SessionID)
-				if f.unblocked {
-					snapshot := f.latest.Load()
-					if snapshot == nil {
-						err = errors.New("missing resource snapshot for unblocked chain")
-						break
-					}
-					session.busyCPU = *snapshot
-					session.busyCPU.CPUUsed = snapshot.CPULimit
-					session.busyCPU.CPUAvailable = 0
-					session.busyCPU.Source = "chain-fixture"
-				}
 				f.active.Store(session)
 				ipc.ControlEvent(f.log, "Chain session ready", "session_id", session.id)
 			case "submit":

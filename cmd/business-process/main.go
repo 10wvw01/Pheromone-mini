@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
-	"time"
 
 	"triggerEngine/api"
 	"triggerEngine/internal/config"
@@ -132,16 +131,6 @@ func run(ctx context.Context, capacity int, chain bool, shmFD int, shmInit bool)
 		fixture = newChainFixture(dataPool, logger, probe, capacity)
 		deps.Pool, deps.Logger, deps.Probe = fixture.pool, logger, probe
 		fixture.unblocked = os.Getenv("PHEROMONE_CHAIN_UNBLOCKED") == "1"
-		if fixture.unblocked {
-			deps.SourceSnapshot = func(task contract.TaskInvocation) (resource.Snapshot, bool) {
-				session := fixture.active.Load()
-				if task.AppName != "chain" || task.FuncName != "B" || session.id != task.SessionID {
-					return resource.Snapshot{}, false
-				}
-				age := time.Since(session.busyCPU.SampleTime)
-				return session.busyCPU, age >= 0 && age <= 200*time.Millisecond
-			}
-		}
 	} else {
 		pool = taskPool{tasks: make(chan contract.TaskInvocation, capacity)}
 		deps.Pool = pool

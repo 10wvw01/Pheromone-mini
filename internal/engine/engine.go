@@ -55,12 +55,10 @@ type Runtime struct {
 
 // Dependencies 支持内部配置与测试替换。Pool 省略时使用进程级下游。
 type Dependencies struct {
-	Pool  contract.TaskPool
-	Probe resource.Probe
-	// SourceSnapshot optionally supplies a fixture snapshot for a source invocation.
-	SourceSnapshot func(contract.TaskInvocation) (resource.Snapshot, bool)
-	Clock          timing.Clock
-	Logger         *slog.Logger
+	Pool   contract.TaskPool
+	Probe  resource.Probe
+	Clock  timing.Clock
+	Logger *slog.Logger
 	// ReadConfig 可由集成方提供，用于读取指定路径的配置。
 	ReadConfig func(string) ([]byte, error)
 	// AppConfigPaths lists the deployment manifest's required app.json files.

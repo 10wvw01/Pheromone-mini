@@ -20,7 +20,6 @@ type taskLogFields struct {
 type router struct {
 	pool              contract.TaskPool
 	probe             resource.Probe
-	sourceSnapshot    func(contract.TaskInvocation) (resource.Snapshot, bool)
 	log               *slog.Logger
 	checkUnboundLevel bool
 	ctx               context.Context
@@ -33,7 +32,7 @@ type router struct {
 func newRouter(d Dependencies) *router {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &router{
-		pool: d.Pool, probe: d.Probe, sourceSnapshot: d.SourceSnapshot, log: d.Logger, checkUnboundLevel: canCheckUnboundLevel(d.Logger.Handler()),
+		pool: d.Pool, probe: d.Probe, log: d.Logger, checkUnboundLevel: canCheckUnboundLevel(d.Logger.Handler()),
 		ctx: ctx, cancel: cancel,
 	}
 }
@@ -119,15 +118,7 @@ func (r *router) admit(ctx context.Context, task contract.TaskInvocation, fn con
 		probeCtx = context.WithValue(ctx, perftrace.ScopeKey, record)
 	}
 	perftrace.Detail("D02.start", record)
-	var snapshot resource.Snapshot
-	var err error
-	var injected bool
-	if role == "source" && r.sourceSnapshot != nil {
-		snapshot, injected = r.sourceSnapshot(task)
-	}
-	if !injected {
-		snapshot, err = r.probe.Read(probeCtx, domain, fn)
-	}
+	snapshot, err := r.probe.Read(probeCtx, domain, fn)
 	perftrace.Detail("D02.end", record)
 	if err == nil {
 		err = ctx.Err()

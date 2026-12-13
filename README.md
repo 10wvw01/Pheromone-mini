@@ -56,4 +56,6 @@ python3 -B scripts/v07-latency-analyze.py "$RESULTS_DIR"
 - [ABCD 样例介绍 HTML](docs/Pheromone-mini%20V0.7%20%E7%AB%AF%E5%88%B0%E7%AB%AF%E8%B7%A8%E8%BF%9B%E7%A8%8B%E8%B0%83%E5%BA%A6%E6%A0%B7%E4%BE%8B%E4%BB%8B%E7%BB%8D.html)
 - [最新时延拆解](docs/V0.7.0-latency-breakdown.md)
 
+性能验收目标为单次跨进程调度 T05→T21 严格小于1ms，整链 A.T01→D.T25 仅作观测。2026-12-13 [真实资源准入复测](test-results/chain-real-linux-20261213/README.md)：B/C 跨进程 P50 698.706/684.328 µs，达标率93.50%/89.53%，P95/P99 尚未达标；3000 条正式链均通过功能校验。
+
 2026-12-12 [正式实验](test-results/chain-e2e-linux-20261212/README.md)：最新无屏障 Mean 2272.204 µs，P50 2191.641 µs，300条正式链均通过功能检查，但均超过1ms。上一版扣除控制等待的 Mean 为4859.860 µs；相同场景新版扣控制等待为2304.887 µs。历史数据保留在 test-results，不代表当前实现；历史设计和过程文档可在 [清理前 Git 快照](https://github.com/10wvw01/Pheromone-mini/tree/0e654b2e25fe49e6a45f735fdcf45d000ecf93e7/docs) 查阅。

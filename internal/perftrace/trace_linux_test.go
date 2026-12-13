@@ -51,3 +51,48 @@ func BenchmarkTrace(b *testing.B) {
 		})
 	}
 }
+
+// TestSaveBatch verifies identical records, skipped zero timestamps and
+// overflow accounting in both recording modes.
+func TestSaveBatch(t *testing.T) {
+	originalBuffer, originalBatch := buffer, batchEnabled
+	defer func() { buffer, batchEnabled = originalBuffer, originalBatch }()
+	for _, enabled := range []bool{false, true} {
+		buffer = &recorder{records: make([]Record, 2)}
+		batchEnabled = enabled
+		SaveBatch(Record{TaskID: "task"}, Stamp{1, "T01"}, Stamp{0, "skip"}, Stamp{2, "T02"}, Stamp{3, "T03"})
+		if buffer.next.Load() != 3 || buffer.active.Load() != 0 ||
+			buffer.records[0].At != 1 || buffer.records[0].Stage != "T01" ||
+			buffer.records[1].At != 2 || buffer.records[1].Stage != "T02" ||
+			buffer.records[1].TaskID != "task" {
+			t.Fatalf("incorrect batch (enabled=%v): %+v", enabled, buffer.records)
+		}
+		buffer.stopped.Store(true)
+		SaveBatch(Record{}, Stamp{4, "late"})
+		if buffer.next.Load() != 3 {
+			t.Fatal("recorded after stop")
+		}
+	}
+}
+
+func BenchmarkSaveBatch(b *testing.B) {
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+	}{{"individual", false}, {"batch", true}} {
+		b.Run(tc.name, func(b *testing.B) {
+			originalBuffer, originalBatch := buffer, batchEnabled
+			defer func() { buffer, batchEnabled = originalBuffer, originalBatch }()
+			buffer = &recorder{records: make([]Record, 1024)}
+			batchEnabled = tc.enabled
+			r := Record{TaskID: "task", Session: "session"}
+			b.ReportAllocs()
+			for b.Loop() {
+				if buffer.next.Load() > 1018 {
+					buffer.next.Store(0)
+				}
+				SaveBatch(r, Stamp{1, "start"}, Stamp{2, "lock"}, Stamp{3, "acquired"}, Stamp{4, "T21"}, Stamp{5, "signal"})
+			}
+		})
+	}
+}

@@ -60,6 +60,7 @@ type recorder struct {
 }
 
 var mode = os.Getenv("PHEROMONE_PERF_TRACE")
+var batchEnabled = os.Getenv("PHEROMONE_PERF_BATCH") == "1"
 var output = os.Getenv("PHEROMONE_PERF_FILE")
 var buffer = newRecorder()
 var processID atomic.Pointer[string]
@@ -131,6 +132,51 @@ func Save(at uint64, stage string, r Record) {
 		if index < uint64(len(buffer.records)) {
 			r.At, r.Stage = at, stage
 			buffer.records[index] = r
+		}
+	}
+	buffer.active.Add(-1)
+}
+
+// Stamp holds a previously captured boundary; batching never moves that boundary.
+type Stamp struct {
+	At    uint64
+	Stage string
+}
+
+// SaveBatch reserves consecutive slots once for several observations of the
+// same record. Zero timestamps are skipped exactly as in Save. The old
+// individual path remains available for matched benchmark comparisons.
+func SaveBatch(r Record, stamps ...Stamp) {
+	if buffer == nil || buffer.stopped.Load() {
+		return
+	}
+	if !batchEnabled {
+		for _, s := range stamps {
+			Save(s.At, s.Stage, r)
+		}
+		return
+	}
+	var count uint64
+	for _, s := range stamps {
+		if s.At != 0 {
+			count++
+		}
+	}
+	if count == 0 {
+		return
+	}
+	buffer.active.Add(1)
+	if !buffer.stopped.Load() {
+		index := buffer.next.Add(count) - count
+		for _, s := range stamps {
+			if s.At == 0 {
+				continue
+			}
+			if index < uint64(len(buffer.records)) {
+				r.At, r.Stage = s.At, s.Stage
+				buffer.records[index] = r
+			}
+			index++
 		}
 	}
 	buffer.active.Add(-1)

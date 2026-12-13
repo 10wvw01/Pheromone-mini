@@ -60,6 +60,12 @@ jobs:
             bash scripts/v07.sh latency-chain --delegated-path "$delegated" \
             --rounds 1 --warmup 1 --samples 5 --unblocked --direct-readable \
             --results "$RUNNER_TEMP/chain-quota-unblocked" --queue-backend shared
+          sudo env PATH="$PATH" GOMAXPROCS=2 PHEROMONE_V07_BUILD="$build" \
+            bash scripts/v07.sh latency-chain --delegated-path "$delegated" \
+            --rounds 1 --warmup 1 --samples 5 --unblocked --direct-readable \
+            --defer-worker-logs --batch-trace \
+            --results "$RUNNER_TEMP/chain-low-noise" --queue-backend shared
+          python3 -B scripts/v07-latency-analyze.py "$RUNNER_TEMP/chain-low-noise"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -67,3 +73,4 @@ jobs:
           path: |
             ${{ runner.temp }}/chain-quota-functional
             ${{ runner.temp }}/chain-quota-unblocked
+            ${{ runner.temp }}/chain-low-noise

@@ -92,11 +92,12 @@ func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueRes
 			record.WakeID, record.WakeState = 0, "coalesced"
 		}
 	}
-	perftrace.Save(started, "task_queue.enqueue_start", record)
-	perftrace.Save(lockRequested, "D03.lock_request", record)
-	perftrace.Save(lockAcquired, "D03.lock_acquired", record)
-	perftrace.Save(appended, "T21", record)
-	perftrace.Save(signaled, "D03.signaled", record)
+	perftrace.SaveBatch(record,
+		perftrace.Stamp{At: started, Stage: "task_queue.enqueue_start"},
+		perftrace.Stamp{At: lockRequested, Stage: "D03.lock_request"},
+		perftrace.Stamp{At: lockAcquired, Stage: "D03.lock_acquired"},
+		perftrace.Stamp{At: appended, Stage: "T21"},
+		perftrace.Stamp{At: signaled, Stage: "D03.signaled"})
 	trace := ipc.Trace
 	if strings.HasPrefix(task.TaskID, chainPlaceholder+":") {
 		trace = ipc.ControlEvent
@@ -145,16 +146,28 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 	return contract.TaskInvocation{}, false
 }
 
+// chainWorkerEvidence contains the original logical event timestamps, not
+// timestamps from the later JSON export. Only the single worker appends.
+type chainWorkerEvidence struct {
+	task                       contract.TaskInvocation
+	started, calculated, ended uint64
+	input, output              int64
+	outputRef                  string
+}
+
 type chainFixture struct {
-	sdk       *shm.DataSdk
-	sequence  atomic.Uint64
-	log       *slog.Logger
-	probe     *resource.Linux
-	pool      *chainPool
-	active    atomic.Pointer[chainSession]
-	unblocked bool
-	pending   func() int
-	load      chan bool
+	sdk                 *shm.DataSdk
+	sequence            atomic.Uint64
+	log                 *slog.Logger
+	probe               *resource.Linux
+	pool                *chainPool
+	active              atomic.Pointer[chainSession]
+	unblocked           bool
+	pending             func() int
+	load                chan bool
+	deferWorkerLogs     bool
+	workerEvidence      [4]chainWorkerEvidence
+	workerEvidenceCount int
 }
 
 type chainSession struct {
@@ -274,7 +287,7 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 			switch cmd.Action {
 			case "begin":
 				f.pool.mu.Lock()
-				idle := !f.pool.busy && len(f.pool.tasks) == 0
+				idle := !f.pool.busy && len(f.pool.tasks) == 0 && f.workerEvidenceCount == 0
 				f.pool.mu.Unlock()
 				if !idle || session.loadRunning || cmd.SessionID == "" || cmd.SessionID == session.id || f.pending() != 0 {
 					err = fmt.Errorf("invalid session transition to %q", cmd.SessionID)
@@ -349,6 +362,27 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 						"alloc_fail", stats.AllocFail, "ring_full", stats.RingFull, "double_free", stats.DoubleFree,
 						"stale_refs_rejected", len(cmd.Refs))
 				}
+			case "flush-worker-evidence":
+				if !f.deferWorkerLogs {
+					err = fmt.Errorf("deferred worker evidence not enabled")
+					break
+				}
+				f.pool.mu.Lock()
+				if f.pool.busy || len(f.pool.tasks) != 0 {
+					f.pool.mu.Unlock()
+					break // controller retries after the measured chain has ended
+				}
+				count := f.workerEvidenceCount
+				rows := f.workerEvidence
+				f.workerEvidence = [4]chainWorkerEvidence{}
+				f.workerEvidenceCount = 0
+				f.pool.mu.Unlock()
+				if count > 0 {
+					for i := 0; i < count; i++ {
+						f.exportWorkerEvidence(rows[i])
+					}
+					ipc.ControlEvent(f.log, "Chain Worker evidence flushed", "session_id", session.id, "count", count)
+				}
 			case "inspect-pool":
 				f.pool.mu.Lock()
 				length, capacity, busy := len(f.pool.tasks), cap(f.pool.tasks), f.pool.busy
@@ -405,8 +439,15 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 		ipc.ControlEvent(f.log, "Chain placeholder drained", "task_id", task.TaskID, "session_id", task.SessionID)
 		return nil
 	}
-	log := f.log.With("task_id", task.TaskID, "func_name", task.FuncName, "session_id", task.SessionID, "data_addr", task.DataAddr)
-	ipc.ControlEvent(log, "Chain Worker started")
+	var evidence chainWorkerEvidence
+	log := f.log
+	if f.deferWorkerLogs {
+		evidence.task = task
+		evidence.started = perftrace.Now()
+	} else {
+		log = f.log.With("task_id", task.TaskID, "func_name", task.FuncName, "session_id", task.SessionID, "data_addr", task.DataAddr)
+		ipc.ControlEvent(log, "Chain Worker started")
+	}
 	record := perftrace.Task(task)
 	perftrace.Detail("worker.read_start", record)
 	ref, err := shm.ParseObjRef(task.DataAddr)
@@ -441,8 +482,14 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	}
 	perftrace.Mark("T23", record)
 	result = input + chainSum(chainSumLimit)
-	perftrace.Mark("T24", record)
-	ipc.ControlEvent(log, "Chain Worker calculated", "input", input, "output", result)
+	if f.deferWorkerLogs {
+		evidence.calculated = perftrace.Now()
+		perftrace.Save(evidence.calculated, "T24", record)
+		evidence.input, evidence.output = input, result
+	} else {
+		perftrace.Mark("T24", record)
+		ipc.ControlEvent(log, "Chain Worker calculated", "input", input, "output", result)
+	}
 	if gate != "" && !f.unblocked {
 		if err := f.barrier(ctx, gate, log, task); err != nil {
 			return err
@@ -464,8 +511,36 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 			return err
 		}
 	}
-	ipc.ControlEvent(log, "Chain Worker finished", "input", input, "output", result, "output_data_addr", outputRef.String())
+	if f.deferWorkerLogs {
+		evidence.ended = perftrace.Now()
+		evidence.outputRef = outputRef.String()
+		if evidence.started == 0 || evidence.calculated == 0 || evidence.ended == 0 ||
+			f.workerEvidenceCount >= len(f.workerEvidence) {
+			return fmt.Errorf("invalid or full deferred worker evidence")
+		}
+		f.workerEvidence[f.workerEvidenceCount] = evidence
+		f.workerEvidenceCount++
+		if task.FuncName == "D" {
+			// D.T25 is already recorded; only this terminal notification is
+			// needed to let the controller drain both workers' evidence.
+			ipc.ControlEvent(f.log, "Chain terminal completed", "session_id", task.SessionID, "task_id", task.TaskID)
+		}
+	} else {
+		ipc.ControlEvent(log, "Chain Worker finished", "input", input, "output", result, "output_data_addr", outputRef.String())
+	}
 	return nil
+}
+
+// exportWorkerEvidence runs in the control goroutine after D.T25 and worker
+// quiescence. The wall-clock log time is export time; monotonic_raw_ns is
+// the original event time used by the existing acceptance controller.
+func (f *chainFixture) exportWorkerEvidence(e chainWorkerEvidence) {
+	log := f.log.With("task_id", e.task.TaskID, "func_name", e.task.FuncName, "session_id", e.task.SessionID,
+		"data_addr", e.task.DataAddr, "deferred", true)
+	log.Info("Chain Worker started", "monotonic_raw_ns", e.started)
+	log.Info("Chain Worker calculated", "monotonic_raw_ns", e.calculated, "input", e.input, "output", e.output)
+	log.Info("Chain Worker finished", "monotonic_raw_ns", e.ended, "input", e.input, "output", e.output,
+		"output_data_addr", e.outputRef)
 }
 
 // publish 将任务产出发布为后续数据就绪事件。

@@ -131,6 +131,10 @@ func run(ctx context.Context, capacity int, chain bool, shmFD int, shmInit bool)
 		fixture = newChainFixture(dataPool, logger, probe, capacity)
 		deps.Pool, deps.Logger, deps.Probe = fixture.pool, logger, probe
 		fixture.unblocked = os.Getenv("PHEROMONE_CHAIN_UNBLOCKED") == "1"
+		fixture.deferWorkerLogs = os.Getenv("PHEROMONE_CHAIN_DEFER_WORKER_LOGS") == "1"
+		if fixture.deferWorkerLogs && (!fixture.unblocked || !perftrace.Enabled()) {
+			return fmt.Errorf("deferred worker logs require unblocked chain and PerfTrace")
+		}
 	} else {
 		pool = taskPool{tasks: make(chan contract.TaskInvocation, capacity)}
 		deps.Pool = pool

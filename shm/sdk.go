@@ -162,11 +162,11 @@ func notifyReady(ref ObjRef, opts PutOptions, start uint64) error {
 			perftrace.Save(committed, "T25", output)
 		}
 		if trace.FinalOutput {
-			perftrace.Save(start, "data_sdk.put_start", record)
-			perftrace.Save(committed, "data_sdk.committed", record)
+			perftrace.SaveBatch(record, perftrace.Stamp{At: start, Stage: "data_sdk.put_start"},
+				perftrace.Stamp{At: committed, Stage: "data_sdk.committed"})
 		} else {
-			perftrace.Save(start, "T01", record)
-			perftrace.Save(committed, "T02", record)
+			perftrace.SaveBatch(record, perftrace.Stamp{At: start, Stage: "T01"},
+				perftrace.Stamp{At: committed, Stage: "T02"})
 		}
 		if trace.Logger != nil && trace.Logger.Enabled(context.Background(), slog.LevelDebug) {
 			log = trace.Logger.With("session_id", opts.SessionID, "producer_task_id", trace.ProducerTaskID,

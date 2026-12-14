@@ -135,7 +135,7 @@ def load_one(root, condition, output_rows):
                      (folder, key, "invalid T03 execution context", ctx))
                 if previous is None:
                     need(ctx["previous_t03_ns"] == 0 and ctx["previous_context_end_ns"] == 0 and
-                         ctx["previous_sequence"] == 0,
+                         ctx.get("previous_sequence", 0) == 0,
                          (folder, key, "first operation unexpectedly has previous state", ctx))
                 else:
                     prev_ctx = previous["publisher_context"]
@@ -198,9 +198,9 @@ def load_one(root, condition, output_rows):
                     "preceding_gap_ns": ctx3["preceding_gap_ns"],
                     "preceding_gap_net_ns": ctx3["preceding_gap_net_ns"],
                     "injected_delay_ns": injected, "context_capture_ns": ctx3["t03_context_capture_ns"],
-                    "previous_bucket": ctx3["previous_bucket"],
-                    "previous_session_id": ctx3["previous_session_id"],
-                    "previous_sequence": ctx3["previous_sequence"],
+                    "previous_bucket": ctx3.get("previous_bucket", ""),
+                    "previous_session_id": ctx3.get("previous_session_id", ""),
+                    "previous_sequence": ctx3.get("previous_sequence", 0),
                     "previous_tid": ctx3["previous_t03_tid"], "previous_cpu": ctx3["previous_t03_cpu"],
                     "t01_tid": ctx3["t01_tid"], "t01_cpu": ctx3["t01_cpu"],
                     "t03_tid": ctx3["t03_tid"], "t03_cpu": ctx3["t03_cpu"],

@@ -21,7 +21,7 @@ jobs:
             gofmt -d api cmd internal tests examples mockpool testsupport shm
             exit 1
           fi
-          python3 -m py_compile scripts/v07-e2e.py scripts/v07-chain.py scripts/v07-latency-chain.py
+          python3 -m py_compile scripts/v07-e2e.py scripts/v07-chain.py scripts/v07-latency-chain.py scripts/v07-ready-context.py
           go mod verify
           go build ./...
           go run ./examples
@@ -84,3 +84,31 @@ jobs:
             ${{ runner.temp }}/chain-quota-unblocked
             ${{ runner.temp }}/chain-low-noise
             ${{ runner.temp }}/chain-main-noise
+
+  ready-context-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Verify real control/worker context and chain swap
+        run: |
+          set -euo pipefail
+          build=$(mktemp -d)
+          delegated="/sys/fs/cgroup/pheromone-ready-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sudo mkdir "$delegated"
+          trap 'sudo rmdir "$delegated"; rm -rf "$build"' EXIT
+          bash scripts/v07.sh build "$build"
+          sudo env PATH="$PATH" GOMAXPROCS=2 python3 -B scripts/v07-ready-context.py "$build" \
+            --delegated-path "$delegated" --results "$RUNNER_TEMP/ready-context" \
+            --warmup 1 --samples 2 --rounds 1 --idle-ms 50 --prewarm 8
+          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/ready-context"
+          cat "$RUNNER_TEMP/ready-context/summary-us.csv"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ready-context-evidence
+          path: ${{ runner.temp }}/ready-context

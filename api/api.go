@@ -60,18 +60,22 @@ func TriggerInit(appJSONPath string) error {
 // 参数：event 为待匹配的就绪事件，含应用、桶、键、会话和数据地址；sourceFunction 为生产数据的函数身份，外部 Actor 使用零值。
 // 返回：操作失败原因，成功时为 nil。
 func EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) error {
-	return eventTriggerNotify(event, sourceFunction, nil)
+	at := perftrace.Now()
+	record := perftrace.Event(event)
+	perftrace.Save(at, "T03", record)
+	err := wiring.Instance().Notify(event, sourceFunction)
+	record.Result = "ok"
+	if err != nil {
+		record.Result = "error"
+	}
+	perftrace.Mark("D01.return", record)
+	return err
 }
 
 // EventTriggerNotifyWithPublisherContext is an experiment-only diagnostic entry.
-// It preserves the T03 timestamp boundary and correlates the publisher's prior T03
-// with this operation's T01/T03 without changing the event or notification protocol.
+// It records T03 before collecting the publisher's OS context, so context sampling
+// does not enter the measured T02→T03 interval or change the normal API path.
 func EventTriggerNotifyWithPublisherContext(event DataReadyEvent, sourceFunction FunctionIdentity,
-	operation *perftrace.PublisherOperation) error {
-	return eventTriggerNotify(event, sourceFunction, operation)
-}
-
-func eventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity,
 	operation *perftrace.PublisherOperation) error {
 	at := perftrace.Now()
 	record := perftrace.Event(event)

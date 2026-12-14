@@ -1,0 +1,54 @@
+glibc clock_gettime prefix f30f1efa488b0555651100488b80080300004885c07411554889e5ffd0
+glibc target 0x7ffc84534e40 __vdso_clock_gettime 0x7ffc84534e40
+
+/lib/x86_64-linux-gnu/libc.so.6:     file format elf64-x86-64
+
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .plt.sec:
+
+Disassembly of section .text:
+
+00000000000ec950 <__clock_gettime@@GLIBC_PRIVATE>:
+   ec950:	f3 0f 1e fa          	endbr64
+   ec954:	48 8b 05 55 65 11 00 	mov    0x116555(%rip),%rax        # 202eb0 <_rtld_global_ro@GLIBC_PRIVATE>
+   ec95b:	48 8b 80 08 03 00 00 	mov    0x308(%rax),%rax
+   ec962:	48 85 c0             	test   %rax,%rax
+   ec965:	74 11                	je     ec978 <__clock_gettime@@GLIBC_PRIVATE+0x28>
+   ec967:	55                   	push   %rbp
+   ec968:	48 89 e5             	mov    %rsp,%rbp
+   ec96b:	ff d0                	call   *%rax
+   ec96d:	85 c0                	test   %eax,%eax
+   ec96f:	75 1f                	jne    ec990 <__clock_gettime@@GLIBC_PRIVATE+0x40>
+   ec971:	31 c0                	xor    %eax,%eax
+   ec973:	5d                   	pop    %rbp
+   ec974:	c3                   	ret
+   ec975:	0f 1f 00             	nopl   (%rax)
+   ec978:	b8 e4 00 00 00       	mov    $0xe4,%eax
+   ec97d:	0f 05                	syscall
+   ec97f:	85 c0                	test   %eax,%eax
+   ec981:	75 25                	jne    ec9a8 <__clock_gettime@@GLIBC_PRIVATE+0x58>
+   ec983:	31 c0                	xor    %eax,%eax
+   ec985:	c3                   	ret
+   ec986:	66 2e 0f 1f 84 00 00 	cs nopw 0x0(%rax,%rax,1)
+   ec98d:	00 00 00
+   ec990:	48 8b 15 61 64 11 00 	mov    0x116461(%rip),%rdx        # 202df8 <_IO_wfile_jumps@@GLIBC_2.2.5+0xbd0>
+   ec997:	f7 d8                	neg    %eax
+   ec999:	64 89 02             	mov    %eax,%fs:(%rdx)
+   ec99c:	b8 ff ff ff ff       	mov    $0xffffffff,%eax
+   ec9a1:	5d                   	pop    %rbp
+   ec9a2:	c3                   	ret
+   ec9a3:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   ec9a8:	83 f8 da             	cmp    $0xffffffda,%eax
+   ec9ab:	74 12                	je     ec9bf <__clock_gettime@@GLIBC_PRIVATE+0x6f>
+   ec9ad:	48 8b 15 44 64 11 00 	mov    0x116444(%rip),%rdx        # 202df8 <_IO_wfile_jumps@@GLIBC_2.2.5+0xbd0>
+   ec9b4:	f7 d8                	neg    %eax
+   ec9b6:	64 89 02             	mov    %eax,%fs:(%rdx)
+   ec9b9:	b8 ff ff ff ff       	mov    $0xffffffff,%eax
+   ec9be:	c3                   	ret
+   ec9bf:	48 8b 05 32 64 11 00 	mov    0x116432(%rip),%rax        # 202df8 <_IO_wfile_jumps@@GLIBC_2.2.5+0xbd0>
+   ec9c6:	64 c7 00 26 00 00 00 	movl   $0x26,%fs:(%rax)
+   ec9cd:	eb ea                	jmp    ec9b9 <__clock_gettime@@GLIBC_PRIVATE+0x69>

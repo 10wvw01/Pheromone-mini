@@ -1,0 +1,35 @@
+/tmp/tmp.6ncisWMvwB/new: go1.24.13
+	path	triggerEngine/internal/perftrace.test
+	mod	triggerEngine	(devel)
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+=== RUN   TestRawClockDomain
+--- PASS: TestRawClockDomain (0.01s)
+PASS
+300
+/tmp/tmp.6ncisWMvwB/libc: go1.24.13
+	path	triggerEngine/internal/perftrace.test
+	mod	triggerEngine	(devel)
+	build	-buildmode=exe
+	build	-compiler=gc
+	build	-tags=perftrace_vdso
+	build	CGO_ENABLED=1
+	build	CGO_CFLAGS=
+	build	CGO_CPPFLAGS=
+	build	CGO_CXXFLAGS=
+	build	CGO_LDFLAGS=
+	build	GOARCH=amd64
+	build	GOOS=linux
+	build	GOAMD64=v1
+=== RUN   TestRawClockDomain
+--- PASS: TestRawClockDomain (0.01s)
+PASS
+200

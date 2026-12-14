@@ -1,0 +1,191 @@
+{
+  "case": "E2E-CHAIN-01",
+  "os_release": {
+    "NAME": "Ubuntu",
+    "ID": "ubuntu",
+    "PRETTY_NAME": "Ubuntu 24.04.4 LTS",
+    "VERSION_ID": "24.04",
+    "VERSION": "24.04.4 LTS (Noble Numbat)",
+    "VERSION_CODENAME": "noble",
+    "ID_LIKE": "debian",
+    "HOME_URL": "https://www.ubuntu.com/",
+    "SUPPORT_URL": "https://help.ubuntu.com/",
+    "BUG_REPORT_URL": "https://bugs.launchpad.net/ubuntu/",
+    "PRIVACY_POLICY_URL": "https://www.ubuntu.com/legal/terms-and-policies/privacy-policy",
+    "UBUNTU_CODENAME": "noble",
+    "LOGO": "ubuntu-logo"
+  },
+  "kernel": "6.8.0-138-generic",
+  "architecture": "x86_64",
+  "cpu_model": "AMD EPYC 9754 128-Core Processor",
+  "logical_cpus": 2,
+  "allowed_cpus": [
+    0,
+    1
+  ],
+  "memory_bytes": {
+    "MemTotal": 3837673472,
+    "MemAvailable": 3060350976
+  },
+  "go": "go version go1.24.13 linux/amd64",
+  "commit": "de7be041907fd52bf1db4593adbd3b30a26e3bd3",
+  "git_status": [
+    "?? test-results/noise-de7be04/"
+  ],
+  "cgroup_version": 2,
+  "delegated_path": "/sys/fs/cgroup/noise-1848692",
+  "ancestor_domains": {
+    "/sys/fs/cgroup/noise-1848692": {
+      "cpu.max": "max 100000",
+      "cpu.stat": "usage_usec 25200565\nuser_usec 14159578\nsystem_usec 11040986\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.max": "max",
+      "memory.current": "8192",
+      "cgroup.controllers": "cpu memory pids",
+      "cgroup.subtree_control": "cpu memory"
+    },
+    "/sys/fs/cgroup": {
+      "cpu.stat": "usage_usec 14389554000\nuser_usec 9625313000\nsystem_usec 4764241000\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "cpuset.cpus.effective": "0-1",
+      "cgroup.controllers": "cpuset cpu io memory hugetlb pids rdma misc",
+      "cgroup.subtree_control": "cpu memory pids"
+    },
+    "/sys/fs/cgroup/system.slice/tat_agent.service": {
+      "cpu.stat": "usage_usec 5248405160\nuser_usec 4642733156\nsystem_usec 605672004\ncore_sched.force_idle_usec 0",
+      "memory.max": "max",
+      "memory.current": "2796904448",
+      "cgroup.controllers": "memory pids",
+      "cgroup.subtree_control": ""
+    },
+    "/sys/fs/cgroup/system.slice": {
+      "cpu.max": "max 100000",
+      "cpu.stat": "usage_usec 11456234404\nuser_usec 8015537733\nsystem_usec 3440696671\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.max": "max",
+      "memory.current": "3101208576",
+      "cgroup.controllers": "cpu memory pids",
+      "cgroup.subtree_control": "memory pids"
+    }
+  },
+  "clock": "CLOCK_MONOTONIC_RAW",
+  "clock_unit": "ns",
+  "boot_id": "d005eb62-f597-47d4-b495-312fbf0f2393",
+  "namespaces": {
+    "time": "time:[4026531834]",
+    "pid": "pid:[4026531836]"
+  },
+  "go_env": {
+    "GOMAXPROCS": "2",
+    "GOGC": null,
+    "GOMEMLIMIT": null,
+    "GODEBUG": null
+  },
+  "shm_pool": {
+    "SlotSize": 64,
+    "SlotCount": 32,
+    "BucketCount": 8,
+    "RingCap": 16
+  },
+  "payload_bytes": 8,
+  "data_backend": "memfd/MAP_SHARED",
+  "requested_cpu_max": {
+    "business-1": "40000 100000",
+    "business-2": "80000 100000"
+  },
+  "requested_memory_max": "268435456",
+  "pool_capacities": {
+    "business-1": 16,
+    "business-2": 1
+  },
+  "run_id": "622512b481f549bca3ae3036d2f8a89c",
+  "started": "2026-12-14T04:42:53.635534+00:00",
+  "log_level": "INFO",
+  "mode": "main",
+  "queue_backend": "shared",
+  "capacity": 131072,
+  "unblocked": true,
+  "direct_readable": true,
+  "lock_wait": "futex",
+  "defer_worker_logs": true,
+  "batch_trace": true,
+  "defer_diagnostics": true,
+  "binaries": {
+    "business-process": {
+      "sha256": "1cc37f088ba9fa11caccbecb02c28656a4b39ad63f3c0519b729efcba0c33907",
+      "go_build_info": [
+        "/tmp/tmp.Srks30HGVb/new/business-process: go1.24.13",
+        "\tpath\ttriggerEngine/cmd/business-process",
+        "\tmod\ttriggerEngine\tv0.0.0-20261214042150-de7be041907f+dirty\t",
+        "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+        "\tbuild\t-buildmode=exe",
+        "\tbuild\t-compiler=gc",
+        "\tbuild\tCGO_ENABLED=1",
+        "\tbuild\tCGO_CFLAGS=",
+        "\tbuild\tCGO_CPPFLAGS=",
+        "\tbuild\tCGO_CXXFLAGS=",
+        "\tbuild\tCGO_LDFLAGS=",
+        "\tbuild\tGOARCH=amd64",
+        "\tbuild\tGOOS=linux",
+        "\tbuild\tGOAMD64=v1",
+        "\tbuild\tvcs=git",
+        "\tbuild\tvcs.revision=de7be041907fd52bf1db4593adbd3b30a26e3bd3",
+        "\tbuild\tvcs.time=2026-12-14T04:21:50Z",
+        "\tbuild\tvcs.modified=true"
+      ]
+    },
+    "node-scheduler": {
+      "sha256": "4bd50f5d9fe7aa9f2d5e332727bef09896f2ddb46162eda274261987162cd084",
+      "go_build_info": [
+        "/tmp/tmp.Srks30HGVb/new/node-scheduler: go1.24.13",
+        "\tpath\ttriggerEngine/cmd/node-scheduler",
+        "\tmod\ttriggerEngine\tv0.0.0-20261214042150-de7be041907f+dirty\t",
+        "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+        "\tbuild\t-buildmode=exe",
+        "\tbuild\t-compiler=gc",
+        "\tbuild\tCGO_ENABLED=1",
+        "\tbuild\tCGO_CFLAGS=",
+        "\tbuild\tCGO_CPPFLAGS=",
+        "\tbuild\tCGO_CXXFLAGS=",
+        "\tbuild\tCGO_LDFLAGS=",
+        "\tbuild\tGOARCH=amd64",
+        "\tbuild\tGOOS=linux",
+        "\tbuild\tGOAMD64=v1",
+        "\tbuild\tvcs=git",
+        "\tbuild\tvcs.revision=de7be041907fd52bf1db4593adbd3b30a26e3bd3",
+        "\tbuild\tvcs.time=2026-12-14T04:21:50Z",
+        "\tbuild\tvcs.modified=true"
+      ]
+    },
+    "queue-process": {
+      "sha256": "ba28e1eb61cdfb248f0d1527d7215c9541b58df2f5d5d366cbcfccac7d782a71",
+      "go_build_info": [
+        "/tmp/tmp.Srks30HGVb/new/queue-process: go1.24.13",
+        "\tpath\ttriggerEngine/cmd/queue-process",
+        "\tmod\ttriggerEngine\tv0.0.0-20261214042150-de7be041907f+dirty\t",
+        "\tdep\tgopkg.in/yaml.v3\tv3.0.1\th1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=",
+        "\tbuild\t-buildmode=exe",
+        "\tbuild\t-compiler=gc",
+        "\tbuild\tCGO_ENABLED=1",
+        "\tbuild\tCGO_CFLAGS=",
+        "\tbuild\tCGO_CPPFLAGS=",
+        "\tbuild\tCGO_CXXFLAGS=",
+        "\tbuild\tCGO_LDFLAGS=",
+        "\tbuild\tGOARCH=amd64",
+        "\tbuild\tGOOS=linux",
+        "\tbuild\tGOAMD64=v1",
+        "\tbuild\tvcs=git",
+        "\tbuild\tvcs.revision=de7be041907fd52bf1db4593adbd3b30a26e3bd3",
+        "\tbuild\tvcs.time=2026-12-14T04:21:50Z",
+        "\tbuild\tvcs.modified=true"
+      ]
+    }
+  },
+  "planned": {
+    "warmup": 100,
+    "samples": 300,
+    "rounds": 3
+  },
+  "data_abi": 1,
+  "governors": {},
+  "loadavg_before": "0.31 0.41 0.22 1/257 1851163",
+  "finished": "2026-12-14T04:44:55.024247+00:00",
+  "loadavg_after": "0.91 0.63 0.32 2/256 1851826"
+}

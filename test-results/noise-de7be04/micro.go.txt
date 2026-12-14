@@ -1,0 +1,31 @@
+package perftrace
+
+import "testing"
+
+func BenchmarkCapture(b *testing.B) {
+	for _, m := range []string{"1", "main"} {
+		for _, op := range []string{"Mark", "Save", "SaveBatch"} {
+			b.Run(m+"/"+op, func(b *testing.B) {
+				old, prev, batch := buffer, mode, batchEnabled
+				defer func() { buffer, mode, batchEnabled = old, prev, batch }()
+				buffer, mode, batchEnabled = &recorder{records: make([]Record, 1024)}, m, true
+				r := Record{TaskID: "sample-task", Session: "sample-session"}
+				b.ReportAllocs()
+				for b.Loop() {
+					if buffer.next.Load() > 1019 {
+						buffer.next.Store(0)
+					}
+					switch op {
+					case "Mark":
+						Mark("T01", r)
+					case "Save":
+						Save(1, "T01", r)
+					case "SaveBatch":
+						SaveBatch(r, Stamp{1, "T01"}, Stamp{2, "T02"}, Stamp{3, "T03"}, Stamp{4, "T04"}, Stamp{5, "T05"})
+					}
+				}
+				if buffer.next.Load() == 0 { b.Fatal("no records") }
+			})
+		}
+	}
+}

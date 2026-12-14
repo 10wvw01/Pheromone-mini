@@ -1,0 +1,33 @@
+{
+  "git": "399da35b2a217d88367447c19b2368375b7f3af7",
+  "worktree": "M cmd/business-process/main.go\n M scripts/v07-latency-overhead-summary.py\n M scripts/v07-latency-overhead.py\n?? cmd/business-process/inproc_a_linux.go\n?? scripts/v07-inproc-a.py\n?? scripts/v07-overhead-build.py\n?? scripts/v07-overhead-check.py\n?? scripts/v07_overhead.py\n?? test-results/inproc-a/\n?? testsupport/inproc-a/",
+  "parameters": {
+    "warmup": 50,
+    "samples": 100,
+    "rounds": 3
+  },
+  "trace": {
+    "PHEROMONE_PERF_TRACE": "detail",
+    "PHEROMONE_PERF_BATCH": "1",
+    "PHEROMONE_PERF_ROLE": "business-process",
+    "PHEROMONE_PERF_CAPACITY": "16384",
+    "PHEROMONE_LOG_LEVEL": "info",
+    "GOMAXPROCS": "2"
+  },
+  "workers": 1,
+  "pool": 16,
+  "cpu": 1.8,
+  "memory_mib": 8,
+  "target": {
+    "cpu": 2,
+    "bytes": 4294967296
+  },
+  "rounds": [
+    "round-01",
+    "round-02",
+    "round-03"
+  ],
+  "status": "PASS",
+  "go": "go version go1.24.13 linux/amd64",
+  "sha256": "742b8494ba5bf2383e7768f8621a3b39904b9a1f6626310bf51608260d3a3f1f"
+}

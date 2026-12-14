@@ -1,0 +1,118 @@
+{
+  "kernel": "Linux-6.8.0-138-generic-x86_64-with-glibc2.39",
+  "git": "399da35b2a217d88367447c19b2368375b7f3af7",
+  "go": "go version go1.24.13 linux/amd64",
+  "gomaxprocs": 2,
+  "load": [
+    0.12890625,
+    0.1123046875,
+    0.08984375
+  ],
+  "online_cpu": 2,
+  "affinity": [
+    0,
+    1
+  ],
+  "cgroup_v2": {
+    "/sys/fs/cgroup/system.slice/tat_agent.service": {
+      "cpu.max": null,
+      "memory.max": "max",
+      "cgroup.controllers": "memory pids",
+      "cpuset.cpus.effective": null
+    },
+    "/sys/fs/cgroup/system.slice": {
+      "cpu.max": "max 100000",
+      "memory.max": "max",
+      "cgroup.controllers": "cpu memory pids",
+      "cpuset.cpus.effective": null
+    },
+    "/sys/fs/cgroup": {
+      "cpu.max": null,
+      "memory.max": null,
+      "cgroup.controllers": "cpuset cpu io memory hugetlb pids rdma misc",
+      "cpuset.cpus.effective": "0-1"
+    }
+  },
+  "leaf": "/sys/fs/cgroup/system.slice/tat_agent.service",
+  "quota_cores": null,
+  "memory_max": null,
+  "block_bytes": 134217728,
+  "online_blocks": 32,
+  "vm_bytes": 4294967296,
+  "proc_bytes": {
+    "MemTotal": 3837673472,
+    "MemAvailable": 3040608256
+  },
+  "effective_cpu": 2,
+  "effective_bytes": 4294967296,
+  "usable_bytes": 3837673472,
+  "passed": true,
+  "process": {
+    "pid": 1934747,
+    "exit": 0,
+    "shm_inode": 697,
+    "user_s": 0.015818,
+    "system_s": 0.009491,
+    "peak_rss_kib": 29028,
+    "cpu_stat_before": {
+      "/sys/fs/cgroup/system.slice/tat_agent.service": {
+        "usage_usec": 5925962661,
+        "user_usec": 5214538472,
+        "system_usec": 711424188,
+        "core_sched.force_idle_usec": 0
+      },
+      "/sys/fs/cgroup/system.slice": {
+        "usage_usec": 12406972668,
+        "user_usec": 8739796405,
+        "system_usec": 3667176262,
+        "core_sched.force_idle_usec": 0,
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      },
+      "/sys/fs/cgroup": {
+        "usage_usec": 15512821000,
+        "user_usec": 10428356000,
+        "system_usec": 5084465000,
+        "core_sched.force_idle_usec": 0,
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    },
+    "cpu_stat_delta": {
+      "/sys/fs/cgroup/system.slice/tat_agent.service": {
+        "usage_usec": 37433,
+        "user_usec": 27197,
+        "system_usec": 10236,
+        "core_sched.force_idle_usec": 0
+      },
+      "/sys/fs/cgroup/system.slice": {
+        "usage_usec": 37667,
+        "user_usec": 27200,
+        "system_usec": 10468,
+        "core_sched.force_idle_usec": 0,
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      },
+      "/sys/fs/cgroup": {
+        "usage_usec": 69000,
+        "user_usec": 57000,
+        "system_usec": 12000,
+        "core_sched.force_idle_usec": 0,
+        "nr_periods": 0,
+        "nr_throttled": 0,
+        "throttled_usec": 0,
+        "nr_bursts": 0,
+        "burst_usec": 0
+      }
+    }
+  }
+}

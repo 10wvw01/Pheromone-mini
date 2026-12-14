@@ -71,6 +71,7 @@ func mainExit() int {
 		}
 	}()
 	capacity := flag.Int("pool-capacity", 16, "Task Pool capacity; zero always returns NoCapacity")
+	inproc := flag.String("inproc-a", "", "Run one in-process Task A round with this session prefix")
 	chain := flag.Bool("chain", false, "Run the synchronized E2E chain fixture")
 	shmFD := flag.Int("shm-fd", -1, "Inherited business data SHM descriptor")
 	shmInit := flag.Bool("shm-init", false, "Initialize the inherited business data SHM descriptor")
@@ -79,13 +80,17 @@ func mainExit() int {
 		log.Print(err)
 		return 1
 	}
+	if *inproc != "" && (*chain || *capacity != 16 || !*shmInit || !perftrace.Detailed()) {
+		log.Print("inproc-a requires detail trace, --shm-init, capacity 16 and no --chain")
+		return 1
+	}
 	if *capacity < 0 || (*chain && *capacity == 0) {
 		log.Print("invalid Task Pool capacity")
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *capacity, *chain, *shmFD, *shmInit); err != nil {
+	if err := run(ctx, *capacity, *chain, *shmFD, *shmInit, *inproc); err != nil {
 		log.Print(err)
 		return 1
 	}
@@ -95,13 +100,13 @@ func mainExit() int {
 // run 初始化运行时和共享数据池并选择任务消费模式。
 // 参数：ctx 为控制等待、取消和截止时间的上下文；capacity 为允许容纳的最大条目数；chain 为是否成功、命中或满足该函数所述条件；shmFD 为共享数据池使用的文件描述符；shmInit 为是否初始化文件描述符指向的共享区。
 // 返回：操作失败原因，成功时为 nil。
-func run(ctx context.Context, capacity int, chain bool, shmFD int, shmInit bool) error {
+func run(ctx context.Context, capacity int, chain bool, shmFD int, shmInit bool, inproc string) error {
 	cfg, err := config.LoadNodeSchedulerConfig(os.Getenv("PHEROMONE_NODE_CONFIG"))
 	if err != nil {
 		return err
 	}
 	dataConfig := batchDataConfig
-	if chain {
+	if chain || inproc != "" {
 		dataConfig = chainDataConfig
 	}
 	if shmFD < 0 {
@@ -123,6 +128,9 @@ func run(ctx context.Context, capacity int, chain bool, shmFD int, shmInit bool)
 	logger := slog.Default()
 	logger.Info("Business SHM mapped", "device", fdStat.Dev, "inode", fdStat.Ino,
 		"initialized", shmInit, "config", dataPool.Config(), "fd_closed", true)
+	if inproc != "" {
+		return runInprocA(ctx, dataPool, cfg.AppConfigPaths, inproc)
+	}
 	deps := engine.Dependencies{Logger: logger, AppConfigPaths: cfg.AppConfigPaths, NodeConfig: &cfg}
 	var fixture *chainFixture
 	var pool taskPool

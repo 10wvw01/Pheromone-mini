@@ -1,0 +1,2243 @@
+{
+  "mode": "main",
+  "queue_backend": "shared",
+  "groups": {
+    "tasks": {
+      "A": {
+        "data_write": {
+          "n": 300,
+          "mean": 3296.1466666666665,
+          "p50": 2690,
+          "p95": 3299,
+          "p99": 32047,
+          "min": 1530,
+          "max": 45276,
+          "mean_share_pct": 3.61430977832708,
+          "mean_share_denominator": "from_data_write"
+        },
+        "ready_notice": {
+          "n": 300,
+          "mean": 12342.226666666667,
+          "p50": 5280,
+          "p95": 41496,
+          "p99": 87782,
+          "min": 2299,
+          "max": 123828,
+          "mean_share_pct": 13.53356966144182,
+          "mean_share_denominator": "from_data_write"
+        },
+        "trigger_match": {
+          "n": 300,
+          "mean": 8048.556666666666,
+          "p50": 4990,
+          "p95": 26597,
+          "p99": 52144,
+          "min": 3270,
+          "max": 72953,
+          "mean_share_pct": 10.652050638209754,
+          "mean_share_denominator": "task_e2e"
+        },
+        "task_build": {
+          "n": 300,
+          "mean": 10247.713333333333,
+          "p50": 6339,
+          "p95": 32938,
+          "p99": 42916,
+          "min": 2139,
+          "max": 60684,
+          "mean_share_pct": 13.562575983916446,
+          "mean_share_denominator": "task_e2e"
+        },
+        "dispatch_enqueue": {
+          "n": 300,
+          "mean": 17952.57,
+          "p50": 11949,
+          "p95": 41726,
+          "p99": 62463,
+          "min": 8329,
+          "max": 113131,
+          "mean_share_pct": 23.759748815336906,
+          "mean_share_denominator": "task_e2e"
+        },
+        "worker_wait": {
+          "n": 300,
+          "mean": 16275.86,
+          "p50": 10419,
+          "p95": 42456,
+          "p99": 62875,
+          "min": 5069,
+          "max": 117800,
+          "mean_share_pct": 21.54066773468029,
+          "mean_share_denominator": "task_e2e"
+        },
+        "data_read": {
+          "n": 300,
+          "mean": 5215.746666666667,
+          "p50": 3550,
+          "p95": 19779,
+          "p99": 31847,
+          "min": 2570,
+          "max": 49905,
+          "mean_share_pct": 6.902901962472824,
+          "mean_share_denominator": "task_e2e"
+        },
+        "function": {
+          "n": 300,
+          "mean": 17818.306666666667,
+          "p50": 13379,
+          "p95": 40766,
+          "p99": 55955,
+          "min": 6710,
+          "max": 147996,
+          "mean_share_pct": 23.58205486538379,
+          "mean_share_denominator": "task_e2e"
+        },
+        "output_with_control": {
+          "n": 300,
+          "mean": 5278.393333333333,
+          "p50": 2989,
+          "p95": 19218,
+          "p99": 39846,
+          "min": 1870,
+          "max": 130388,
+          "mean_share_pct": 5.471225584825388,
+          "mean_share_denominator": "through_output"
+        },
+        "schedule": {
+          "n": 300,
+          "mean": 36248.84,
+          "p50": 33967,
+          "p95": 65985,
+          "p99": 81773,
+          "min": 14649,
+          "max": 124170,
+          "mean_share_pct": 47.9743754374631,
+          "mean_share_denominator": "task_e2e"
+        },
+        "before_run": {
+          "n": 300,
+          "mean": 52524.7,
+          "p50": 49656,
+          "p95": 85202,
+          "p99": 137618,
+          "min": 19718,
+          "max": 147157,
+          "mean_share_pct": 69.5150431721434,
+          "mean_share_denominator": "task_e2e"
+        },
+        "task_e2e": {
+          "n": 300,
+          "mean": 75558.75333333333,
+          "p50": 69764,
+          "p95": 122179,
+          "p99": 156626,
+          "min": 33597,
+          "max": 187203
+        },
+        "from_data_write": {
+          "n": 300,
+          "mean": 91197.12666666666,
+          "p50": 85953,
+          "p95": 143847,
+          "p99": 220930,
+          "min": 37726,
+          "max": 236288
+        },
+        "through_output": {
+          "n": 300,
+          "mean": 96475.52,
+          "p50": 89781,
+          "p95": 157976,
+          "p99": 224169,
+          "min": 40436,
+          "max": 241028,
+          "mean_share_pct": 100.0,
+          "mean_share_denominator": "through_output"
+        },
+        "source_probe_to_admission": {
+          "n": 300,
+          "mean": 12933.86,
+          "p50": 9199,
+          "p95": 30567,
+          "p99": 50496,
+          "min": 6110,
+          "max": 110630,
+          "mean_share_pct": 72.04461533919657,
+          "mean_share_denominator": "dispatch_enqueue"
+        },
+        "local_admission_to_pool": {
+          "n": 300,
+          "mean": 5018.71,
+          "p50": 2500,
+          "p95": 20198,
+          "p99": 43535,
+          "min": 1370,
+          "max": 56655,
+          "mean_share_pct": 27.95538466080344,
+          "mean_share_denominator": "dispatch_enqueue"
+        },
+        "a_b_output_gate": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "through_output"
+        }
+      },
+      "B": {
+        "data_write": {
+          "n": 300,
+          "mean": 1001.5066666666667,
+          "p50": 880,
+          "p95": 1140,
+          "p99": 1309,
+          "min": 440,
+          "max": 22978,
+          "mean_share_pct": 0.10750381394479384,
+          "mean_share_denominator": "from_data_write"
+        },
+        "ready_notice": {
+          "n": 300,
+          "mean": 4720.413333333333,
+          "p50": 1950,
+          "p95": 18669,
+          "p99": 42316,
+          "min": 1100,
+          "max": 72224,
+          "mean_share_pct": 0.5066990102204586,
+          "mean_share_denominator": "from_data_write"
+        },
+        "trigger_match": {
+          "n": 300,
+          "mean": 4521.796666666667,
+          "p50": 3440,
+          "p95": 8189,
+          "p99": 30327,
+          "min": 2360,
+          "max": 52936,
+          "mean_share_pct": 0.4883787189487774,
+          "mean_share_denominator": "task_e2e"
+        },
+        "task_build": {
+          "n": 300,
+          "mean": 3147.7466666666664,
+          "p50": 1910,
+          "p95": 6310,
+          "p99": 32328,
+          "min": 920,
+          "max": 52915,
+          "mean_share_pct": 0.3399738196930462,
+          "mean_share_denominator": "task_e2e"
+        },
+        "dispatch_enqueue": {
+          "n": 300,
+          "mean": 755370.21,
+          "p50": 682989,
+          "p95": 1263165,
+          "p99": 1571767,
+          "min": 483756,
+          "max": 2753561,
+          "mean_share_pct": 81.5841053206437,
+          "mean_share_denominator": "task_e2e"
+        },
+        "worker_wait": {
+          "n": 300,
+          "mean": 140479.16333333333,
+          "p50": 92862,
+          "p95": 354728,
+          "p99": 525702,
+          "min": 4220,
+          "max": 608205,
+          "mean_share_pct": 15.172516343664883,
+          "mean_share_denominator": "task_e2e"
+        },
+        "data_read": {
+          "n": 300,
+          "mean": 4448.75,
+          "p50": 3059,
+          "p95": 10599,
+          "p99": 46085,
+          "min": 2100,
+          "max": 72274,
+          "mean_share_pct": 0.4804892802765066,
+          "mean_share_denominator": "task_e2e"
+        },
+        "function": {
+          "n": 300,
+          "mean": 17911.47,
+          "p50": 12519,
+          "p95": 28577,
+          "p99": 132687,
+          "min": 6710,
+          "max": 461939,
+          "mean_share_pct": 1.9345365167730801,
+          "mean_share_denominator": "task_e2e"
+        },
+        "output_with_control": {
+          "n": 300,
+          "mean": 28128.493333333332,
+          "p50": 15058,
+          "p95": 116199,
+          "p99": 213191,
+          "min": 8388,
+          "max": 477777,
+          "mean_share_pct": 2.930877071913992,
+          "mean_share_denominator": "through_output"
+        },
+        "schedule": {
+          "n": 300,
+          "mean": 763039.7533333333,
+          "p50": 689618,
+          "p95": 1270405,
+          "p99": 1575127,
+          "min": 500915,
+          "max": 2761910,
+          "mean_share_pct": 82.41245785928552,
+          "mean_share_denominator": "task_e2e"
+        },
+        "before_run": {
+          "n": 300,
+          "mean": 903518.9166666666,
+          "p50": 823426,
+          "p95": 1473966,
+          "p99": 1805857,
+          "min": 586566,
+          "max": 2843772,
+          "mean_share_pct": 97.58497420295039,
+          "mean_share_denominator": "task_e2e"
+        },
+        "task_e2e": {
+          "n": 300,
+          "mean": 925879.1366666667,
+          "p50": 843413,
+          "p95": 1489524,
+          "p99": 1832194,
+          "min": 615434,
+          "max": 2859960
+        },
+        "from_data_write": {
+          "n": 300,
+          "mean": 931601.0566666666,
+          "p50": 855083,
+          "p95": 1521032,
+          "p99": 1834843,
+          "min": 622014,
+          "max": 2862790
+        },
+        "through_output": {
+          "n": 300,
+          "mean": 959729.55,
+          "p50": 882169,
+          "p95": 1539931,
+          "p99": 1877639,
+          "min": 633323,
+          "max": 2877360,
+          "mean_share_pct": 100.0,
+          "mean_share_denominator": "through_output"
+        },
+        "source_probe_to_admission": {
+          "n": 300,
+          "mean": 6079.766666666666,
+          "p50": 4089,
+          "p95": 18129,
+          "p99": 36477,
+          "min": 2189,
+          "max": 71193,
+          "mean_share_pct": 0.8048724434958412,
+          "mean_share_denominator": "dispatch_enqueue"
+        },
+        "a_b_output_gate": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "through_output"
+        }
+      },
+      "C": {
+        "data_write": {
+          "n": 300,
+          "mean": 787.6566666666666,
+          "p50": 749,
+          "p95": 1219,
+          "p99": 1480,
+          "min": 340,
+          "max": 2000,
+          "mean_share_pct": 0.08600386394825443,
+          "mean_share_denominator": "from_data_write"
+        },
+        "ready_notice": {
+          "n": 300,
+          "mean": 6126.88,
+          "p50": 1291,
+          "p95": 10929,
+          "p99": 75003,
+          "min": 780,
+          "max": 441629,
+          "mean_share_pct": 0.6689911686741022,
+          "mean_share_denominator": "from_data_write"
+        },
+        "trigger_match": {
+          "n": 300,
+          "mean": 6722.07,
+          "p50": 2770,
+          "p95": 11159,
+          "p99": 150506,
+          "min": 1749,
+          "max": 237979,
+          "mean_share_pct": 0.7395633536685833,
+          "mean_share_denominator": "task_e2e"
+        },
+        "task_build": {
+          "n": 300,
+          "mean": 3722.14,
+          "p50": 1859,
+          "p95": 6839,
+          "p99": 32217,
+          "min": 810,
+          "max": 244737,
+          "mean_share_pct": 0.4095105140565303,
+          "mean_share_denominator": "task_e2e"
+        },
+        "dispatch_enqueue": {
+          "n": 300,
+          "mean": 746930.9133333333,
+          "p50": 711766,
+          "p95": 1155466,
+          "p99": 1625242,
+          "min": 333741,
+          "max": 3222959,
+          "mean_share_pct": 82.17747378761868,
+          "mean_share_denominator": "task_e2e"
+        },
+        "worker_wait": {
+          "n": 300,
+          "mean": 126568.44666666667,
+          "p50": 76114,
+          "p95": 348928,
+          "p99": 494805,
+          "min": 27937,
+          "max": 930576,
+          "mean_share_pct": 13.925083327817656,
+          "mean_share_denominator": "task_e2e"
+        },
+        "data_read": {
+          "n": 300,
+          "mean": 6190.7266666666665,
+          "p50": 2480,
+          "p95": 9069,
+          "p99": 64685,
+          "min": 1430,
+          "max": 405544,
+          "mean_share_pct": 0.6811048643119648,
+          "mean_share_denominator": "task_e2e"
+        },
+        "function": {
+          "n": 300,
+          "mean": 18789.863333333335,
+          "p50": 12809,
+          "p95": 35146,
+          "p99": 129258,
+          "min": 6709,
+          "max": 644381,
+          "mean_share_pct": 2.0672641525265796,
+          "mean_share_denominator": "task_e2e"
+        },
+        "output_with_control": {
+          "n": 300,
+          "mean": 5252.043333333333,
+          "p50": 3530,
+          "p95": 12999,
+          "p99": 26418,
+          "min": 1910,
+          "max": 109011,
+          "mean_share_pct": 0.5701982557476729,
+          "mean_share_denominator": "through_output"
+        },
+        "schedule": {
+          "n": 300,
+          "mean": 757375.1233333333,
+          "p50": 724714,
+          "p95": 1159555,
+          "p99": 1629822,
+          "min": 338340,
+          "max": 3226628,
+          "mean_share_pct": 83.32654765534379,
+          "mean_share_denominator": "task_e2e"
+        },
+        "before_run": {
+          "n": 300,
+          "mean": 883943.57,
+          "p50": 856522,
+          "p95": 1340829,
+          "p99": 1728114,
+          "min": 407663,
+          "max": 3291961,
+          "mean_share_pct": 97.25163098316145,
+          "mean_share_denominator": "task_e2e"
+        },
+        "task_e2e": {
+          "n": 300,
+          "mean": 908924.16,
+          "p50": 884640,
+          "p95": 1356467,
+          "p99": 1744282,
+          "min": 423092,
+          "max": 3307540
+        },
+        "from_data_write": {
+          "n": 300,
+          "mean": 915838.6966666667,
+          "p50": 888529,
+          "p95": 1399572,
+          "p99": 1749681,
+          "min": 425651,
+          "max": 3309320
+        },
+        "through_output": {
+          "n": 300,
+          "mean": 921090.74,
+          "p50": 894379,
+          "p95": 1404582,
+          "p99": 1753481,
+          "min": 428541,
+          "max": 3313379,
+          "mean_share_pct": 100.0,
+          "mean_share_denominator": "through_output"
+        },
+        "source_probe_to_admission": {
+          "n": 300,
+          "mean": 13223.183333333332,
+          "p50": 4450,
+          "p95": 42307,
+          "p99": 191203,
+          "min": 2680,
+          "max": 615264,
+          "mean_share_pct": 1.7703355286665199,
+          "mean_share_denominator": "dispatch_enqueue"
+        },
+        "a_b_output_gate": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "through_output"
+        }
+      },
+      "D": {
+        "data_write": {
+          "n": 300,
+          "mean": 914.7866666666666,
+          "p50": 840,
+          "p95": 1339,
+          "p99": 1780,
+          "min": 320,
+          "max": 10789,
+          "mean_share_pct": 1.5356637704586784,
+          "mean_share_denominator": "from_data_write"
+        },
+        "ready_notice": {
+          "n": 300,
+          "mean": 4404.143333333333,
+          "p50": 1709,
+          "p95": 11059,
+          "p99": 61334,
+          "min": 970,
+          "max": 101051,
+          "mean_share_pct": 7.393290264659651,
+          "mean_share_denominator": "from_data_write"
+        },
+        "trigger_match": {
+          "n": 300,
+          "mean": 5419.883333333333,
+          "p50": 2690,
+          "p95": 8289,
+          "p99": 37587,
+          "min": 1560,
+          "max": 483666,
+          "mean_share_pct": 9.990470139771285,
+          "mean_share_denominator": "task_e2e"
+        },
+        "task_build": {
+          "n": 300,
+          "mean": 3499.7433333333333,
+          "p50": 1691,
+          "p95": 8180,
+          "p99": 15139,
+          "min": 800,
+          "max": 288874,
+          "mean_share_pct": 6.451076364226219,
+          "mean_share_denominator": "task_e2e"
+        },
+        "dispatch_enqueue": {
+          "n": 300,
+          "mean": 10612.686666666666,
+          "p50": 5299,
+          "p95": 28217,
+          "p99": 146687,
+          "min": 2630,
+          "max": 189333,
+          "mean_share_pct": 19.56236374941936,
+          "mean_share_denominator": "task_e2e"
+        },
+        "worker_wait": {
+          "n": 300,
+          "mean": 8942.683333333332,
+          "p50": 4189,
+          "p95": 13929,
+          "p99": 154256,
+          "min": 2219,
+          "max": 405094,
+          "mean_share_pct": 16.484046854224474,
+          "mean_share_denominator": "task_e2e"
+        },
+        "data_read": {
+          "n": 300,
+          "mean": 3084.79,
+          "p50": 1110,
+          "p95": 4019,
+          "p99": 10939,
+          "min": 711,
+          "max": 449849,
+          "mean_share_pct": 5.686192946797451,
+          "mean_share_denominator": "task_e2e"
+        },
+        "function": {
+          "n": 300,
+          "mean": 22690.746666666666,
+          "p50": 12740,
+          "p95": 73064,
+          "p99": 235669,
+          "min": 6670,
+          "max": 581048,
+          "mean_share_pct": 41.82584994556121,
+          "mean_share_denominator": "task_e2e"
+        },
+        "output_with_control": {
+          "n": 300,
+          "mean": 2147.5266666666666,
+          "p50": 1520,
+          "p95": 5339,
+          "p99": 11339,
+          "min": 831,
+          "max": 55925,
+          "mean_share_pct": 3.4796361045259445,
+          "mean_share_denominator": "through_output"
+        },
+        "schedule": {
+          "n": 300,
+          "mean": 19532.31333333333,
+          "p50": 10639,
+          "p95": 48826,
+          "p99": 194502,
+          "min": 5160,
+          "max": 499595,
+          "mean_share_pct": 36.00391025341686,
+          "mean_share_denominator": "task_e2e"
+        },
+        "before_run": {
+          "n": 300,
+          "mean": 28474.996666666666,
+          "p50": 15948,
+          "p95": 95961,
+          "p99": 200462,
+          "min": 8240,
+          "max": 505034,
+          "mean_share_pct": 52.487957107641336,
+          "mean_share_denominator": "task_e2e"
+        },
+        "task_e2e": {
+          "n": 300,
+          "mean": 54250.53333333333,
+          "p50": 31457,
+          "p95": 176984,
+          "p99": 427362,
+          "min": 16049,
+          "max": 602016
+        },
+        "from_data_write": {
+          "n": 300,
+          "mean": 59569.46333333333,
+          "p50": 35777,
+          "p95": 189672,
+          "p99": 430811,
+          "min": 18469,
+          "max": 605275
+        },
+        "through_output": {
+          "n": 300,
+          "mean": 61716.99,
+          "p50": 37357,
+          "p95": 191812,
+          "p99": 437230,
+          "min": 19857,
+          "max": 610614,
+          "mean_share_pct": 100.0,
+          "mean_share_denominator": "through_output"
+        },
+        "source_probe_to_admission": {
+          "n": 300,
+          "mean": 8148.616666666667,
+          "p50": 3889,
+          "p95": 12539,
+          "p99": 145297,
+          "min": 1870,
+          "max": 187644,
+          "mean_share_pct": 76.78184537625722,
+          "mean_share_denominator": "dispatch_enqueue"
+        },
+        "local_admission_to_pool": {
+          "n": 300,
+          "mean": 2464.07,
+          "p50": 1300,
+          "p95": 6379,
+          "p99": 23998,
+          "min": 620,
+          "max": 101561,
+          "mean_share_pct": 23.21815462374278,
+          "mean_share_denominator": "dispatch_enqueue"
+        },
+        "a_b_output_gate": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "through_output"
+        }
+      }
+    },
+    "cross": {
+      "B": {
+        "S1_source_admission": {
+          "n": 300,
+          "mean": 9631.59,
+          "p50": 5919,
+          "p95": 23378,
+          "p99": 66674,
+          "min": 3090,
+          "max": 171245,
+          "mean_share_pct": 1.2750820554599314,
+          "mean_share_denominator": "cross_total"
+        },
+        "S2_router_to_input": {
+          "n": 300,
+          "mean": 116881.32333333333,
+          "p50": 102092,
+          "p95": 164135,
+          "p99": 280644,
+          "min": 68844,
+          "max": 890259,
+          "mean_share_pct": 15.473382691823833,
+          "mean_share_denominator": "cross_total"
+        },
+        "S3_input_to_node": {
+          "n": 300,
+          "mean": 203473.86666666667,
+          "p50": 184213,
+          "p95": 299512,
+          "p99": 529052,
+          "min": 115480,
+          "max": 1194692,
+          "mean_share_pct": 26.936972622559036,
+          "mean_share_denominator": "cross_total"
+        },
+        "S4_node_decision": {
+          "n": 300,
+          "mean": 16005.28,
+          "p50": 14089,
+          "p95": 28957,
+          "p99": 43776,
+          "min": 9329,
+          "max": 65004,
+          "mean_share_pct": 2.1188656619116606,
+          "mean_share_denominator": "cross_total"
+        },
+        "S5_node_to_target": {
+          "n": 300,
+          "mean": 384340.10333333333,
+          "p50": 332839,
+          "p95": 665259,
+          "p99": 977702,
+          "min": 213561,
+          "max": 2447619,
+          "mean_share_pct": 50.88102472737618,
+          "mean_share_denominator": "cross_total"
+        },
+        "S6_target_admission": {
+          "n": 300,
+          "mean": 25038.046666666665,
+          "p50": 11649,
+          "p95": 111769,
+          "p99": 209681,
+          "min": 7929,
+          "max": 360667,
+          "mean_share_pct": 3.31467224086937,
+          "mean_share_denominator": "cross_total"
+        },
+        "source_resource": {
+          "n": 300,
+          "mean": 6079.766666666666,
+          "p50": 4089,
+          "p95": 18129,
+          "p99": 36477,
+          "min": 2189,
+          "max": 71193,
+          "mean_share_pct": 0.8048724434958412,
+          "mean_share_denominator": "cross_total"
+        },
+        "source_failure": {
+          "n": 300,
+          "mean": 3551.8233333333333,
+          "p50": 1689,
+          "p95": 7529,
+          "p99": 39246,
+          "min": 901,
+          "max": 150316,
+          "mean_share_pct": 0.4702096119640902,
+          "mean_share_denominator": "cross_total"
+        },
+        "forward_pending": {
+          "n": 300,
+          "mean": 15276.353333333333,
+          "p50": 11978,
+          "p95": 36216,
+          "p99": 61824,
+          "min": 5940,
+          "max": 124468,
+          "mean_share_pct": 2.022366401414392,
+          "mean_share_denominator": "cross_total"
+        },
+        "pending_to_write": {
+          "n": 300,
+          "mean": 18495.56,
+          "p50": 13899,
+          "p95": 42386,
+          "p99": 61114,
+          "min": 8219,
+          "max": 143307,
+          "mean_share_pct": 2.4485424173664465,
+          "mean_share_denominator": "cross_total"
+        },
+        "shared_write_to_ready": {
+          "n": 300,
+          "mean": 83109.41,
+          "p50": 71754,
+          "p95": 110849,
+          "p99": 239398,
+          "min": 49676,
+          "max": 825735,
+          "mean_share_pct": 11.002473873042995,
+          "mean_share_denominator": "cross_total"
+        },
+        "input_notify_receive": {
+          "n": 300,
+          "mean": 203473.86666666667,
+          "p50": 184213,
+          "p95": 299512,
+          "p99": 529052,
+          "min": 115480,
+          "max": 1194692,
+          "mean_share_pct": 26.936972622559036,
+          "mean_share_denominator": "cross_total"
+        },
+        "node_validation": {
+          "n": 300,
+          "mean": 9587.296666666667,
+          "p50": 8410,
+          "p95": 19148,
+          "p99": 28087,
+          "min": 5779,
+          "max": 37677,
+          "mean_share_pct": 1.2692182640703646,
+          "mean_share_denominator": "cross_total"
+        },
+        "node_candidates": {
+          "n": 300,
+          "mean": 5005.253333333333,
+          "p50": 3680,
+          "p95": 11269,
+          "p99": 24938,
+          "min": 2469,
+          "max": 54494,
+          "mean_share_pct": 0.6626225481321713,
+          "mean_share_denominator": "cross_total"
+        },
+        "output_selection": {
+          "n": 300,
+          "mean": 1412.73,
+          "p50": 890,
+          "p95": 5259,
+          "p99": 10148,
+          "min": 530,
+          "max": 15539,
+          "mean_share_pct": 0.18702484970912475,
+          "mean_share_denominator": "cross_total"
+        },
+        "transfer_request": {
+          "n": 300,
+          "mean": 2601.4466666666667,
+          "p50": 1929,
+          "p95": 8579,
+          "p99": 11659,
+          "min": 1120,
+          "max": 23137,
+          "mean_share_pct": 0.34439360094259835,
+          "mean_share_denominator": "cross_total"
+        },
+        "shared_transfer_prepare": {
+          "n": 300,
+          "mean": 14983.183333333332,
+          "p50": 12848,
+          "p95": 31508,
+          "p99": 47326,
+          "min": 8549,
+          "max": 72633,
+          "mean_share_pct": 1.9835549688057375,
+          "mean_share_denominator": "cross_total"
+        },
+        "transaction_commit": {
+          "n": 300,
+          "mean": 111303.87333333334,
+          "p50": 101501,
+          "p95": 147216,
+          "p99": 358567,
+          "min": 52066,
+          "max": 721845,
+          "mean_share_pct": 14.735009649550959,
+          "mean_share_denominator": "cross_total"
+        },
+        "ack_output_ready": {
+          "n": 300,
+          "mean": 1221.06,
+          "p50": 750,
+          "p95": 3759,
+          "p99": 8289,
+          "min": 500,
+          "max": 11039,
+          "mean_share_pct": 0.16165053689369085,
+          "mean_share_denominator": "cross_total"
+        },
+        "output_notify_receive": {
+          "n": 300,
+          "mean": 254230.54,
+          "p50": 208941,
+          "p95": 522732,
+          "p99": 787908,
+          "min": 115400,
+          "max": 2325010,
+          "mean_share_pct": 33.65641597118319,
+          "mean_share_denominator": "cross_total"
+        },
+        "target_resource": {
+          "n": 300,
+          "mean": 21255.5,
+          "p50": 9140,
+          "p95": 109870,
+          "p99": 207361,
+          "min": 6419,
+          "max": 357587,
+          "mean_share_pct": 2.8139182242836926,
+          "mean_share_denominator": "cross_total"
+        },
+        "target_pool": {
+          "n": 300,
+          "mean": 3782.5466666666666,
+          "p50": 2140,
+          "p95": 11299,
+          "p99": 24379,
+          "min": 1400,
+          "max": 96051,
+          "mean_share_pct": 0.5007540165856775,
+          "mean_share_denominator": "cross_total"
+        },
+        "cross_total": {
+          "n": 300,
+          "mean": 755370.21,
+          "p50": 682989,
+          "p95": 1263165,
+          "p99": 1571767,
+          "min": 483756,
+          "max": 2753561,
+          "mean_share_pct": 100.0,
+          "mean_share_denominator": "cross_total"
+        }
+      },
+      "C": {
+        "S1_source_admission": {
+          "n": 300,
+          "mean": 16573.84,
+          "p50": 6829,
+          "p95": 53014,
+          "p99": 195573,
+          "min": 4049,
+          "max": 626252,
+          "mean_share_pct": 2.2189254326127457,
+          "mean_share_denominator": "cross_total"
+        },
+        "S2_router_to_input": {
+          "n": 300,
+          "mean": 107692.2,
+          "p50": 59625,
+          "p95": 348909,
+          "p99": 582297,
+          "min": 30167,
+          "max": 660340,
+          "mean_share_pct": 14.417959958224428,
+          "mean_share_denominator": "cross_total"
+        },
+        "S3_input_to_node": {
+          "n": 300,
+          "mean": 244840.79,
+          "p50": 177213,
+          "p95": 605345,
+          "p99": 1004379,
+          "min": 45696,
+          "max": 2883068,
+          "mean_share_pct": 32.7795764814911,
+          "mean_share_denominator": "cross_total"
+        },
+        "S4_node_decision": {
+          "n": 300,
+          "mean": 19976.596666666668,
+          "p50": 9959,
+          "p95": 36856,
+          "p99": 156206,
+          "min": 5420,
+          "max": 839244,
+          "mean_share_pct": 2.674490546591114,
+          "mean_share_denominator": "cross_total"
+        },
+        "S5_node_to_target": {
+          "n": 300,
+          "mean": 341582.73,
+          "p50": 296823,
+          "p95": 648681,
+          "p99": 708326,
+          "min": 173504,
+          "max": 766300,
+          "mean_share_pct": 45.73150259314032,
+          "mean_share_denominator": "cross_total"
+        },
+        "S6_target_admission": {
+          "n": 300,
+          "mean": 16264.756666666666,
+          "p50": 9610,
+          "p95": 33287,
+          "p99": 165225,
+          "min": 5729,
+          "max": 341849,
+          "mean_share_pct": 2.1775449879402946,
+          "mean_share_denominator": "cross_total"
+        },
+        "source_resource": {
+          "n": 300,
+          "mean": 13223.183333333332,
+          "p50": 4450,
+          "p95": 42307,
+          "p99": 191203,
+          "min": 2680,
+          "max": 615264,
+          "mean_share_pct": 1.7703355286665199,
+          "mean_share_denominator": "cross_total"
+        },
+        "source_failure": {
+          "n": 300,
+          "mean": 3350.6566666666668,
+          "p50": 2169,
+          "p95": 6840,
+          "p99": 14219,
+          "min": 1210,
+          "max": 111640,
+          "mean_share_pct": 0.4485899039462258,
+          "mean_share_denominator": "cross_total"
+        },
+        "forward_pending": {
+          "n": 300,
+          "mean": 12281.363333333333,
+          "p50": 5329,
+          "p95": 27558,
+          "p99": 173604,
+          "min": 2720,
+          "max": 581107,
+          "mean_share_pct": 1.6442435457015983,
+          "mean_share_denominator": "cross_total"
+        },
+        "pending_to_write": {
+          "n": 300,
+          "mean": 13370.0,
+          "p50": 6489,
+          "p95": 36107,
+          "p99": 152446,
+          "min": 3150,
+          "max": 228189,
+          "mean_share_pct": 1.7899915188050814,
+          "mean_share_denominator": "cross_total"
+        },
+        "shared_write_to_ready": {
+          "n": 300,
+          "mean": 82040.83666666667,
+          "p50": 41686,
+          "p95": 307062,
+          "p99": 569559,
+          "min": 22678,
+          "max": 646991,
+          "mean_share_pct": 10.983724893717747,
+          "mean_share_denominator": "cross_total"
+        },
+        "input_notify_receive": {
+          "n": 300,
+          "mean": 244840.79,
+          "p50": 177213,
+          "p95": 605345,
+          "p99": 1004379,
+          "min": 45696,
+          "max": 2883068,
+          "mean_share_pct": 32.7795764814911,
+          "mean_share_denominator": "cross_total"
+        },
+        "node_validation": {
+          "n": 300,
+          "mean": 14597.37,
+          "p50": 5809,
+          "p95": 24698,
+          "p99": 152337,
+          "min": 3370,
+          "max": 835434,
+          "mean_share_pct": 1.9543132757561505,
+          "mean_share_denominator": "cross_total"
+        },
+        "node_candidates": {
+          "n": 300,
+          "mean": 4096.913333333333,
+          "p50": 2630,
+          "p95": 9679,
+          "p99": 18548,
+          "min": 1560,
+          "max": 109580,
+          "mean_share_pct": 0.54849963499971,
+          "mean_share_denominator": "cross_total"
+        },
+        "output_selection": {
+          "n": 300,
+          "mean": 1282.3133333333333,
+          "p50": 640,
+          "p95": 4300,
+          "p99": 10439,
+          "min": 340,
+          "max": 62814,
+          "mean_share_pct": 0.17167763583525356,
+          "mean_share_denominator": "cross_total"
+        },
+        "transfer_request": {
+          "n": 300,
+          "mean": 2947.1233333333334,
+          "p50": 1661,
+          "p95": 8100,
+          "p99": 25627,
+          "min": 680,
+          "max": 85252,
+          "mean_share_pct": 0.3945643808181921,
+          "mean_share_denominator": "cross_total"
+        },
+        "shared_transfer_prepare": {
+          "n": 300,
+          "mean": 23562.633333333335,
+          "p50": 13049,
+          "p95": 57005,
+          "p99": 261626,
+          "min": 7268,
+          "max": 394264,
+          "mean_share_pct": 3.1545934051892726,
+          "mean_share_denominator": "cross_total"
+        },
+        "transaction_commit": {
+          "n": 300,
+          "mean": 104564.71333333333,
+          "p50": 88373,
+          "p95": 242928,
+          "p99": 343180,
+          "min": 58855,
+          "max": 466527,
+          "mean_share_pct": 13.999248319592468,
+          "mean_share_denominator": "cross_total"
+        },
+        "ack_output_ready": {
+          "n": 300,
+          "mean": 1357.4766666666667,
+          "p50": 859,
+          "p95": 3409,
+          "p99": 9639,
+          "min": 540,
+          "max": 61814,
+          "mean_share_pct": 0.18174059239410065,
+          "mean_share_denominator": "cross_total"
+        },
+        "output_notify_receive": {
+          "n": 300,
+          "mean": 209150.78333333333,
+          "p50": 170835,
+          "p95": 489775,
+          "p99": 598436,
+          "min": 87512,
+          "max": 657811,
+          "mean_share_pct": 28.001355895146286,
+          "mean_share_denominator": "cross_total"
+        },
+        "target_resource": {
+          "n": 300,
+          "mean": 9854.153333333334,
+          "p50": 7489,
+          "p95": 17428,
+          "p99": 60044,
+          "min": 4529,
+          "max": 109200,
+          "mean_share_pct": 1.3192857809776732,
+          "mean_share_denominator": "cross_total"
+        },
+        "target_pool": {
+          "n": 300,
+          "mean": 6410.6033333333335,
+          "p50": 1819,
+          "p95": 12029,
+          "p99": 152896,
+          "min": 1070,
+          "max": 334530,
+          "mean_share_pct": 0.8582592069626217,
+          "mean_share_denominator": "cross_total"
+        },
+        "cross_total": {
+          "n": 300,
+          "mean": 746930.9133333333,
+          "p50": 711766,
+          "p95": 1155466,
+          "p99": 1625242,
+          "min": 333741,
+          "max": 3222959,
+          "mean_share_pct": 100.0,
+          "mean_share_denominator": "cross_total"
+        }
+      }
+    },
+    "chains": {
+      "all": {
+        "ab_e2e_ns": {
+          "n": 300,
+          "mean": 1027075.07,
+          "p50": 945235,
+          "p95": 1624452,
+          "p99": 1999269,
+          "min": 671278,
+          "max": 2941903,
+          "mean_share_pct": 50.43807917448279,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "chain_e2e_ns": {
+          "n": 300,
+          "mean": 2036308.85,
+          "p50": 1982240,
+          "p95": 2828593,
+          "p99": 3361026,
+          "min": 1201821,
+          "max": 4574235,
+          "mean_share_pct": 100.0,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "control_ns": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "settled_ns": {
+          "n": 300,
+          "mean": 67538220.01666667,
+          "p50": 68815281,
+          "p95": 70069007,
+          "p99": 71176037,
+          "min": 57938167,
+          "max": 139216068
+        },
+        "dispatch_ns": {
+          "n": 300,
+          "mean": 1576196.03,
+          "p50": 1539230,
+          "p95": 2388794,
+          "p99": 2858031,
+          "min": 957082,
+          "max": 4306830,
+          "mean_share_pct": 77.40456610990027,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "function_ns": {
+          "n": 300,
+          "mean": 77210.38666666667,
+          "p50": 52696,
+          "p95": 171693,
+          "p99": 384496,
+          "min": 35218,
+          "max": 701946,
+          "mean_share_pct": 3.79168349961582,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "ready_to_receive_ns": {
+          "n": 300,
+          "mean": 911695.98,
+          "p50": 851314,
+          "p95": 1377445,
+          "p99": 1965534,
+          "min": 492585,
+          "max": 3546879,
+          "mean_share_pct": 44.7719892785419,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "residual_without_ready_or_control_ns": {
+          "n": 300,
+          "mean": 1124612.87,
+          "p50": 1084934,
+          "p95": 1573967,
+          "p99": 2025276,
+          "min": 638344,
+          "max": 2484207,
+          "mean_share_pct": 55.2280107214581,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "a_output_ns": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "b_output_ns": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "b_worker_ns": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "chain_e2e_ns"
+        },
+        "worker_gate_overlap_ns": {
+          "n": 300,
+          "mean": 0.0,
+          "p50": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0,
+          "mean_share_pct": 0.0,
+          "mean_share_denominator": "chain_e2e_ns"
+        }
+      }
+    },
+    "node": {},
+    "transfer": {},
+    "diagnostics": {},
+    "probes": {
+      "A/source/unobserved": {
+        "snapshot_age_ns": {
+          "n": 300,
+          "mean": 45775262.4,
+          "p50": 42501437,
+          "p95": 96778654,
+          "p99": 99984754,
+          "min": 378577,
+          "max": 101490918
+        }
+      },
+      "B/source/unobserved": {
+        "snapshot_age_ns": {
+          "n": 300,
+          "mean": 45843339.14,
+          "p50": 42553062,
+          "p95": 96842169,
+          "p99": 100052988,
+          "min": 429132,
+          "max": 101539614
+        }
+      },
+      "B/target/unobserved": {
+        "snapshot_age_ns": {
+          "n": 300,
+          "mean": 56983593.126666665,
+          "p50": 63240586,
+          "p95": 95759458,
+          "p99": 100023242,
+          "min": 386005,
+          "max": 101359700
+        }
+      },
+      "C/source/unobserved": {
+        "snapshot_age_ns": {
+          "n": 300,
+          "mean": 57208137.82333333,
+          "p50": 63485004,
+          "p95": 95979668,
+          "p99": 100756236,
+          "min": 625793,
+          "max": 101668892
+        }
+      },
+      "C/target/unobserved": {
+        "snapshot_age_ns": {
+          "n": 300,
+          "mean": 45514072.21,
+          "p50": 40323164,
+          "p95": 96234395,
+          "p99": 99692361,
+          "min": 151367,
+          "max": 100738286
+        }
+      },
+      "D/source/unobserved": {
+        "snapshot_age_ns": {
+          "n": 300,
+          "mean": 45362789.343333334,
+          "p50": 40334114,
+          "p95": 96299899,
+          "p99": 99797441,
+          "min": 131369,
+          "max": 100839187
+        }
+      }
+    }
+  },
+  "validity": {
+    "valid_warmup": 100,
+    "valid_measurement": 300,
+    "invalid": 0,
+    "trace_errors": [],
+    "trace_meta": [
+      {
+        "stage": "meta",
+        "pid": 1897461,
+        "process_role": "queue",
+        "process_id": "queue:1897461",
+        "gomaxprocs": 2,
+        "clock": "CLOCK_MONOTONIC_RAW",
+        "mode": "main",
+        "recorded": 0,
+        "dropped": 0,
+        "clock_errors": 0
+      },
+      {
+        "stage": "meta",
+        "pid": 1897468,
+        "process_role": "node",
+        "process_id": "node:1897468",
+        "gomaxprocs": 2,
+        "clock": "CLOCK_MONOTONIC_RAW",
+        "mode": "main",
+        "recorded": 6401,
+        "dropped": 0,
+        "clock_errors": 0
+      },
+      {
+        "stage": "meta",
+        "pid": 1897477,
+        "process_role": "business-1",
+        "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1897477-45598418",
+        "gomaxprocs": 2,
+        "clock": "CLOCK_MONOTONIC_RAW",
+        "mode": "main",
+        "recorded": 16002,
+        "dropped": 0,
+        "clock_errors": 0
+      },
+      {
+        "stage": "meta",
+        "pid": 1897486,
+        "process_role": "business-2",
+        "process_id": "d005eb62-f597-47d4-b495-312fbf0f2393-1897486-45598431",
+        "gomaxprocs": 2,
+        "clock": "CLOCK_MONOTONIC_RAW",
+        "mode": "main",
+        "recorded": 7602,
+        "dropped": 0,
+        "clock_errors": 0
+      }
+    ],
+    "run": {
+      "started": "2026-12-14T07:34:26.107291+00:00",
+      "round": 3,
+      "counts": {
+        "warmup": {
+          "planned": 100,
+          "attempted": 100,
+          "functional_pass": 100,
+          "failed": 0
+        },
+        "measurement": {
+          "planned": 300,
+          "attempted": 300,
+          "functional_pass": 300,
+          "failed": 0
+        }
+      },
+      "cleanup": {
+        "exit_codes": {
+          "queue": 0,
+          "node": 0,
+          "business-1": 0,
+          "business-2": 0
+        },
+        "cgroup_removed": true,
+        "sockets_removed": true,
+        "shm_names": [
+          "ph-ready-6xqalsj7_control",
+          "ph-ready-6xqalsj7_task_input",
+          "pheromone_output_3c6e2e35dec256a72604f572dbe107c21c153be1966fbe48d16b9675d14e1b60",
+          "pheromone_output_88c0f0ccdb1b55b6af1d9f6cbb71c4810c07a292eba38a9fadc147b26d4185bf"
+        ],
+        "shm_removed": true,
+        "memfd_closed": true,
+        "load_starts": 0,
+        "load_stops": 0
+      },
+      "finished": "2026-12-14T07:35:06.822878+00:00"
+    }
+  },
+  "tails": {
+    "A": {
+      "count": 3,
+      "tasks": [
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:1165",
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:1189",
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:586"
+      ],
+      "with_gc_cycle_delta": 0,
+      "all_with_gc_cycle_delta": 2,
+      "with_source_throttling": 0,
+      "all_with_source_throttling": 0,
+      "with_execution_throttling": 0,
+      "all_with_execution_throttling": 0,
+      "stages": {
+        "data_write": {
+          "n": 3,
+          "mean": 2729.6666666666665,
+          "p50": 2699,
+          "p95": 2800,
+          "p99": 2800,
+          "min": 2690,
+          "max": 2800
+        },
+        "ready_notice": {
+          "n": 3,
+          "mean": 19034.666666666668,
+          "p50": 5630,
+          "p95": 46395,
+          "p99": 46395,
+          "min": 5079,
+          "max": 46395
+        },
+        "trigger_match": {
+          "n": 3,
+          "mean": 7166.333333333333,
+          "p50": 5200,
+          "p95": 11229,
+          "p99": 11229,
+          "min": 5070,
+          "max": 11229
+        },
+        "task_build": {
+          "n": 3,
+          "mean": 6766.333333333333,
+          "p50": 6700,
+          "p95": 7159,
+          "p99": 7159,
+          "min": 6440,
+          "max": 7159
+        },
+        "dispatch_enqueue": {
+          "n": 3,
+          "mean": 21341.0,
+          "p50": 12869,
+          "p95": 39466,
+          "p99": 39466,
+          "min": 11688,
+          "max": 39466
+        },
+        "worker_wait": {
+          "n": 3,
+          "mean": 47286.0,
+          "p50": 13469,
+          "p95": 117800,
+          "p99": 117800,
+          "min": 10589,
+          "max": 117800
+        },
+        "data_read": {
+          "n": 3,
+          "mean": 3456.3333333333335,
+          "p50": 3390,
+          "p95": 3639,
+          "p99": 3639,
+          "min": 3340,
+          "max": 3639
+        },
+        "function": {
+          "n": 3,
+          "mean": 97524.0,
+          "p50": 114670,
+          "p95": 147996,
+          "p99": 147996,
+          "min": 29906,
+          "max": 147996
+        },
+        "output_with_control": {
+          "n": 3,
+          "mean": 4070.0,
+          "p50": 4150,
+          "p95": 4740,
+          "p99": 4740,
+          "min": 3320,
+          "max": 4740
+        },
+        "schedule": {
+          "n": 3,
+          "mean": 35273.666666666664,
+          "p50": 29357,
+          "p95": 51236,
+          "p99": 51236,
+          "min": 25228,
+          "max": 51236
+        },
+        "before_run": {
+          "n": 3,
+          "mean": 82559.66666666667,
+          "p50": 64705,
+          "p95": 147157,
+          "p99": 147157,
+          "min": 35817,
+          "max": 147157
+        },
+        "task_e2e": {
+          "n": 3,
+          "mean": 183540.0,
+          "p50": 183014,
+          "p95": 187203,
+          "p99": 187203,
+          "min": 180403,
+          "max": 187203
+        },
+        "from_data_write": {
+          "n": 3,
+          "mean": 205304.33333333334,
+          "p50": 190893,
+          "p95": 236288,
+          "p99": 236288,
+          "min": 188732,
+          "max": 236288
+        },
+        "through_output": {
+          "n": 3,
+          "mean": 209374.33333333334,
+          "p50": 195043,
+          "p95": 241028,
+          "p99": 241028,
+          "min": 192052,
+          "max": 241028
+        }
+      }
+    },
+    "B": {
+      "count": 3,
+      "tasks": [
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:1049",
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:1079",
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:470"
+      ],
+      "with_gc_cycle_delta": 0,
+      "all_with_gc_cycle_delta": 2,
+      "with_source_throttling": 0,
+      "all_with_source_throttling": 0,
+      "with_execution_throttling": 0,
+      "all_with_execution_throttling": 0,
+      "stages": {
+        "data_write": {
+          "n": 3,
+          "mean": 909.6666666666666,
+          "p50": 900,
+          "p95": 939,
+          "p99": 939,
+          "min": 890,
+          "max": 939
+        },
+        "ready_notice": {
+          "n": 3,
+          "mean": 7533.0,
+          "p50": 2090,
+          "p95": 18569,
+          "p99": 18569,
+          "min": 1940,
+          "max": 18569
+        },
+        "trigger_match": {
+          "n": 3,
+          "mean": 3526.3333333333335,
+          "p50": 3130,
+          "p95": 4329,
+          "p99": 4329,
+          "min": 3120,
+          "max": 4329
+        },
+        "task_build": {
+          "n": 3,
+          "mean": 3039.6666666666665,
+          "p50": 2020,
+          "p95": 5229,
+          "p99": 5229,
+          "min": 1870,
+          "max": 5229
+        },
+        "dispatch_enqueue": {
+          "n": 3,
+          "mean": 2216912.3333333335,
+          "p50": 2027646,
+          "p95": 2753561,
+          "p99": 2753561,
+          "min": 1869530,
+          "max": 2753561
+        },
+        "worker_wait": {
+          "n": 3,
+          "mean": 89878.0,
+          "p50": 86212,
+          "p95": 101560,
+          "p99": 101560,
+          "min": 81862,
+          "max": 101560
+        },
+        "data_read": {
+          "n": 3,
+          "mean": 3529.6666666666665,
+          "p50": 3780,
+          "p95": 4069,
+          "p99": 4069,
+          "min": 2740,
+          "max": 4069
+        },
+        "function": {
+          "n": 3,
+          "mean": 11712.333333333334,
+          "p50": 11619,
+          "p95": 12119,
+          "p99": 12119,
+          "min": 11399,
+          "max": 12119
+        },
+        "output_with_control": {
+          "n": 3,
+          "mean": 17752.0,
+          "p50": 14570,
+          "p95": 26867,
+          "p99": 26867,
+          "min": 11819,
+          "max": 26867
+        },
+        "schedule": {
+          "n": 3,
+          "mean": 2223478.3333333335,
+          "p50": 2033995,
+          "p95": 2761910,
+          "p99": 2761910,
+          "min": 1874530,
+          "max": 2761910
+        },
+        "before_run": {
+          "n": 3,
+          "mean": 2313356.3333333335,
+          "p50": 2120207,
+          "p95": 2843772,
+          "p99": 2843772,
+          "min": 1976090,
+          "max": 2843772
+        },
+        "task_e2e": {
+          "n": 3,
+          "mean": 2328598.3333333335,
+          "p50": 2135386,
+          "p95": 2859960,
+          "p99": 2859960,
+          "min": 1990449,
+          "max": 2859960
+        },
+        "from_data_write": {
+          "n": 3,
+          "mean": 2337041.0,
+          "p50": 2138376,
+          "p95": 2862790,
+          "p99": 2862790,
+          "min": 2009957,
+          "max": 2862790
+        },
+        "through_output": {
+          "n": 3,
+          "mean": 2354793.0,
+          "p50": 2165243,
+          "p95": 2877360,
+          "p99": 2877360,
+          "min": 2021776,
+          "max": 2877360
+        }
+      },
+      "cross_stages": {
+        "S1_source_admission": {
+          "n": 3,
+          "mean": 5672.666666666667,
+          "p50": 5570,
+          "p95": 6169,
+          "p99": 6169,
+          "min": 5279,
+          "max": 6169
+        },
+        "S2_router_to_input": {
+          "n": 3,
+          "mean": 142540.33333333334,
+          "p50": 103311,
+          "p95": 229579,
+          "p99": 229579,
+          "min": 94731,
+          "max": 229579
+        },
+        "S3_input_to_node": {
+          "n": 3,
+          "mean": 514399.6666666667,
+          "p50": 179563,
+          "p95": 1194692,
+          "p99": 1194692,
+          "min": 168944,
+          "max": 1194692
+        },
+        "S4_node_decision": {
+          "n": 3,
+          "mean": 16645.333333333332,
+          "p50": 14459,
+          "p95": 21568,
+          "p99": 21568,
+          "min": 13909,
+          "max": 21568
+        },
+        "S5_node_to_target": {
+          "n": 3,
+          "mean": 1513676.3333333333,
+          "p50": 1710915,
+          "p95": 2447619,
+          "p99": 2447619,
+          "min": 382495,
+          "max": 2447619
+        },
+        "S6_target_admission": {
+          "n": 3,
+          "mean": 23978.0,
+          "p50": 22238,
+          "p95": 35917,
+          "p99": 35917,
+          "min": 13779,
+          "max": 35917
+        }
+      }
+    },
+    "C": {
+      "count": 3,
+      "tasks": [
+        "4b90c9a1-2eba-488e-8b25-4792e37412c9:308",
+        "4b90c9a1-2eba-488e-8b25-4792e37412c9:139",
+        "4b90c9a1-2eba-488e-8b25-4792e37412c9:238"
+      ],
+      "with_gc_cycle_delta": 0,
+      "all_with_gc_cycle_delta": 2,
+      "with_source_throttling": 0,
+      "all_with_source_throttling": 0,
+      "with_execution_throttling": 0,
+      "all_with_execution_throttling": 0,
+      "stages": {
+        "data_write": {
+          "n": 3,
+          "mean": 713.3333333333334,
+          "p50": 750,
+          "p95": 750,
+          "p99": 750,
+          "min": 640,
+          "max": 750
+        },
+        "ready_notice": {
+          "n": 3,
+          "mean": 3276.3333333333335,
+          "p50": 1330,
+          "p95": 7469,
+          "p99": 7469,
+          "min": 1030,
+          "max": 7469
+        },
+        "trigger_match": {
+          "n": 3,
+          "mean": 2636.6666666666665,
+          "p50": 2780,
+          "p95": 3040,
+          "p99": 3040,
+          "min": 2090,
+          "max": 3040
+        },
+        "task_build": {
+          "n": 3,
+          "mean": 1766.3333333333333,
+          "p50": 1680,
+          "p95": 2040,
+          "p99": 2040,
+          "min": 1579,
+          "max": 2040
+        },
+        "dispatch_enqueue": {
+          "n": 3,
+          "mean": 2259275.3333333335,
+          "p50": 1821094,
+          "p95": 3222959,
+          "p99": 3222959,
+          "min": 1733773,
+          "max": 3222959
+        },
+        "worker_wait": {
+          "n": 3,
+          "mean": 74989.66666666667,
+          "p50": 75734,
+          "p95": 83902,
+          "p99": 83902,
+          "min": 65333,
+          "max": 83902
+        },
+        "data_read": {
+          "n": 3,
+          "mean": 3129.6666666666665,
+          "p50": 3249,
+          "p95": 3390,
+          "p99": 3390,
+          "min": 2750,
+          "max": 3390
+        },
+        "function": {
+          "n": 3,
+          "mean": 12632.333333333334,
+          "p50": 12829,
+          "p95": 12929,
+          "p99": 12929,
+          "min": 12139,
+          "max": 12929
+        },
+        "output_with_control": {
+          "n": 3,
+          "mean": 4739.333333333333,
+          "p50": 4610,
+          "p95": 5549,
+          "p99": 5549,
+          "min": 4059,
+          "max": 5549
+        },
+        "schedule": {
+          "n": 3,
+          "mean": 2263678.3333333335,
+          "p50": 1826174,
+          "p95": 3226628,
+          "p99": 3226628,
+          "min": 1738233,
+          "max": 3226628
+        },
+        "before_run": {
+          "n": 3,
+          "mean": 2338668.0,
+          "p50": 1901908,
+          "p95": 3291961,
+          "p99": 3291961,
+          "min": 1822135,
+          "max": 3291961
+        },
+        "task_e2e": {
+          "n": 3,
+          "mean": 2354430.0,
+          "p50": 1918086,
+          "p95": 3307540,
+          "p99": 3307540,
+          "min": 1837664,
+          "max": 3307540
+        },
+        "from_data_write": {
+          "n": 3,
+          "mean": 2358419.6666666665,
+          "p50": 1920166,
+          "p95": 3309320,
+          "p99": 3309320,
+          "min": 1845773,
+          "max": 3309320
+        },
+        "through_output": {
+          "n": 3,
+          "mean": 2363159.0,
+          "p50": 1924776,
+          "p95": 3313379,
+          "p99": 3313379,
+          "min": 1851322,
+          "max": 3313379
+        }
+      },
+      "cross_stages": {
+        "S1_source_admission": {
+          "n": 3,
+          "mean": 10059.0,
+          "p50": 6709,
+          "p95": 17388,
+          "p99": 17388,
+          "min": 6080,
+          "max": 17388
+        },
+        "S2_router_to_input": {
+          "n": 3,
+          "mean": 223753.0,
+          "p50": 44496,
+          "p95": 582297,
+          "p99": 582297,
+          "min": 44466,
+          "max": 582297
+        },
+        "S3_input_to_node": {
+          "n": 3,
+          "mean": 1500220.6666666667,
+          "p50": 1187183,
+          "p95": 2883068,
+          "p99": 2883068,
+          "min": 430411,
+          "max": 2883068
+        },
+        "S4_node_decision": {
+          "n": 3,
+          "mean": 21621.666666666668,
+          "p50": 24488,
+          "p95": 30817,
+          "p99": 30817,
+          "min": 9560,
+          "max": 30817
+        },
+        "S5_node_to_target": {
+          "n": 3,
+          "mean": 490632.0,
+          "p50": 451579,
+          "p95": 766300,
+          "p99": 766300,
+          "min": 254017,
+          "max": 766300
+        },
+        "S6_target_admission": {
+          "n": 3,
+          "mean": 12989.0,
+          "p50": 13019,
+          "p95": 15138,
+          "p99": 15138,
+          "min": 10810,
+          "max": 15138
+        }
+      }
+    },
+    "D": {
+      "count": 3,
+      "tasks": [
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:438",
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:828",
+        "9d4c047c-6da5-4be4-bc98-498e65235ecd:375"
+      ],
+      "with_gc_cycle_delta": 0,
+      "all_with_gc_cycle_delta": 2,
+      "with_source_throttling": 0,
+      "all_with_source_throttling": 0,
+      "with_execution_throttling": 0,
+      "all_with_execution_throttling": 0,
+      "stages": {
+        "data_write": {
+          "n": 3,
+          "mean": 916.6666666666666,
+          "p50": 750,
+          "p95": 1360,
+          "p99": 1360,
+          "min": 640,
+          "max": 1360
+        },
+        "ready_notice": {
+          "n": 3,
+          "mean": 4426.0,
+          "p50": 1899,
+          "p95": 10149,
+          "p99": 10149,
+          "min": 1230,
+          "max": 10149
+        },
+        "trigger_match": {
+          "n": 3,
+          "mean": 163235.0,
+          "p50": 3450,
+          "p95": 483666,
+          "p99": 483666,
+          "min": 2589,
+          "max": 483666
+        },
+        "task_build": {
+          "n": 3,
+          "mean": 2433.3333333333335,
+          "p50": 2030,
+          "p95": 3300,
+          "p99": 3300,
+          "min": 1970,
+          "max": 3300
+        },
+        "dispatch_enqueue": {
+          "n": 3,
+          "mean": 7816.0,
+          "p50": 5629,
+          "p95": 12629,
+          "p99": 12629,
+          "min": 5190,
+          "max": 12629
+        },
+        "worker_wait": {
+          "n": 3,
+          "mean": 6232.666666666667,
+          "p50": 5439,
+          "p95": 8810,
+          "p99": 8810,
+          "min": 4449,
+          "max": 8810
+        },
+        "data_read": {
+          "n": 3,
+          "mean": 150862.66666666666,
+          "p50": 1630,
+          "p95": 449849,
+          "p99": 449849,
+          "min": 1109,
+          "max": 449849
+        },
+        "function": {
+          "n": 3,
+          "mean": 215844.0,
+          "p50": 53696,
+          "p95": 581048,
+          "p99": 581048,
+          "min": 12788,
+          "max": 581048
+        },
+        "output_with_control": {
+          "n": 3,
+          "mean": 3563.0,
+          "p50": 3030,
+          "p95": 5339,
+          "p99": 5339,
+          "min": 2320,
+          "max": 5339
+        },
+        "schedule": {
+          "n": 3,
+          "mean": 173484.33333333334,
+          "p50": 11049,
+          "p95": 499595,
+          "p99": 499595,
+          "min": 9809,
+          "max": 499595
+        },
+        "before_run": {
+          "n": 3,
+          "mean": 179717.0,
+          "p50": 19859,
+          "p95": 505034,
+          "p99": 505034,
+          "min": 14258,
+          "max": 505034
+        },
+        "task_e2e": {
+          "n": 3,
+          "mean": 546423.6666666666,
+          "p50": 519452,
+          "p95": 602016,
+          "p99": 602016,
+          "min": 517803,
+          "max": 602016
+        },
+        "from_data_write": {
+          "n": 3,
+          "mean": 551766.3333333334,
+          "p50": 528702,
+          "p95": 605275,
+          "p99": 605275,
+          "min": 521322,
+          "max": 605275
+        },
+        "through_output": {
+          "n": 3,
+          "mean": 555329.3333333334,
+          "p50": 531732,
+          "p95": 610614,
+          "p99": 610614,
+          "min": 523642,
+          "max": 610614
+        }
+      }
+    }
+  },
+  "e2e_budget": {
+    "limit_ns": 1000000,
+    "n": 300,
+    "over_limit": 300,
+    "over_limit_pct": 100.0,
+    "max_ns": 4574235
+  },
+  "ab_budget": {
+    "interval": "A.T01→B.T24",
+    "limit_ns_exclusive": 1000000,
+    "n": 300,
+    "at_or_over_limit": 127,
+    "at_or_over_limit_pct": 42.333333333333336,
+    "latency_ns": {
+      "n": 300,
+      "mean": 1027075.07,
+      "p50": 945235,
+      "p95": 1624452,
+      "p99": 1999269,
+      "min": 671278,
+      "max": 2941903
+    }
+  }
+}

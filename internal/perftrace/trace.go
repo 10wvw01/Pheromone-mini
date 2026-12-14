@@ -40,7 +40,8 @@ type Record struct {
 	Value      uint64     `json:"value,omitempty"`
 	Number     float64    `json:"number,omitempty"`
 	EnqueueID  uint64     `json:"enqueue_id,omitempty"`
-	QueueDepth QueueDepth `json:"queue_depth,omitzero"`
+	QueueDepth       QueueDepth        `json:"queue_depth,omitzero"`
+	PublisherContext *PublisherEvidence `json:"publisher_context,omitempty"`
 	WakeID     uint64     `json:"wake_id,omitempty"`
 	WakeState  string     `json:"wake_state,omitempty"`
 }

@@ -11,8 +11,8 @@ import (
 	"log/slog"
 	"os"
 	"runtime/metrics"
-	"strings"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -219,11 +219,13 @@ func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Li
 		}
 	}
 	fixture := &chainFixture{
-		sdk: shm.NewDataSdk(dataPool), log: log, probe: probe,
-		pool: &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan perftrace.Record, 1), log: log},
-		load: make(chan bool),
-		rootCauseTrace: os.Getenv("PHEROMONE_ROOT_CAUSE_TRACE") == "1",
-		rootCauseDelay: time.Duration(delayMS) * time.Millisecond,
+		sdk:                shm.NewDataSdk(dataPool),
+		log:                log,
+		probe:              probe,
+		pool:               &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan perftrace.Record, 1), log: log},
+		load:               make(chan bool),
+		rootCauseTrace:     os.Getenv("PHEROMONE_ROOT_CAUSE_TRACE") == "1",
+		rootCauseDelay:     time.Duration(delayMS) * time.Millisecond,
 		rootCauseConfigErr: rootCauseConfigErr,
 	}
 	if fixture.rootCauseTrace {

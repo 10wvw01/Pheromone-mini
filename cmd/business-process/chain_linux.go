@@ -55,6 +55,7 @@ type chainPool struct {
 	busy      bool
 	enqueueID uint64
 	log       *slog.Logger
+	readyJobs chan func()
 }
 
 // TryEnqueue 尝试把调用送入链路测试的有界队列。
@@ -147,6 +148,8 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 		p.mu.Unlock()
 		select {
 		case <-ctx.Done():
+		case job := <-p.readyJobs:
+			job()
 		case wake = <-p.wake:
 			perftrace.Mark("worker.wake_observed", wake)
 		}
@@ -176,6 +179,7 @@ type chainFixture struct {
 	deferWorkerLogs     bool
 	workerEvidence      [4]chainWorkerEvidence
 	workerEvidenceCount int
+	ready               *readyContext
 }
 
 type chainSession struct {
@@ -205,6 +209,10 @@ func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Li
 		pool: &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan perftrace.Record, 1), log: log},
 		load: make(chan bool),
 	}
+	if mode := os.Getenv("PHEROMONE_READY_CONTEXT"); mode != "" {
+		fixture.ready = newReadyContext(mode)
+		fixture.pool.readyJobs = fixture.ready.worker
+	}
 	fixture.active.Store(newChainSession(""))
 	return fixture
 }
@@ -213,6 +221,11 @@ func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Li
 // 参数：ctx 为控制等待、取消和截止时间的上下文。
 // 返回：操作失败原因，成功时为 nil。
 func (f *chainFixture) run(ctx context.Context) error {
+	if f.ready != nil {
+		if err := f.ready.validate(f.unblocked, f.deferWorkerLogs); err != nil {
+			return err
+		}
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	updates, err := f.probe.SubscribeSnapshotUpdates(ctx)
@@ -273,11 +286,18 @@ func (f *chainFixture) run(ctx context.Context) error {
 func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 	lines := stdinLines(ctx, f.log)
 	session := f.active.Load()
+	var readyJobs <-chan func()
+	if f.ready != nil {
+		readyJobs = f.ready.control
+	}
 	for {
 		var line string
 		select {
 		case <-ctx.Done():
 			return
+		case job := <-readyJobs:
+			job()
+			continue
 		case text, ok := <-lines:
 			if !ok {
 				cancel()
@@ -286,9 +306,12 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 			line = text
 		}
 		var cmd struct {
-			Action string   `json:"action"`
-			Gate   string   `json:"gate"`
-			Refs   []string `json:"refs"`
+			Action  string   `json:"action"`
+			Gate    string   `json:"gate"`
+			Refs    []string `json:"refs"`
+			Group   string   `json:"group"`
+			IdleMS  int      `json:"idle_ms"`
+			Prewarm int      `json:"prewarm"`
 			submission
 		}
 		err := json.Unmarshal([]byte(line), &cmd)
@@ -314,7 +337,18 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 					break
 				}
 				session.submitted = true
-				_, err = f.publish(cmd.submission, contract.TaskInvocation{})
+				if f.ready != nil && f.ready.mode != "isolate" {
+					_, err = f.publishReadyContext(ctx, cmd.submission, contract.TaskInvocation{}, "control")
+				} else {
+					_, err = f.publish(cmd.submission, contract.TaskInvocation{})
+				}
+			case "ready-probe":
+				if f.ready == nil || f.ready.mode != "isolate" || session.id == "" || session.submitted {
+					err = fmt.Errorf("invalid ready-probe session")
+					break
+				}
+				session.submitted = true
+				err = f.runReadyProbe(ctx, session.id, cmd.Group, cmd.IdleMS, cmd.Prewarm)
 			case "release":
 				gate := session.release[cmd.Gate]
 				if gate == nil || session.released[cmd.Gate] {
@@ -392,6 +426,9 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 				if count > 0 {
 					for i := 0; i < count; i++ {
 						f.exportWorkerEvidence(rows[i])
+					}
+					if f.ready != nil {
+						f.ready.flush(f.log)
 					}
 					ipc.ControlEvent(f.log, "Chain Worker evidence flushed", "session_id", session.id, "count", count)
 				}
@@ -513,8 +550,14 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 			return fmt.Errorf("placeholder rejected by pool: %v", result)
 		}
 	}
-	outputRef, err := f.publish(submission{App: task.AppName, Bucket: bucket, Key: "ready",
-		SessionID: task.SessionID, Values: []int64{result}}, task)
+	output := submission{App: task.AppName, Bucket: bucket, Key: "ready",
+		SessionID: task.SessionID, Values: []int64{result}}
+	var outputRef shm.ObjRef
+	if f.ready != nil && f.ready.mode != "isolate" && task.FuncName == "C" {
+		outputRef, err = f.publishReadyContext(ctx, output, task, "worker")
+	} else {
+		outputRef, err = f.publish(output, task)
+	}
 	if err != nil {
 		return err
 	}

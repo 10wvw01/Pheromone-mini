@@ -12,6 +12,7 @@ import (
 	"os"
 	"runtime/metrics"
 	"strings"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -180,6 +181,11 @@ type chainFixture struct {
 	workerEvidence      [4]chainWorkerEvidence
 	workerEvidenceCount int
 	ready               *readyContext
+	rootCauseTrace      bool
+	rootCauseDelay      time.Duration
+	rootCauseConfigErr  error
+	controlPublisher    *perftrace.PublisherTracker
+	workerPublisher     *perftrace.PublisherTracker
 }
 
 type chainSession struct {
@@ -204,10 +210,25 @@ func newChainSession(id string) *chainSession {
 // 参数：dataPool 为指向 shm.ShmPool 的引用；log 为写入诊断信息的日志器；probe 为指向 resource.Linux 的引用；capacity 为允许容纳的最大条目数。
 // 返回：指向 chainFixture 的引用。
 func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Linux, capacity int) *chainFixture {
+	delayMS := 0
+	var rootCauseConfigErr error
+	if raw := os.Getenv("PHEROMONE_ROOT_CAUSE_DELAY_MS"); raw != "" {
+		delayMS, rootCauseConfigErr = strconv.Atoi(raw)
+		if rootCauseConfigErr == nil && (delayMS < 0 || delayMS > 1000) {
+			rootCauseConfigErr = fmt.Errorf("PHEROMONE_ROOT_CAUSE_DELAY_MS must be between 0 and 1000")
+		}
+	}
 	fixture := &chainFixture{
 		sdk: shm.NewDataSdk(dataPool), log: log, probe: probe,
 		pool: &chainPool{tasks: make([]contract.TaskInvocation, 0, capacity), wake: make(chan perftrace.Record, 1), log: log},
 		load: make(chan bool),
+		rootCauseTrace: os.Getenv("PHEROMONE_ROOT_CAUSE_TRACE") == "1",
+		rootCauseDelay: time.Duration(delayMS) * time.Millisecond,
+		rootCauseConfigErr: rootCauseConfigErr,
+	}
+	if fixture.rootCauseTrace {
+		fixture.controlPublisher = perftrace.NewPublisherTracker("control")
+		fixture.workerPublisher = perftrace.NewPublisherTracker("worker")
 	}
 	if mode := os.Getenv("PHEROMONE_READY_CONTEXT"); mode != "" {
 		fixture.ready = newReadyContext(mode)
@@ -221,6 +242,19 @@ func newChainFixture(dataPool *shm.ShmPool, log *slog.Logger, probe *resource.Li
 // 参数：ctx 为控制等待、取消和截止时间的上下文。
 // 返回：操作失败原因，成功时为 nil。
 func (f *chainFixture) run(ctx context.Context) error {
+	if f.rootCauseConfigErr != nil {
+		return f.rootCauseConfigErr
+	}
+	if f.rootCauseDelay > 0 && !f.rootCauseTrace {
+		return fmt.Errorf("root-cause delay requires PHEROMONE_ROOT_CAUSE_TRACE=1")
+	}
+	if f.rootCauseTrace {
+		if !perftrace.Enabled() || !perftrace.MainOnly() || !f.unblocked || !f.deferWorkerLogs ||
+			os.Getenv("PHEROMONE_DEFER_CHAIN_DIAGNOSTICS") != "1" || os.Getenv("PHEROMONE_PERF_BATCH") != "1" ||
+			f.ready != nil || f.controlPublisher == nil || f.workerPublisher == nil {
+			return fmt.Errorf("root-cause trace requires PerfTrace main, unblocked chain, deferred worker/diagnostic logs, batch trace, and no ready-context mode")
+		}
+	}
 	if f.ready != nil {
 		if err := f.ready.validate(f.unblocked, f.deferWorkerLogs); err != nil {
 			return err
@@ -337,7 +371,9 @@ func (f *chainFixture) control(ctx context.Context, cancel context.CancelFunc) {
 					break
 				}
 				session.submitted = true
-				if f.ready != nil && f.ready.mode != "isolate" {
+				if f.rootCauseTrace {
+					_, err = f.publishWithPublisher(ctx, cmd.submission, contract.TaskInvocation{}, f.controlPublisher)
+				} else if f.ready != nil && f.ready.mode != "isolate" {
 					_, err = f.publishReadyContext(ctx, cmd.submission, contract.TaskInvocation{}, "control")
 				} else {
 					_, err = f.publish(cmd.submission, contract.TaskInvocation{})
@@ -553,7 +589,9 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 	output := submission{App: task.AppName, Bucket: bucket, Key: "ready",
 		SessionID: task.SessionID, Values: []int64{result}}
 	var outputRef shm.ObjRef
-	if f.ready != nil && f.ready.mode != "isolate" && task.FuncName == "C" {
+	if f.rootCauseTrace {
+		outputRef, err = f.publishWithPublisher(ctx, output, task, f.workerPublisher)
+	} else if f.ready != nil && f.ready.mode != "isolate" && task.FuncName == "C" {
 		outputRef, err = f.publishReadyContext(ctx, output, task, "worker")
 	} else {
 		outputRef, err = f.publish(output, task)
@@ -597,6 +635,37 @@ func (f *chainFixture) exportWorkerEvidence(e chainWorkerEvidence) {
 // 参数：input 为submission 值；task 为待处理的任务调用。
 // 返回：已提交的共享对象引用，以及写入或通知错误。
 func (f *chainFixture) publish(input submission, task contract.TaskInvocation) (shm.ObjRef, error) {
+	return f.publishWithTrace(input, task, nil, 0)
+}
+
+// publishWithPublisher optionally injects a delay before T01 and correlates this
+// publisher's previous T03 with the current T01/T03. The delay is outside T02→T03.
+func (f *chainFixture) publishWithPublisher(ctx context.Context, input submission, task contract.TaskInvocation,
+	publisher *perftrace.PublisherTracker) (shm.ObjRef, error) {
+	var injectedDelayNS uint64
+	if f.rootCauseDelay > 0 && rootCauseDelayApplies(input.Bucket) {
+		start := perftrace.Now()
+		timer := time.NewTimer(f.rootCauseDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return shm.ObjRef{}, ctx.Err()
+		case <-timer.C:
+		}
+		end := perftrace.Now()
+		if start > 0 && end >= start {
+			injectedDelayNS = end - start
+		}
+	}
+	return f.publishWithTrace(input, task, publisher, injectedDelayNS)
+}
+
+func rootCauseDelayApplies(bucket string) bool {
+	return bucket == "input" || bucket == "c_result"
+}
+
+func (f *chainFixture) publishWithTrace(input submission, task contract.TaskInvocation,
+	publisher *perftrace.PublisherTracker, injectedDelayNS uint64) (shm.ObjRef, error) {
 	if len(input.Values) != 1 {
 		return shm.ObjRef{}, fmt.Errorf("chain data requires exactly one int64")
 	}
@@ -608,7 +677,8 @@ func (f *chainFixture) publish(input submission, task contract.TaskInvocation) (
 		Source:    contract.FunctionIdentity{AppName: task.AppName, SOName: task.SOName, FuncName: task.FuncName},
 		StoreOnly: input.StoreOnly,
 		Trace: &shm.PutTrace{Logger: f.log, LogPrefix: "Chain ", LogAttrs: []any{"values", input.Values},
-			ProducerTaskID: task.TaskID, FinalOutput: input.Bucket == "d_result"},
+			ProducerTaskID: task.TaskID, FinalOutput: input.Bucket == "d_result",
+			Publisher: publisher, InjectedDelayNS: injectedDelayNS},
 	})
 }
 

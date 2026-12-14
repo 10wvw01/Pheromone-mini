@@ -2,7 +2,10 @@
 
 package perftrace
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestPublisherTrackerSequentialHistory(t *testing.T) {
 	oldBuffer, oldMode := buffer, mode
@@ -21,6 +24,7 @@ func TestPublisherTrackerSequentialHistory(t *testing.T) {
 	}
 	t03 := Now()
 	completed := first.Complete(t03)
+	time.Sleep(time.Millisecond)
 	if completed.T03NS != t03 || completed.T03ContextEndNS < t03 ||
 		completed.T03TID <= 0 || completed.T03CPU < 0 || completed.ContextError != "" {
 		t.Fatalf("invalid T03 context: %+v", completed)

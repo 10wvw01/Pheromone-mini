@@ -27,6 +27,17 @@ func TestChainSum(t *testing.T) {
 	}
 }
 
+// TestRootCauseDelayAppliesOnlyToMeasuredPublisherInputs keeps the intervention outside T02→T03.
+func TestRootCauseDelayAppliesOnlyToMeasuredPublisherInputs(t *testing.T) {
+	for bucket, want := range map[string]bool{
+		"input": true, "c_result": true, "a_result": false, "b_result": false, "d_result": false,
+	} {
+		if got := rootCauseDelayApplies(bucket); got != want {
+			t.Fatalf("rootCauseDelayApplies(%q) = %v, want %v", bucket, got, want)
+		}
+	}
+}
+
 // TestChainQuotaAdmission covers the CPU routing matrix without a fixture override.
 // Real cgroup evidence is checked separately by the Linux E2E controller.
 func TestChainQuotaAdmission(t *testing.T) {

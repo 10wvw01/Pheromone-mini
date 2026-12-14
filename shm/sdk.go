@@ -66,7 +66,9 @@ type PutTrace struct {
 	LogPrefix      string
 	LogAttrs       []any
 	ProducerTaskID string
-	FinalOutput    bool // 末端产出使用数据提交阶段名，仍发送就绪通知。
+	FinalOutput     bool // 末端产出使用数据提交阶段名，仍发送就绪通知。
+	Publisher       *perftrace.PublisherTracker
+	InjectedDelayNS uint64
 }
 
 // NotifyError 表示对象已经提交，触发运行时返回了通知错误。
@@ -105,8 +107,15 @@ func (s *DataSdk) Stats() PoolStats { return s.pool.Stats() }
 // 对象保持可读，因为部分下游任务可能已受理。
 func (s *DataSdk) Put(key uint64, bytes []byte, opts PutOptions) (ObjRef, error) {
 	var start uint64
+	var operation *perftrace.PublisherOperation
 	if opts.Trace != nil {
+		if opts.Trace.Publisher != nil {
+			operation = opts.Trace.Publisher.Begin(opts.Bucket, opts.SessionID, opts.Trace.InjectedDelayNS)
+		}
 		start = perftrace.Now()
+		if operation != nil {
+			operation.SetStart(start)
+		}
 	}
 	bucket := s.RouteBucket(key)
 	idx, ok := s.pool.Alloc()
@@ -134,7 +143,7 @@ func (s *DataSdk) Put(key uint64, bytes []byte, opts PutOptions) (ObjRef, error)
 		s.rollback(idx)
 		return ObjRef{}, err
 	}
-	if err := notifyReady(ref, opts, start); err != nil {
+	if err := notifyReady(ref, opts, start, operation); err != nil {
 		return ref, &NotifyError{Err: err}
 	}
 	return ref, nil
@@ -142,7 +151,7 @@ func (s *DataSdk) Put(key uint64, bytes []byte, opts PutOptions) (ObjRef, error)
 
 // notifyReady 将 ref 和 opts 组成就绪事件。start 是本次 Put 的跟踪起点，
 // 通知失败时返回触发运行时的原始错误。
-func notifyReady(ref ObjRef, opts PutOptions, start uint64) error {
+func notifyReady(ref ObjRef, opts PutOptions, start uint64, operation *perftrace.PublisherOperation) error {
 	trace := opts.Trace
 	var committed uint64
 	if trace != nil {
@@ -156,6 +165,9 @@ func notifyReady(ref ObjRef, opts PutOptions, start uint64) error {
 	if trace != nil {
 		record := perftrace.Event(event)
 		record.Producer = trace.ProducerTaskID
+		if operation != nil {
+			record.PublisherContext = operation.Evidence()
+		}
 		if trace.ProducerTaskID != "" {
 			output := perftrace.Record{TaskID: trace.ProducerTaskID, App: opts.Source.AppName,
 				Session: opts.SessionID, Data: event.DataAddr, Func: opts.Source.FuncName, SO: opts.Source.SOName}
@@ -175,7 +187,12 @@ func notifyReady(ref ObjRef, opts PutOptions, start uint64) error {
 			ipc.Trace(log, trace.LogPrefix+"EventTriggerNotify entered")
 		}
 	}
-	err := api.EventTriggerNotify(event, opts.Source)
+	var err error
+	if operation != nil {
+		err = api.EventTriggerNotifyWithPublisherContext(event, opts.Source, operation)
+	} else {
+		err = api.EventTriggerNotify(event, opts.Source)
+	}
 	if log != nil && err == nil {
 		ipc.Trace(log, trace.LogPrefix+"EventTriggerNotify returned")
 	}

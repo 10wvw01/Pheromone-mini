@@ -181,7 +181,8 @@ def load_one(root, condition, output_rows):
                 if ctx3["previous_t03_ns"]:
                     need(ctx3["preceding_gap_ns"] == t01["timestamp_ns"] - ctx3["previous_t03_ns"] and
                          ctx3["preceding_gap_net_ns"] ==
-                         t01["timestamp_ns"] - ctx3["previous_context_end_ns"],
+                         t01["timestamp_ns"] - ctx3["previous_context_end_ns"] -
+                         ctx3["t01_context_capture_ns"],
                          (folder, session_id, bucket, "gap arithmetic mismatch", ctx3))
                 else:
                     need(meta["sample_phase"] == "warmup" and ctx3["preceding_gap_ns"] == 0,
@@ -197,7 +198,8 @@ def load_one(root, condition, output_rows):
                     "latency_ns": t03["timestamp_ns"] - t02["timestamp_ns"],
                     "preceding_gap_ns": ctx3["preceding_gap_ns"],
                     "preceding_gap_net_ns": ctx3["preceding_gap_net_ns"],
-                    "injected_delay_ns": injected, "context_capture_ns": ctx3["t03_context_capture_ns"],
+                    "injected_delay_ns": injected, "t01_context_capture_ns": ctx3["t01_context_capture_ns"],
+                    "t03_context_capture_ns": ctx3["t03_context_capture_ns"],
                     "previous_bucket": ctx3.get("previous_bucket", ""),
                     "previous_session_id": ctx3.get("previous_session_id", ""),
                     "previous_sequence": ctx3.get("previous_sequence", 0),
@@ -245,7 +247,8 @@ def summarize(rows, output):
                 "same_cpu_within_operation_pct": 100 * statistics.fmean(
                     r["same_cpu_within_operation"] for r in selected),
                 "injected_delay_p50_us": quantile([r["injected_delay_ns"] for r in selected], .50) / 1000,
-                "context_capture_p50_us": quantile([r["context_capture_ns"] for r in selected], .50) / 1000,
+                "t01_context_capture_p50_us": quantile([r["t01_context_capture_ns"] for r in selected], .50) / 1000,
+                "t03_context_capture_p50_us": quantile([r["t03_context_capture_ns"] for r in selected], .50) / 1000,
             })
             grouped = {}
             for row in selected:

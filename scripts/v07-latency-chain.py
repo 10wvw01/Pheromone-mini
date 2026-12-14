@@ -74,10 +74,11 @@ class Observer:
 class LatencyRound(ChainRound):
     # 保存一轮时延测试所需的环境和模式。
     # 参数：build 为各角色二进制所在目录；run 为本轮运行目录；evidence 为收集证据的目录或记录；parent 为父级试验目录或配置；number 为试验轮次；mode 为跟踪或实验模式；capacity 为业务任务池的最大容量。
-    def __init__(self, build, run, evidence, parent, number, mode, capacity, queue_backend="shared", unblocked=False, direct_readable=False, lock_wait="futex", defer_worker_logs=False, batch_trace=False, defer_diagnostics=False):
+    def __init__(self, build, run, evidence, parent, number, mode, capacity, queue_backend="shared", unblocked=False, direct_readable=False, lock_wait="futex", defer_worker_logs=False, batch_trace=False, defer_diagnostics=False, root_cause_trace=False, root_cause_delay_ms=0):
         super().__init__(build, run, evidence, parent, number, log_level="INFO", shared_queue=queue_backend == "shared")
         self.result.update(queue_backend=queue_backend, unblocked=unblocked, direct_readable=direct_readable, lock_wait=lock_wait,
-                           defer_worker_logs=defer_worker_logs, batch_trace=batch_trace, defer_diagnostics=defer_diagnostics)
+                           defer_worker_logs=defer_worker_logs, batch_trace=batch_trace, defer_diagnostics=defer_diagnostics,
+                           root_cause_trace=root_cause_trace, root_cause_delay_ms=root_cause_delay_ms)
         self.defer_worker_logs = defer_worker_logs
         self.defer_diagnostics = defer_diagnostics
         self.diagnostic_generation = 0
@@ -87,7 +88,9 @@ class LatencyRound(ChainRound):
                                PHEROMONE_CHAIN_LOCK_TIMER="1" if lock_wait == "timer" else "0",
                                PHEROMONE_CHAIN_DEFER_WORKER_LOGS="1" if defer_worker_logs else "0",
                                PHEROMONE_PERF_BATCH="1" if batch_trace else "0",
-                               PHEROMONE_DEFER_CHAIN_DIAGNOSTICS="1" if defer_diagnostics else "0")
+                               PHEROMONE_DEFER_CHAIN_DIAGNOSTICS="1" if defer_diagnostics else "0",
+                               PHEROMONE_ROOT_CAUSE_TRACE="1" if root_cause_trace else "0",
+                               PHEROMONE_ROOT_CAUSE_DELAY_MS=str(root_cause_delay_ms))
         self.observer = None
         self.deploy.env.update(PHEROMONE_PERF_TRACE=mode, PHEROMONE_PERF_CAPACITY=str(capacity))
         self.load_counts = {"Chain CPU load started": 0, "Chain CPU load stopped": 0}
@@ -314,6 +317,10 @@ def main():
     parser.add_argument("--defer-worker-logs", action="store_true", help="export worker evidence only after chain completion")
     parser.add_argument("--defer-diagnostics", action="store_true", help="buffer selected INFO diagnostics until the chain settles")
     parser.add_argument("--batch-trace", action="store_true", help="batch adjacent trace records without moving timestamps")
+    parser.add_argument("--root-cause-trace", action="store_true",
+                        help="capture per-publisher previous T03, current T01/T03, TID and CPU")
+    parser.add_argument("--root-cause-delay-ms", type=int, default=0,
+                        help="inject a pre-T01 delay for input and c_result only (0..1000 ms)")
     args = parser.parse_args()
     if args.defer_diagnostics and not (args.unblocked and args.defer_worker_logs):
         parser.error("--defer-diagnostics requires --unblocked and --defer-worker-logs")
@@ -323,6 +330,15 @@ def main():
         parser.error("--defer-worker-logs requires --unblocked")
     if args.direct_readable and args.queue_backend != "shared":
         parser.error("--direct-readable requires the shared backend")
+    if not 0 <= args.root_cause_delay_ms <= 1000:
+        parser.error("--root-cause-delay-ms must be between 0 and 1000")
+    if args.root_cause_delay_ms and not args.root_cause_trace:
+        parser.error("--root-cause-delay-ms requires --root-cause-trace")
+    if args.root_cause_trace and not (
+            args.trace_mode == "main" and args.unblocked and args.direct_readable and
+            args.defer_worker_logs and args.defer_diagnostics and args.batch_trace):
+        parser.error("--root-cause-trace requires --trace-mode main, --unblocked, --direct-readable, "
+                     "--defer-worker-logs, --defer-diagnostics and --batch-trace")
     if min(args.samples, args.rounds, args.capacity) < 1 or args.warmup < 0:
         parser.error("samples, rounds and capacity must be positive and warmup nonnegative")
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -338,6 +354,7 @@ def main():
                        queue_backend=args.queue_backend, capacity=args.capacity, unblocked=args.unblocked,
                        direct_readable=args.direct_readable, lock_wait=args.lock_wait,
                        defer_worker_logs=args.defer_worker_logs, batch_trace=args.batch_trace, defer_diagnostics=args.defer_diagnostics,
+                       root_cause_trace=args.root_cause_trace, root_cause_delay_ms=args.root_cause_delay_ms,
                        binaries=base["binary_evidence"](args.build),
                        planned=dict(warmup=args.warmup, samples=args.samples, rounds=args.rounds),
                        data_backend="memfd/MAP_SHARED", data_abi=1,
@@ -352,7 +369,8 @@ def main():
         with tempfile.TemporaryDirectory(prefix="ph-lat-", dir="/tmp") as run:
             test = LatencyRound(args.build, pathlib.Path(run), evidence, parent, number, args.trace_mode,
                                 args.capacity, args.queue_backend, args.unblocked, args.direct_readable, args.lock_wait,
-                                args.defer_worker_logs, args.batch_trace, args.defer_diagnostics)
+                                args.defer_worker_logs, args.batch_trace, args.defer_diagnostics,
+                                args.root_cause_trace, args.root_cause_delay_ms)
             outcome = {"started": utc(), "round": number}
             try:
                 outcome["counts"] = test.run_sessions(args.warmup, args.samples, environment["run_id"])

@@ -153,7 +153,8 @@ class LatencyRound(ChainRound):
         self.phase = "unblocked-chain"
         if self.defer_diagnostics:
             self.diagnostic_generation += 1
-            self.diagnostic_capture(signal.SIGUSR1, "Chain diagnostic capture started")
+            self.result["diagnostic_start"] = self.diagnostic_capture(signal.SIGUSR1, "Chain diagnostic capture started")
+            diagnostic_start_index = len(self.records)
         self.control("business-1", "submit", app_name="chain", bucket="input", key="ready",
                      session_id=self.session, values=[10])
         if self.defer_worker_logs:
@@ -175,7 +176,20 @@ class LatencyRound(ChainRound):
                     return None
                 self.wait(flushed, f"{name} worker evidence flushed")
         if self.defer_diagnostics:
-            self.result["diagnostic_flush"] = self.diagnostic_capture(signal.SIGUSR2, "Chain diagnostic capture flushed")
+            # The same messages are needed for acceptance, but none may have
+            # been emitted between capture ACK and the post-chain flush.
+            self.collect()
+            deferred_messages = {
+                "RESOURCE_INSUFFICIENT", "POOL_NO_CAPACITY",
+                "Local admitted forwarded task", "Local acknowledged forwarded task",
+                "Node transferred task", "Chain Pool.TryEnqueue", "Chain placeholder drained",
+                "Chain cached snapshot", "Node accepted resource snapshot",
+            }
+            early = [r for r in self.records[diagnostic_start_index:] if r["msg"] in deferred_messages]
+            need(not early, f"diagnostic INFO escaped timed capture: {early}")
+            flushed = self.diagnostic_capture(signal.SIGUSR2, "Chain diagnostic capture flushed")
+            need(all(flushed[name]["count"] > 0 for name in BUSINESSES), flushed)
+            self.result["diagnostic_flush"] = flushed
         self.result["gates"]["placeholder"] = self.wait_event(
             "Chain Pool.TryEnqueue", "business-2", task_id=self.placeholder,
             result="Accepted", queue_capacity=1, queue_length=0, queue_length_after=1)

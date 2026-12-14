@@ -35,7 +35,10 @@ func (b *diagnosticBuffer) begin(capacity int) bool {
 	if b.active.Load() {
 		return false
 	}
-	b.entries = make([]diagnosticEntry, 0, capacity)
+	if cap(b.entries) != capacity {
+		b.entries = make([]diagnosticEntry, 0, capacity)
+	}
+	b.entries = b.entries[:0]
 	b.dropped = 0
 	b.active.Store(true)
 	return true
@@ -97,6 +100,17 @@ func (b *diagnosticBuffer) end() ([]diagnosticEntry, int, bool) {
 	return rows, dropped, true
 }
 
+// recycle releases references and reuses the preallocated capture storage.
+// The controller cannot begin another capture until it receives the flush ACK.
+func (b *diagnosticBuffer) recycle(rows []diagnosticEntry) {
+	clear(rows)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.active.Load() && b.entries == nil {
+		b.entries = rows[:0]
+	}
+}
+
 type diagnosticHandler struct {
 	next     slog.Handler
 	buffer   *diagnosticBuffer
@@ -115,6 +129,9 @@ func deferredMessage(message string) bool {
 	}
 }
 
+// UnboundLevelStable advertises that adding task attributes cannot change Enabled.
+func (h *diagnosticHandler) UnboundLevelStable() bool { return true }
+
 func (h *diagnosticHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	return h.next.Enabled(ctx, level)
 }
@@ -132,7 +149,7 @@ func (h *diagnosticHandler) write(ctx context.Context, r slog.Record) error {
 		if binding.group != "" {
 			next = next.WithGroup(binding.group)
 		} else {
-			next = next.WithAttrs(binding.attrs)
+			next = next.WithAttrs(append([]slog.Attr(nil), binding.attrs...))
 		}
 	}
 	return next.Handle(ctx, r)

@@ -45,6 +45,8 @@ func canCheckUnboundLevel(handler slog.Handler) bool {
 	switch handler.(type) {
 	case *slog.TextHandler, *slog.JSONHandler:
 		return true
+	case interface{ UnboundLevelStable() bool }:
+		return handler.(interface{ UnboundLevelStable() bool }).UnboundLevelStable()
 	}
 	typ := reflect.TypeOf(handler)
 	return typ != nil && typ.Kind() == reflect.Pointer && typ.Elem().PkgPath() == "log/slog" && typ.Elem().Name() == "defaultHandler"

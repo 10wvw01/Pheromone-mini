@@ -39,6 +39,7 @@ func installDeferredDiagnostics(next slog.Handler) (slog.Handler, error) {
 						failures++
 					}
 				}
+				buffer.recycle(rows)
 				control.Info("Chain diagnostic capture flushed", "generation", generation, "count", len(rows), "dropped", dropped, "write_failures", failures)
 			}
 		}

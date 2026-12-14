@@ -96,12 +96,16 @@ func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueRes
 	// Save the captured boundaries after releasing the pool lock. The queue
 	// depth in the record is the snapshot taken under the lock.
 	p.mu.Unlock()
-	perftrace.SaveBatch(record,
-		perftrace.Stamp{At: started, Stage: "task_queue.enqueue_start"},
-		perftrace.Stamp{At: lockRequested, Stage: "D03.lock_request"},
-		perftrace.Stamp{At: lockAcquired, Stage: "D03.lock_acquired"},
-		perftrace.Stamp{At: appended, Stage: "T21"},
-		perftrace.Stamp{At: signaled, Stage: "D03.signaled"})
+	if perftrace.MainOnly() {
+		perftrace.Save(appended, "T21", record)
+	} else {
+		perftrace.SaveBatch(record,
+			perftrace.Stamp{At: started, Stage: "task_queue.enqueue_start"},
+			perftrace.Stamp{At: lockRequested, Stage: "D03.lock_request"},
+			perftrace.Stamp{At: lockAcquired, Stage: "D03.lock_acquired"},
+			perftrace.Stamp{At: appended, Stage: "T21"},
+			perftrace.Stamp{At: signaled, Stage: "D03.signaled"})
+	}
 	trace := ipc.Trace
 	if strings.HasPrefix(task.TaskID, chainPlaceholder+":") {
 		trace = ipc.ControlEvent
@@ -126,6 +130,7 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 			p.tasks = p.tasks[:len(p.tasks)-1]
 			taken := perftrace.Now()
 			p.busy = true
+			p.mu.Unlock()
 			record := perftrace.Task(task)
 			record.Operation = "task_pool"
 			switch {
@@ -136,7 +141,6 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 			default:
 				record.WakeState = "different_signal"
 			}
-			p.mu.Unlock()
 			perftrace.Save(taken, "T22", record)
 			return task, true
 		}

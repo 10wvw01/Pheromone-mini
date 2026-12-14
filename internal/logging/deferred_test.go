@@ -69,3 +69,32 @@ func TestDeferredDiagnosticsOverflow(t *testing.T) {
 		t.Fatal("normal output was not restored")
 	}
 }
+
+// TestDiagnosticBufferReuse checks that warmup storage can be reused without
+// retaining the preceding sample's record references.
+func TestDiagnosticBufferReuse(t *testing.T) {
+	buffer := &diagnosticBuffer{}
+	handler := &diagnosticHandler{next: slog.NewJSONHandler(&bytes.Buffer{}, nil), buffer: buffer}
+	logger := slog.New(handler)
+	if !buffer.begin(4) {
+		t.Fatal("begin failed")
+	}
+	logger.Info("POOL_NO_CAPACITY", "task_id", "first")
+	rows, _, ok := buffer.end()
+	if !ok || len(rows) != 1 {
+		t.Fatal("capture failed")
+	}
+	first := &rows[0]
+	buffer.recycle(rows)
+	if first.handler != nil || first.record.Message != "" {
+		t.Fatal("previous record retained")
+	}
+	if !buffer.begin(4) {
+		t.Fatal("second begin failed")
+	}
+	logger.Info("RESOURCE_INSUFFICIENT", "task_id", "second")
+	second, dropped, ok := buffer.end()
+	if !ok || dropped != 0 || len(second) != 1 || &second[0] != first || second[0].record.Message != "RESOURCE_INSUFFICIENT" {
+		t.Fatal("capture storage was not safely reused")
+	}
+}

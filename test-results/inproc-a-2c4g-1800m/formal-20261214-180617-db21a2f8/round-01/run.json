@@ -1,0 +1,37 @@
+{
+  "round": 1,
+  "baseline": "75f585086979df865b9ff794c53c7131b0330b5e",
+  "branch": "feature/v07-shm-pool-datasdk",
+  "head": "75f585086979df865b9ff794c53c7131b0330b5e",
+  "binaries": {
+    "queue-process": "433dda7c7feb060f2c8707f6500843bef4ab3ff6dabe0463c7371ec21d420ecd",
+    "node-scheduler": "e5a55c718e656c38cf2018ffc8871626a5daa6cba9caf0221ad26a7a28a07ad5",
+    "business-process": "ac8efcaf8bb6b40878381d7b6056625be59ef5889fb895a6679370d74767ef3c"
+  },
+  "workers": 1,
+  "pool": 16,
+  "warmup": 50,
+  "formal": 100,
+  "smoke": 0,
+  "trace": {
+    "PHEROMONE_PERF_TRACE": "detail",
+    "PHEROMONE_PERF_BATCH": "1",
+    "PHEROMONE_PERF_ROLE": "business-process",
+    "PHEROMONE_PERF_CAPACITY": "16384",
+    "PHEROMONE_LOG_LEVEL": "info",
+    "GOMAXPROCS": "2"
+  },
+  "passed": true,
+  "checks": {
+    "sessions": true,
+    "pid": true,
+    "trace": true,
+    "local": true,
+    "runtime": true,
+    "snapshots": true,
+    "serial": true,
+    "samples": true,
+    "controls": true,
+    "fresh": true
+  }
+}

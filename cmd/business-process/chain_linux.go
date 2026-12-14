@@ -245,6 +245,9 @@ func (f *chainFixture) run(ctx context.Context) error {
 			finished := perftrace.AuxiliaryNow()
 			f.pool.mu.Unlock()
 			perftrace.Save(finished, "D15.finished", perftrace.Task(task))
+			if err == nil && f.deferWorkerLogs && task.FuncName == "D" {
+				ipc.ControlEvent(f.log, "Chain terminal completed", "session_id", task.SessionID, "task_id", task.TaskID)
+			}
 			if err != nil {
 				f.log.Error("Chain Worker failed", "task_id", task.TaskID, "error", err)
 				cancel()
@@ -525,11 +528,6 @@ func (f *chainFixture) execute(ctx context.Context, task contract.TaskInvocation
 		}
 		f.workerEvidence[f.workerEvidenceCount] = evidence
 		f.workerEvidenceCount++
-		if task.FuncName == "D" {
-			// D.T25 is already recorded; only this terminal notification is
-			// needed to let the controller drain both workers' evidence.
-			ipc.ControlEvent(f.log, "Chain terminal completed", "session_id", task.SessionID, "task_id", task.TaskID)
-		}
 	} else {
 		ipc.ControlEvent(log, "Chain Worker finished", "input", input, "output", result, "output_data_addr", outputRef.String())
 	}

@@ -70,10 +70,10 @@ func (c *Client) connect(ctx context.Context) (*ipc.Conn, error) {
 // 参数：ctx 为控制等待、取消和截止时间的上下文；method 为要调用的 RPC 方法名；request 为与当前请求类型对应的值；result 为当前操作结果。
 // 返回：操作失败原因，成功时为 nil。
 func (c *Client) Call(ctx context.Context, method string, request, result any) (callErr error) {
-	if perftrace.Enabled() {
+	if traceQueueCall(request) {
+		at := perftrace.Now()
 		start, end, trace := callTrace(request)
-		if start != "" && perftrace.CaptureStage(start) && (start[0] == 'T' || start == "D14.call" || perftrace.Detailed()) {
-			at := perftrace.Now()
+		if start != "" {
 			trace.Operation = method
 			defer func() {
 				if trace.Request == "" {
@@ -101,6 +101,24 @@ func (c *Client) Call(ctx context.Context, method string, request, result any) (
 		}
 	}
 	return c.callRequest(ctx, method, request, result, 0, "", nil)
+}
+
+// traceQueueCall checks the request type before taking a timestamp, preserving
+// the entry boundary for tracked calls without timing unrelated operations.
+func traceQueueCall(request any) bool {
+	if !perftrace.Enabled() {
+		return false
+	}
+	switch request.(type) {
+	case WriteRequest, TransferRequest:
+		return true
+	case AckRequest:
+		return !perftrace.MainOnly()
+	case ReceiveRequest:
+		return perftrace.Detailed()
+	default:
+		return false
+	}
 }
 
 // callRequest 发送已构造的请求信封。

@@ -17,6 +17,14 @@ func Configure(legacyDebug bool) error {
 	} else if legacyDebug {
 		level = slog.LevelDebug
 	}
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})).With("pid", os.Getpid()))
+	var handler slog.Handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})
+	if os.Getenv("PHEROMONE_DEFER_CHAIN_DIAGNOSTICS") == "1" {
+		var err error
+		handler, err = installDeferredDiagnostics(handler)
+		if err != nil {
+			return err
+		}
+	}
+	slog.SetDefault(slog.New(handler).With("pid", os.Getpid()))
 	return nil
 }

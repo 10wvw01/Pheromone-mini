@@ -74,17 +74,20 @@ class Observer:
 class LatencyRound(ChainRound):
     # 保存一轮时延测试所需的环境和模式。
     # 参数：build 为各角色二进制所在目录；run 为本轮运行目录；evidence 为收集证据的目录或记录；parent 为父级试验目录或配置；number 为试验轮次；mode 为跟踪或实验模式；capacity 为业务任务池的最大容量。
-    def __init__(self, build, run, evidence, parent, number, mode, capacity, queue_backend="shared", unblocked=False, direct_readable=False, lock_wait="futex", defer_worker_logs=False, batch_trace=False):
+    def __init__(self, build, run, evidence, parent, number, mode, capacity, queue_backend="shared", unblocked=False, direct_readable=False, lock_wait="futex", defer_worker_logs=False, batch_trace=False, defer_diagnostics=False):
         super().__init__(build, run, evidence, parent, number, log_level="INFO", shared_queue=queue_backend == "shared")
         self.result.update(queue_backend=queue_backend, unblocked=unblocked, direct_readable=direct_readable, lock_wait=lock_wait,
-                           defer_worker_logs=defer_worker_logs, batch_trace=batch_trace)
+                           defer_worker_logs=defer_worker_logs, batch_trace=batch_trace, defer_diagnostics=defer_diagnostics)
         self.defer_worker_logs = defer_worker_logs
+        self.defer_diagnostics = defer_diagnostics
+        self.diagnostic_generation = 0
         self.unblocked = unblocked
         self.deploy.env.update(PHEROMONE_CHAIN_UNBLOCKED="1" if unblocked else "0",
                                PHEROMONE_CHAIN_DIRECT_READABLE="1" if direct_readable else "0",
                                PHEROMONE_CHAIN_LOCK_TIMER="1" if lock_wait == "timer" else "0",
                                PHEROMONE_CHAIN_DEFER_WORKER_LOGS="1" if defer_worker_logs else "0",
-                               PHEROMONE_PERF_BATCH="1" if batch_trace else "0")
+                               PHEROMONE_PERF_BATCH="1" if batch_trace else "0",
+                               PHEROMONE_DEFER_CHAIN_DIAGNOSTICS="1" if defer_diagnostics else "0")
         self.observer = None
         self.deploy.env.update(PHEROMONE_PERF_TRACE=mode, PHEROMONE_PERF_CAPACITY=str(capacity))
         self.load_counts = {"Chain CPU load started": 0, "Chain CPU load stopped": 0}
@@ -148,16 +151,15 @@ class LatencyRound(ChainRound):
         if not self.unblocked:
             return super().execute_chain()
         self.phase = "unblocked-chain"
+        if self.defer_diagnostics:
+            self.diagnostic_generation += 1
+            self.diagnostic_capture(signal.SIGUSR1, "Chain diagnostic capture started")
         self.control("business-1", "submit", app_name="chain", bucket="input", key="ready",
                      session_id=self.session, values=[10])
         if self.defer_worker_logs:
             self.wait_event("Chain terminal completed", "business-1", session_id=self.session)
         else:
             self.wait_event("Chain Worker finished", "business-1", func_name="D", session_id=self.session)
-        self.result["gates"]["placeholder"] = self.wait_event(
-            "Chain Pool.TryEnqueue", "business-2", task_id=self.placeholder,
-            result="Accepted", queue_capacity=1, queue_length=0, queue_length_after=1)
-        self.wait_event("Chain placeholder drained", "business-2", task_id=self.placeholder)
         self.result["settled_queues"] = self.wait(self.settled_queues, "all Input and Output slots free")
         self.sample_cpu()
         if self.defer_worker_logs:
@@ -172,6 +174,23 @@ class LatencyRound(ChainRound):
                     self.control(name, "flush-worker-evidence")
                     return None
                 self.wait(flushed, f"{name} worker evidence flushed")
+        if self.defer_diagnostics:
+            self.result["diagnostic_flush"] = self.diagnostic_capture(signal.SIGUSR2, "Chain diagnostic capture flushed")
+        self.result["gates"]["placeholder"] = self.wait_event(
+            "Chain Pool.TryEnqueue", "business-2", task_id=self.placeholder,
+            result="Accepted", queue_capacity=1, queue_length=0, queue_length_after=1)
+        self.wait_event("Chain placeholder drained", "business-2", task_id=self.placeholder)
+
+    def diagnostic_capture(self, sig, message):
+        for child in self.children.values():
+            child.send_signal(sig)
+        records = {}
+        for name in self.children:
+            record = self.wait_event(message, name, generation=self.diagnostic_generation)
+            if sig == signal.SIGUSR2:
+                need(record["dropped"] == 0 and record["write_failures"] == 0, record)
+            records[name] = record
+        return records
 
     # 运行预热及正式采样会话。
     # 参数：warmup 为正式记录前运行的预热会话数量；samples 为样本集合或预期样本数量；run_id 为用于隔离本轮任务的运行标识。
@@ -279,8 +298,11 @@ def main():
     parser.add_argument("--lock-wait", choices=("futex", "timer"), default="futex")
     parser.add_argument("--capacity", type=int, default=131072)
     parser.add_argument("--defer-worker-logs", action="store_true", help="export worker evidence only after chain completion")
+    parser.add_argument("--defer-diagnostics", action="store_true", help="buffer selected INFO diagnostics until the chain settles")
     parser.add_argument("--batch-trace", action="store_true", help="batch adjacent trace records without moving timestamps")
     args = parser.parse_args()
+    if args.defer_diagnostics and not (args.unblocked and args.defer_worker_logs):
+        parser.error("--defer-diagnostics requires --unblocked and --defer-worker-logs")
     if args.trace_mode == "main" and not args.unblocked:
         parser.error("--trace-mode main requires --unblocked; barrier evidence uses auxiliary stages")
     if args.defer_worker_logs and not args.unblocked:
@@ -301,7 +323,7 @@ def main():
     environment.update(run_id=uuid.uuid4().hex, started=utc(), log_level="INFO", mode=args.trace_mode,
                        queue_backend=args.queue_backend, capacity=args.capacity, unblocked=args.unblocked,
                        direct_readable=args.direct_readable, lock_wait=args.lock_wait,
-                       defer_worker_logs=args.defer_worker_logs, batch_trace=args.batch_trace,
+                       defer_worker_logs=args.defer_worker_logs, batch_trace=args.batch_trace, defer_diagnostics=args.defer_diagnostics,
                        binaries=base["binary_evidence"](args.build),
                        planned=dict(warmup=args.warmup, samples=args.samples, rounds=args.rounds),
                        data_backend="memfd/MAP_SHARED", data_abi=1,
@@ -316,7 +338,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="ph-lat-", dir="/tmp") as run:
             test = LatencyRound(args.build, pathlib.Path(run), evidence, parent, number, args.trace_mode,
                                 args.capacity, args.queue_backend, args.unblocked, args.direct_readable, args.lock_wait,
-                                args.defer_worker_logs, args.batch_trace)
+                                args.defer_worker_logs, args.batch_trace, args.defer_diagnostics)
             outcome = {"started": utc(), "round": number}
             try:
                 outcome["counts"] = test.run_sessions(args.warmup, args.samples, environment["run_id"])

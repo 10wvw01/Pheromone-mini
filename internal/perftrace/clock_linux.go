@@ -1,3 +1,5 @@
+//go:build linux && (!cgo || !perftrace_vdso)
+
 package perftrace
 
 import "triggerEngine/internal/timing"

@@ -15,6 +15,7 @@ type PublisherEvidence struct {
 	Bucket               string `json:"bucket"`
 	SessionID            string `json:"session_id"`
 	T01NS                uint64 `json:"t01_ns"`
+	T01ContextCaptureNS  uint64 `json:"t01_context_capture_ns"`
 	PreviousT03NS        uint64 `json:"previous_t03_ns"`
 	PreviousContextEndNS uint64 `json:"previous_context_end_ns"`
 	PreviousBucket       string `json:"previous_bucket,omitempty"`
@@ -56,12 +57,19 @@ func NewPublisherTracker(actor string) *PublisherTracker {
 
 // Begin samples the publisher context before T01 and snapshots its previous T03.
 func (p *PublisherTracker) Begin(bucket, session string, injectedDelayNS uint64) *PublisherOperation {
+	captureStart := Now()
 	tid, cpu, err := captureThreadContext()
+	captureEnd := Now()
+	var captureNS uint64
+	if captureStart != 0 && captureEnd >= captureStart {
+		captureNS = captureEnd - captureStart
+	}
 	p.mu.Lock()
 	p.next++
 	e := PublisherEvidence{
 		Actor: p.actor, Sequence: p.next, Bucket: bucket, SessionID: session,
 		InjectedDelayNS: injectedDelayNS, T01TID: tid, T01CPU: cpu,
+		T01ContextCaptureNS: captureNS,
 		PreviousT03TID: -1, PreviousT03CPU: -1,
 	}
 	if p.last.T03NS != 0 {
@@ -90,7 +98,10 @@ func (o *PublisherOperation) SetStart(t01 uint64) {
 		o.evidence.PrecedingGapNS = t01 - o.evidence.PreviousT03NS
 	}
 	if o.evidence.PreviousContextEndNS != 0 && t01 >= o.evidence.PreviousContextEndNS {
-		o.evidence.PrecedingGapNetNS = t01 - o.evidence.PreviousContextEndNS
+		gap := t01 - o.evidence.PreviousContextEndNS
+		if gap >= o.evidence.T01ContextCaptureNS {
+			o.evidence.PrecedingGapNetNS = gap - o.evidence.T01ContextCaptureNS
+		}
 	}
 }
 

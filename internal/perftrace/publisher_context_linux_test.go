@@ -34,7 +34,8 @@ func TestPublisherTrackerSequentialHistory(t *testing.T) {
 		evidence.PreviousT03NS != t03 || evidence.PreviousContextEndNS != completed.T03ContextEndNS ||
 		evidence.PreviousBucket != "input" || evidence.PreviousSessionID != "session-1" ||
 		evidence.PrecedingGapNS != t01Second-t03 ||
-		evidence.PrecedingGapNetNS != t01Second-completed.T03ContextEndNS ||
+		evidence.PrecedingGapNetNS != t01Second-completed.T03ContextEndNS-evidence.T01ContextCaptureNS ||
+		evidence.T01ContextCaptureNS == 0 ||
 		evidence.InjectedDelayNS != 50_000_000 {
 		t.Fatalf("previous publisher operation not correlated: %+v", evidence)
 	}

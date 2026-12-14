@@ -70,7 +70,7 @@ func (p *PublisherTracker) Begin(bucket, session string, injectedDelayNS uint64)
 		Actor: p.actor, Sequence: p.next, Bucket: bucket, SessionID: session,
 		InjectedDelayNS: injectedDelayNS, T01TID: tid, T01CPU: cpu,
 		T01ContextCaptureNS: captureNS,
-		PreviousT03TID: -1, PreviousT03CPU: -1,
+		PreviousT03TID:      -1, PreviousT03CPU: -1,
 	}
 	if p.last.T03NS != 0 {
 		e.PreviousT03NS = p.last.T03NS

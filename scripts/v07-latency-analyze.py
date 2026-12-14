@@ -205,6 +205,7 @@ class Trace:
     def __init__(self, directory, deployment, mode):
         self.records, self.metas, self.errors = [], [], []
         self.backend = deployment.get("queue_backend", "rpc")
+        self.mode = mode
         for name, process in deployment.get("processes", {}).items():
             path = directory / f"{name}.ndjson.gz"
             if not path.exists():
@@ -218,6 +219,8 @@ class Trace:
                 self.errors.append(f"invalid capture metadata: {meta!r}")
             count = 0
             for row in rows:
+                if mode == "main" and row["stage"] not in {"queue.shared.attached", *(f"T{i:02d}" for i in range(1, 26))}:
+                    self.errors.append(f"unexpected auxiliary stage in main capture: {row['stage']}")
                 row.update(process_role=name, pid=process["pid"])
                 self.records.append(row)
                 count += 1
@@ -289,7 +292,7 @@ class Trace:
             if any(stages[i]["process_role"] != role for i, role in expected_roles.items()):
                 raise ValueError(f"{task_id} {self.backend} Queue stage process mismatch")
             # 共享数据面必须由目标进程提交 ACK。历史 RPC 采集可能没有 D14.settled。
-            if self.backend == "shared":
+            if self.backend == "shared" and self.mode != "main":
                 ack = task["output_ack"]
                 ack_records = [r for r in self.delivery[ack["delivery_id"]]
                                if r.get("queue_id") == ack["queue_id"]]

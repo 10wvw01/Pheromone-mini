@@ -140,9 +140,10 @@ func (l *localScheduler) forward(task contract.TaskInvocation) error {
 		item.firstResult = make(chan error, 1)
 	}
 	l.pending = append(l.pending, item)
-	perftrace.Mark("T08", record)
+	at := perftrace.Now()
 	l.bytes += size
 	l.mu.Unlock()
+	perftrace.Save(at, "T08", record)
 	perftrace.Detail("pending.signal", record)
 	wake(l.sourceWake)
 	if item.firstResult == nil {

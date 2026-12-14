@@ -71,9 +71,9 @@ func (c *Client) connect(ctx context.Context) (*ipc.Conn, error) {
 // 返回：操作失败原因，成功时为 nil。
 func (c *Client) Call(ctx context.Context, method string, request, result any) (callErr error) {
 	if perftrace.Enabled() {
-		at := perftrace.Now()
 		start, end, trace := callTrace(request)
-		if start != "" && (start[0] == 'T' || start == "D14.call" || perftrace.Detailed()) {
+		if start != "" && perftrace.CaptureStage(start) && (start[0] == 'T' || start == "D14.call" || perftrace.Detailed()) {
+			at := perftrace.Now()
 			trace.Operation = method
 			defer func() {
 				if trace.Request == "" {

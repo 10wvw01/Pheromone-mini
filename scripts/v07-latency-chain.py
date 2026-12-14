@@ -273,7 +273,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--queue-backend", choices=("shared", "rpc"), default="shared",
                         help="Queue data plane for all processes (default: shared)")
-    parser.add_argument("--trace-mode", choices=("1", "detail"), default="1")
+    parser.add_argument("--trace-mode", choices=("1", "main", "detail"), default="1")
     parser.add_argument("--unblocked", action="store_true", help="measure A to D with real cgroup quotas and no controller barriers")
     parser.add_argument("--direct-readable", action="store_true", help="wake shared queue consumers directly")
     parser.add_argument("--lock-wait", choices=("futex", "timer"), default="futex")
@@ -281,6 +281,8 @@ def main():
     parser.add_argument("--defer-worker-logs", action="store_true", help="export worker evidence only after chain completion")
     parser.add_argument("--batch-trace", action="store_true", help="batch adjacent trace records without moving timestamps")
     args = parser.parse_args()
+    if args.trace_mode == "main" and not args.unblocked:
+        parser.error("--trace-mode main requires --unblocked; barrier evidence uses auxiliary stages")
     if args.defer_worker_logs and not args.unblocked:
         parser.error("--defer-worker-logs requires --unblocked")
     if args.direct_readable and args.queue_backend != "shared":

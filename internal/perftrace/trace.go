@@ -76,7 +76,7 @@ func SetProcessID(id string) {
 // newRecorder 创建并配置跟踪记录器。
 // 返回：指向 recorder 的引用。
 func newRecorder() *recorder {
-	if output == "" || (mode != "1" && mode != "detail") {
+	if output == "" || (mode != "1" && mode != "main" && mode != "detail") {
 		return nil
 	}
 	capacity, err := strconv.Atoi(os.Getenv("PHEROMONE_PERF_CAPACITY"))
@@ -94,6 +94,38 @@ func Enabled() bool { return buffer != nil }
 // 返回：启用细分跟踪记录时为 true。
 func Detailed() bool { return buffer != nil && mode == "detail" }
 
+// MainOnly selects the minimal T01–T25 capture. Mode "1" retains the
+// historical auxiliary observations for existing reports.
+func MainOnly() bool { return mode == "main" }
+
+// CaptureStage checks the recording policy before reading the clock.
+// The shared mapping attachment is retained as deployment provenance,
+// not as a timed auxiliary observation.
+func CaptureStage(stage string) bool {
+	if buffer == nil {
+		return false
+	}
+	if !MainOnly() {
+		return true
+	}
+	if stage == "queue.shared.attached" {
+		return true
+	}
+	if len(stage) != 3 || stage[0] != 'T' || stage[1] < '0' || stage[1] > '9' || stage[2] < '0' || stage[2] > '9' {
+		return false
+	}
+	n := int(stage[1]-'0')*10 + int(stage[2]-'0')
+	return n >= 1 && n <= 25
+}
+
+// AuxiliaryNow captures a timestamp only for legacy or detail diagnostics.
+func AuxiliaryNow() uint64 {
+	if MainOnly() {
+		return 0
+	}
+	return Now()
+}
+
 // Now 取得当前跟踪时间戳。
 // 返回：该操作所述的数值。
 func Now() uint64 {
@@ -110,7 +142,11 @@ func Now() uint64 {
 
 // Mark 写入一个常规跟踪阶段。
 // 参数：stage 为待记录或读取的跟踪阶段名称；r 为Record 值。
-func Mark(stage string, r Record) { Save(Now(), stage, r) }
+func Mark(stage string, r Record) {
+	if CaptureStage(stage) {
+		Save(Now(), stage, r)
+	}
+}
 
 // Detail 写入一个细粒度跟踪阶段。
 // 参数：stage 为待记录或读取的跟踪阶段名称；r 为Record 值。
@@ -123,7 +159,7 @@ func Detail(stage string, r Record) {
 // Save 保存跟踪记录。
 // 参数：at 为预期触发时刻；stage 为待记录或读取的跟踪阶段名称；r 为Record 值。
 func Save(at uint64, stage string, r Record) {
-	if at == 0 || buffer == nil || buffer.stopped.Load() {
+	if at == 0 || !CaptureStage(stage) || buffer.stopped.Load() {
 		return
 	}
 	buffer.active.Add(1)
@@ -158,7 +194,7 @@ func SaveBatch(r Record, stamps ...Stamp) {
 	}
 	var count uint64
 	for _, s := range stamps {
-		if s.At != 0 {
+		if s.At != 0 && CaptureStage(s.Stage) {
 			count++
 		}
 	}
@@ -169,7 +205,7 @@ func SaveBatch(r Record, stamps ...Stamp) {
 	if !buffer.stopped.Load() {
 		index := buffer.next.Add(count) - count
 		for _, s := range stamps {
-			if s.At == 0 {
+			if s.At == 0 || !CaptureStage(s.Stage) {
 				continue
 			}
 			if index < uint64(len(buffer.records)) {

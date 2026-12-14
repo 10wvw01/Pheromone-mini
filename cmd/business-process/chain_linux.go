@@ -61,13 +61,14 @@ type chainPool struct {
 // 参数：task 为待处理的任务调用。
 // 返回：任务池返回的受理状态。
 func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueResult {
-	started := perftrace.Now()
+	started := perftrace.AuxiliaryNow()
 	record := perftrace.Task(task)
-	defer func() { perftrace.Mark("task_queue.enqueue_return", record) }()
-	lockRequested := perftrace.Now()
+	if perftrace.CaptureStage("task_queue.enqueue_return") {
+		defer func() { perftrace.Mark("task_queue.enqueue_return", record) }()
+	}
+	lockRequested := perftrace.AuxiliaryNow()
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	lockAcquired := perftrace.Now()
+	lockAcquired := perftrace.AuxiliaryNow()
 	p.enqueueID++
 	record.EnqueueID, record.Operation = p.enqueueID, "task_pool"
 	length, capacity := len(p.tasks), cap(p.tasks)
@@ -84,7 +85,7 @@ func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueRes
 		record.WakeID, record.WakeState = record.EnqueueID, "sent"
 		// Timestamp the send boundary before publication. A waiting receiver
 		// can observe the token before this goroutine resumes after the send.
-		send := perftrace.Now()
+		send := perftrace.AuxiliaryNow()
 		select {
 		case p.wake <- record:
 			signaled = send
@@ -92,6 +93,9 @@ func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueRes
 			record.WakeID, record.WakeState = 0, "coalesced"
 		}
 	}
+	// Save the captured boundaries after releasing the pool lock. The queue
+	// depth in the record is the snapshot taken under the lock.
+	p.mu.Unlock()
 	perftrace.SaveBatch(record,
 		perftrace.Stamp{At: started, Stage: "task_queue.enqueue_start"},
 		perftrace.Stamp{At: lockRequested, Stage: "D03.lock_request"},
@@ -104,7 +108,7 @@ func (p *chainPool) TryEnqueue(task contract.TaskInvocation) contract.EnqueueRes
 	}
 	trace(p.log, "Chain Pool.TryEnqueue", "task_id", task.TaskID, "func_name", task.FuncName,
 		"session_id", task.SessionID, "data_addr", task.DataAddr, "queue_length", length, "queue_capacity", capacity,
-		"available_slots", capacity-length, "queue_length_after", len(p.tasks), "result", label)
+		"available_slots", capacity-length, "queue_length_after", record.QueueDepth.After, "result", label)
 	return result
 }
 
@@ -132,8 +136,8 @@ func (p *chainPool) next(ctx context.Context) (contract.TaskInvocation, bool) {
 			default:
 				record.WakeState = "different_signal"
 			}
-			perftrace.Save(taken, "T22", record)
 			p.mu.Unlock()
+			perftrace.Save(taken, "T22", record)
 			return task, true
 		}
 		p.mu.Unlock()
@@ -238,8 +242,9 @@ func (f *chainFixture) run(ctx context.Context) error {
 			err := f.execute(ctx, task)
 			f.pool.mu.Lock()
 			f.pool.busy = false
-			perftrace.Mark("D15.finished", perftrace.Task(task))
+			finished := perftrace.AuxiliaryNow()
 			f.pool.mu.Unlock()
+			perftrace.Save(finished, "D15.finished", perftrace.Task(task))
 			if err != nil {
 				f.log.Error("Chain Worker failed", "task_id", task.TaskID, "error", err)
 				cancel()

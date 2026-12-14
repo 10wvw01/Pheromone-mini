@@ -96,3 +96,31 @@ func BenchmarkSaveBatch(b *testing.B) {
 		})
 	}
 }
+
+// TestMainCapturePolicy ensures the low-noise mode does not store auxiliary
+// records, while legacy mode retains them for existing reports.
+func TestMainCapturePolicy(t *testing.T) {
+	originalBuffer, originalMode, originalBatch := buffer, mode, batchEnabled
+	defer func() { buffer, mode, batchEnabled = originalBuffer, originalMode, originalBatch }()
+	for _, batch := range []bool{false, true} {
+		buffer = &recorder{records: make([]Record, 8)}
+		mode, batchEnabled = "main", batch
+		if Detailed() || AuxiliaryNow() != 0 || CaptureStage("D03.lock_request") || CaptureStage("T00") || CaptureStage("T26") || CaptureStage("T1x") {
+			t.Fatal("main mode permits auxiliary recording")
+		}
+		if !CaptureStage("T01") || !CaptureStage("T25") || !CaptureStage("queue.shared.attached") {
+			t.Fatal("required main or deployment stage missing")
+		}
+		Mark("D15.finished", Record{})
+		Save(1, "D14.call", Record{})
+		SaveBatch(Record{TaskID: "task"}, Stamp{1, "T01"}, Stamp{2, "D03.signaled"}, Stamp{3, "T25"})
+		if buffer.next.Load() != 2 || buffer.records[0].Stage != "T01" || buffer.records[1].Stage != "T25" {
+			t.Fatal("main mode did not preserve exactly the requested boundaries")
+		}
+		mode = "1"
+		Save(4, "D15.finished", Record{})
+		if buffer.next.Load() != 3 {
+			t.Fatal("legacy auxiliary capture regressed")
+		}
+	}
+}

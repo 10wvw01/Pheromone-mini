@@ -62,13 +62,13 @@ type PutOptions struct {
 
 // PutTrace 保存可选的验收跟踪信息，由 SDK 在实际提交和通知边界记录。
 type PutTrace struct {
-	Logger	*slog.Logger
-	LogPrefix	string
-	LogAttrs	[]any
-	ProducerTaskID	string
-	FinalOutput	bool // 末端产出使用数据提交阶段名，仍发送就绪通知。
-	Publisher	*perftrace.PublisherTracker
-	InjectedDelayNS	uint64
+	Logger          *slog.Logger
+	LogPrefix       string
+	LogAttrs        []any
+	ProducerTaskID  string
+	FinalOutput     bool // 末端产出使用数据提交阶段名，仍发送就绪通知。
+	Publisher       *perftrace.PublisherTracker
+	InjectedDelayNS uint64
 }
 
 // NotifyError 表示对象已经提交，触发运行时返回了通知错误。

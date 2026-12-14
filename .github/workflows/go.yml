@@ -21,7 +21,7 @@ jobs:
             gofmt -d api cmd internal tests examples mockpool testsupport shm
             exit 1
           fi
-          python3 -m py_compile scripts/v07-e2e.py scripts/v07-chain.py scripts/v07-latency-chain.py scripts/v07-ready-context.py
+          python3 -m py_compile scripts/v07-e2e.py scripts/v07-chain.py scripts/v07-latency-chain.py scripts/v07-ready-context.py scripts/v07-root-cause-analyze.py
           go mod verify
           go build ./...
           go run ./examples
@@ -112,3 +112,41 @@ jobs:
         with:
           name: ready-context-evidence
           path: ${{ runner.temp }}/ready-context
+
+  root-cause-closure-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Verify publisher context and controlled pre-T01 idle gap
+        run: |
+          set -euo pipefail
+          build=$(mktemp -d)
+          delegated="/sys/fs/cgroup/pheromone-root-cause-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          baseline="$RUNNER_TEMP/root-cause-baseline"
+          intervention="$RUNNER_TEMP/root-cause-intervention"
+          sudo mkdir "$delegated"
+          trap 'sudo rmdir "$delegated"; rm -rf "$build"' EXIT
+          bash scripts/v07.sh build "$build"
+          common=(--delegated-path "$delegated" --rounds 1 --warmup 1 --samples 5
+                  --unblocked --direct-readable --trace-mode main --defer-worker-logs
+                  --batch-trace --defer-diagnostics --root-cause-trace --queue-backend shared)
+          sudo env PATH="$PATH" GOMAXPROCS=2 PHEROMONE_V07_BUILD="$build" \
+            bash scripts/v07.sh latency-chain "${common[@]}" --root-cause-delay-ms 0 --results "$baseline"
+          sudo env PATH="$PATH" GOMAXPROCS=2 PHEROMONE_V07_BUILD="$build" \
+            bash scripts/v07.sh latency-chain "${common[@]}" --root-cause-delay-ms 5 --results "$intervention"
+          sudo chown -R "$(id -u):$(id -g)" "$baseline" "$intervention"
+          python3 -B scripts/v07-root-cause-analyze.py --baseline "$baseline" \
+            --intervention "$intervention" --results "$RUNNER_TEMP/root-cause-analysis"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: root-cause-closure-evidence
+          path: |
+            ${{ runner.temp }}/root-cause-baseline
+            ${{ runner.temp }}/root-cause-intervention
+            ${{ runner.temp }}/root-cause-analysis

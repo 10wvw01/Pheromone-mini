@@ -1,0 +1,67 @@
+{
+  "group_name": "demo_app",
+  "tasks": [
+    {
+      "task_name": "task_a",
+      "so_name": "task_a.so",
+      "func_name": "TaskA",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    },
+    {
+      "task_name": "task_b",
+      "so_name": "task_b.so",
+      "func_name": "TaskB",
+      "resource": {
+        "cpu_cores": 0.4,
+        "memory_mb": 64
+      }
+    },
+    {
+      "task_name": "task_c",
+      "so_name": "task_c.so",
+      "func_name": "TaskC",
+      "resource": {
+        "cpu_cores": 0.3,
+        "memory_mb": 64
+      }
+    },
+    {
+      "task_name": "task_d",
+      "so_name": "task_d.so",
+      "func_name": "TaskD",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    }
+  ],
+  "event_task_mappings": [
+    {
+      "event_name": "demo_app.input_ready",
+      "target_tasks": [
+        "task_a"
+      ]
+    },
+    {
+      "event_name": "demo_app.a_ready",
+      "target_tasks": [
+        "task_b"
+      ]
+    },
+    {
+      "event_name": "demo_app.b_ready",
+      "target_tasks": [
+        "task_c"
+      ]
+    },
+    {
+      "event_name": "demo_app.c_ready",
+      "target_tasks": [
+        "task_d"
+      ]
+    }
+  ]
+}

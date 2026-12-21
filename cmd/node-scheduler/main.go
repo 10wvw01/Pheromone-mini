@@ -2,40 +2,42 @@ package main
 
 import (
 	"context"
-	"flag"
 	"log"
-	"log/slog"
-	"os"
-	"os/signal"
-	"syscall"
-	"triggerEngine/internal/logging"
-	"triggerEngine/internal/perftrace"
-
-	"triggerEngine/internal/node"
+	"net/http"
+	"triggerEngine/internal/adapter/managementapi"
+	h "triggerEngine/internal/communication/http"
+	"triggerEngine/internal/node/artifact"
+	"triggerEngine/internal/node/eventconsumer"
+	"triggerEngine/internal/node/noderesource"
+	"triggerEngine/internal/node/registry"
+	"triggerEngine/internal/node/scheduler"
+	"triggerEngine/internal/node/scheduler/scoring"
+	"triggerEngine/internal/node/trigger"
+	"triggerEngine/internal/platform/objectstore"
+	"triggerEngine/internal/resource"
+	c "triggerEngine/pkg/contract"
 )
 
-// main 解析 Node 选项并运行调度进程。
 func main() {
-	defer func() {
-		if err := perftrace.Flush(); err != nil {
-			slog.Error("export performance trace", "error", err)
-		}
-	}()
-	manifest := flag.String("config", "", "Node Scheduler deployment YAML")
-	trace := flag.Bool("trace", false, "Emit structured debug diagnostics")
-	flag.Parse()
-	if err := logging.Configure(*trace); err != nil {
-		log.Fatal(err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store, e := objectstore.New(ctx, true)
+	if e != nil {
+		log.Fatal(e)
 	}
-	if *manifest == "" {
-		*manifest = os.Getenv("PHEROMONE_NODE_CONFIG")
+	a := artifact.New(store)
+	index := new(trigger.Index)
+	events := make(chan c.Event, 256)
+	bus := h.Bus{URL: h.Env("BUS", "http://127.0.0.1:8083"), Ctx: ctx, Events: events}
+	g := registry.New(store, a, index, bus)
+	l := noderesource.New(resource.Standard())
+	d := new(h.Dispatcher)
+	s := &scheduler.Scheduler{L: l, D: d, S: scoring.Default{}}
+	m := http.NewServeMux()
+	d.API(m, l)
+	managementapi.API(m, a, g, l)
+	if e = g.Restore(ctx); e != nil {
+		log.Fatal(e)
 	}
-	if *manifest == "" {
-		log.Fatal("--config or PHEROMONE_NODE_CONFIG is required")
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	if err := node.Run(ctx, *manifest); err != nil {
-		log.Fatal(err)
-	}
+	h.Serve("8080", m, nil, func(ctx context.Context) { go d.Sweep(ctx, l); eventconsumer.Run(ctx, events, index, s) })
 }

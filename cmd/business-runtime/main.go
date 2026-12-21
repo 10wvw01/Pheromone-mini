@@ -1,0 +1,44 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"triggerEngine/internal/adapter/datapool"
+	h "triggerEngine/internal/communication/http"
+	"triggerEngine/internal/mock/sdk"
+	"triggerEngine/internal/platform/objectstore"
+	"triggerEngine/internal/platform/pluginloader"
+	"triggerEngine/internal/platform/resourceprobe"
+	"triggerEngine/internal/resource"
+	"triggerEngine/internal/runtime/controlpool"
+	"triggerEngine/internal/runtime/manager"
+	"triggerEngine/internal/runtime/taskqueue"
+	"triggerEngine/internal/runtime/workerpool"
+	c "triggerEngine/pkg/contract"
+	"triggerEngine/pkg/taskapi"
+)
+
+func main() {
+	store, e := objectstore.New(context.Background(), false)
+	if e != nil {
+		log.Fatal(e)
+	}
+	client := h.Node{URL: h.Env("NODE", "http://127.0.0.1:8080"), Endpoint: h.Env("ENDPOINT", "http://127.0.0.1:18081"), Updates: make(chan c.DispatchResult, 256)}
+	r := &manager.Runtime{Q: make(taskqueue.Queue, 32), Workers: 2, Capacity: 32, Policy: resource.Standard(), Probe: &resourceprobe.Linux{}, Client: client, Updates: client.Updates}
+	factory := func(id string) taskapi.DataSDK {
+		return sdk.Session{ID: id, Client: datapool.Client(h.Env("POOL", "http://127.0.0.1:8082"))}
+	}
+	control := controlpool.Pool{Queue: make(chan c.Message, 32), SDK: factory}
+	worker := workerpool.Worker{Runtime: r, SDK: factory, Loader: &pluginloader.Loader{Dir: h.Env("CACHE", "cache"), Store: store}}
+	m := http.NewServeMux()
+	h.RuntimeAPI(m, r, control.Queue)
+	h.Serve("18081", m, r.Ready, func(ctx context.Context) {
+		go control.Run(ctx)
+		go client.Run(ctx)
+		for i := 1; i <= r.Workers; i++ {
+			go worker.Run(ctx, i)
+		}
+		r.Run(ctx)
+	})
+}

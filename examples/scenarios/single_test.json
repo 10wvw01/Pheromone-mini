@@ -1,0 +1,22 @@
+{
+  "group_name": "single_test",
+  "tasks": [
+    {
+      "task_name": "task_a",
+      "so_name": "task_a.so",
+      "func_name": "TaskA",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    }
+  ],
+  "event_task_mappings": [
+    {
+      "event_name": "single_test.input_ready",
+      "target_tasks": [
+        "task_a"
+      ]
+    }
+  ]
+}

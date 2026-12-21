@@ -1,0 +1,32 @@
+{
+  "group_name": "dual_test",
+  "tasks": [
+    {
+      "task_name": "task_b",
+      "so_name": "task_b.so",
+      "func_name": "TaskB",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    },
+    {
+      "task_name": "task_c",
+      "so_name": "task_c.so",
+      "func_name": "TaskC",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    }
+  ],
+  "event_task_mappings": [
+    {
+      "event_name": "dual_test.input_ready",
+      "target_tasks": [
+        "task_b",
+        "task_c"
+      ]
+    }
+  ]
+}

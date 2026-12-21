@@ -1,61 +1,55 @@
-# Pheromone-mini V0.7.0
+# Pheromone-mini · Node Scheduler V1.3
 
-Linux 单节点数据驱动调度。Business 进程嵌入 Local Scheduler；Node Scheduler 做跨进程目标选择；Queue Process 管理共享任务队列与控制面。Trigger 支持 DIRECT、BY_NAME、IMMEDIATE（按优先级匹配）。业务数据通过 DataSDK/SHM Pool 存储，DataAddr 为不透明 ObjRef 字符串。资源允许时本地入池，否则可转发的失败进入 Source Pending 和 Task Input，Node 选择目标，目标 Local 二次准入后入池并结算。
+单节点 Linux 事件驱动调度样机。当前交付状态见[验收报告](docs/acceptance-report.md)。本机多进程与 Kubernetes 验收分别记录。
 
-| 角色 | 入口 | 职责 |
-| --- | --- | --- |
-| Queue Process | cmd/queue-process | 队列共享区、控制接口、租约、账本、Transfer Journal、恢复 |
-| Node Scheduler | cmd/node-scheduler | 进程身份、资源报告、目标路由 |
-| Business Process | cmd/business-process | DataSDK、Local Scheduler、测试 Pool/Worker |
+[离线设计入口](docs/V1.3/index.html) · [155 项追踪](docs/implementation-traceability.md) · [架构审查](docs/architecture-review.md) · [设计决定](docs/implementation-decisions.md) · [复用记录](docs/code-reuse-report.md) · [部署指南](docs/deployment-guide.md) · [性能报告](docs/performance-report.md)
 
-普通部署保留 Queue RPC；shared 模式中六种任务操作由调用方直接访问共享映射。DirectReadable 使用 futex 直连可读通知，控制面仍走 UDS。Chain 与普通多进程 E2E 均使用 memfd/MAP_SHARED；A/B/C/D 是实际循环计算的测试 fixture，不是通用 SO 执行器。
+## 从消息到输出
 
-## 构建和验证
+1. business-runtime 的控制协程通过会话 SDK 写入外部消息。
+2. mock-data-pool 保存实际字节，按独立的 Data-Event 规则发布事件。mock-event-bus 通过 NDJSON 推送完整 Event。
+3. node-scheduler 只按 EventName 查内存索引。各 Task 分别过滤、评分、预占并经 HTTP 下发。
+4. business-runtime 本地准入后入队。Worker 下载或复用 Go 插件，校验摘要，解析入口并执行。SDK 写回结果可能触发下一事件。
 
-Linux、Go 1.24.13、Bash、Python3：
+|目录|职责|
+|---|---|
+|cmd|四个独立程序及依赖装配|
+|pkg/contract、pkg/taskapi|跨进程契约、插件 ABI|
+|internal/node|Group、制品、事件、触发、节点账本、评分调度和状态|
+|internal/runtime|进程生命周期、本地准入、任务队列、控制协程及 Worker|
+|internal/resource|两端共享的无状态预算策略|
+|internal/communication、internal/adapter|内部 HTTP、用户管理、数据池接入|
+|internal/platform、internal/mock|MinIO、时钟、cgroup v2、插件、日志及三个 Mock 模块|
+|examples、config|Task A 至 D、受控占用插件、Group JSON 和上游规则|
+|deploy、scripts、tests/e2e|镜像与清单、运行脚本、独立故障测试|
+
+## 本机运行
+
+要求 Go 1.24.13、Linux amd64、CGO、GCC、systemd、cgroup v2、Python 3、curl、openssl 和 MinIO server、mc。使用专用目录与空闲端口。脚本通过 sudo -n 创建本次测试的临时服务。
 
 ```bash
-bash scripts/v07.sh build /tmp/pheromone-bin
-go test ./... -count=1
-go test -race ./shm -count=1
-bash scripts/v07.sh e2e
-bash scripts/v07.sh recovery
+export NS_HOME="$(mktemp -d)"
+export MINIO_BIN="$(command -v minio)" MC_BIN="$(command -v mc)"
+make check-env build verify
+scripts/local.sh start
+make register
+make e2e
+scripts/local.sh multi
+make e2e MODE=multi
+scripts/local.sh stop
 ```
 
-四函数功能验收（CGROUP_DIR 为具备 CPU/Memory 控制器权限的 cgroup v2 委派目录，RESULTS_DIR 为新目录）：
+`make register` 先用 multipart 上传各 SO 及构建信息，再 POST examples/scenarios 下的 JSON。管理令牌来自 ADMIN_TOKEN 或 NS_HOME/admin。上传和注册可重复执行，同名不同内容会被拒绝。只在受控网络中运行可信插件。
+
+单实例测试包括 TC-01 的单任务、TC-02 的双任务和长任务重叠检查。多实例 TC-03 使用独立占用任务，须在五分钟内运行。测试检查输出字节和累加结果 200010000。进程分布依赖实际资源，未发生跨进程调度时测试失败。
+
+## 验证与归档
 
 ```bash
-bash scripts/v07.sh e2e --chain --delegated-path "$CGROUP_DIR" --rounds 10 --results "$RESULTS_DIR" --queue-backend shared
+make test check-architecture
+export OUT="$NS_HOME/experiment-1"
+make benchmark
+python3 scripts/analyze.py "$OUT" > "$OUT/summary.json"
 ```
 
-最新无屏障实验：
-```bash
-GOMAXPROCS=2 bash scripts/v07.sh latency-chain --delegated-path "$CGROUP_DIR" --results "$RESULTS_DIR" --queue-backend shared --direct-readable --lock-wait futex --rounds 3 --warmup 50 --samples 100 --unblocked
-python3 -B scripts/v07-latency-analyze.py "$RESULTS_DIR"
-```
-按部署权限调整运行方式；详细复现见性能文档。QAT、NQ、start/stop、单进程 examples 入口仍保留。
-
-## 配置与 API
-
-- [queue.yaml](config/queue.yaml)；[node_scheduler.yaml](config/node_scheduler.yaml)；[ABCD app.json](testsupport/chain/app.json)。
-- 依赖顺序 Queue → Node → Business；所有 App 初始化完成后发送业务事件。NODE_MANAGED / EXTERNAL_MANAGED 配置 cgroup。
-- TriggerInit(appJSONPath string) error；EventTriggerNotify(event DataReadyEvent, sourceFunction FunctionIdentity) error；TaskPool.TryEnqueue(task TaskInvocation) EnqueueResult。接口类型以源码为准。
-- PHEROMONE_LOG_LEVEL 控制日志；性能 INFO 仍保留必要控制事件，PerfTrace 独立采集。
-- Queue ABI 2 仍须检查布局摘要及模式；RPC/shared 共享区不在线混用，升级先排空并重新建立映射。
-
-## 当前文档
-
-- [总体软件设计](docs/V0.7.0-design.md)
-- [Queue Process 契约](docs/V0.7.0-Queue-Process-Interface-Contract.md)
-- [Node-Queue 联合契约](docs/V0.7.0-Node-Queue-Integration-Contract.md)
-- [模块交互与 IPC 接口参考](docs/V0.7.0-Process-IPC-API-Reference.md)
-- [DataSDK 与 SHM Pool](docs/V0.7.0-DataSDK-SHM-Pool.md)
-- [共享队列直读直写实现](docs/shared-memory-queue-redesign.md)
-- [Linux 验收与运行](docs/V0.7.0-acceptance.md)
-- [ABCD E2E 专项验收](docs/V0.7.0-chain-e2e-acceptance.md)
-- [ABCD 样例介绍 HTML](docs/Pheromone-mini%20V0.7%20%E7%AB%AF%E5%88%B0%E7%AB%AF%E8%B7%A8%E8%BF%9B%E7%A8%8B%E8%B0%83%E5%BA%A6%E6%A0%B7%E4%BE%8B%E4%BB%8B%E7%BB%8D.html)
-- [最新时延拆解](docs/V0.7.0-latency-breakdown.md)
-
-性能验收目标为单次跨进程调度 T05→T21 严格小于1ms，整链 A.T01→D.T25 仅作观测。2026-12-13 [真实资源准入复测](test-results/chain-real-linux-20261213/README.md)：B/C 跨进程 P50 698.706/684.328 µs，达标率93.50%/89.53%，P95/P99 尚未达标；3000 条正式链均通过功能校验。
-
-2026-12-12 [正式实验](test-results/chain-e2e-linux-20261212/README.md)：最新无屏障 Mean 2272.204 µs，P50 2191.641 µs，300条正式链均通过功能检查，但均超过1ms。上一版扣除控制等待的 Mean 为4859.860 µs；相同场景新版扣控制等待为2304.887 µs。历史数据保留在 test-results，不代表当前实现；历史设计和过程文档可在 [清理前 Git 快照](https://github.com/10wvw01/Pheromone-mini/tree/0e654b2e25fe49e6a45f735fdcf45d000ecf93e7/docs) 查阅。
+性能脚本自行启动和停止服务，OUT 必须尚不存在。先结束手动部署。归档在 [test-results/v1.3](test-results/v1.3)，其中 .jsonl.gz 可直接传给分析脚本所在目录的读取逻辑。集群操作入口为 make deploy-single 和 make deploy-multi，依赖镜像、Secret 和存储，详见部署指南。

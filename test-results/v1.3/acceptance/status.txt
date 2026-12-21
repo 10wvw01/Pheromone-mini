@@ -1,0 +1,6 @@
+go vet ./... PASS
+go build ./cmd/... PASS
+go test ./... -count=1 PASS
+go test -race ./internal/... -count=1 PASS
+benchmark exit 1 (TC-03 warm-up: 2 same-process chains)
+Kubernetes NOT RUN

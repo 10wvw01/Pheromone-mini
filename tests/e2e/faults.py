@@ -2,7 +2,7 @@
 import base64, json, os, subprocess, sys, time, urllib.request as u, uuid
 from pathlib import Path
 sys.path.insert(0,'scripts')
-from session import call,check
+from session import call,check,clients
 home=Path(os.environ['NS_HOME'])
 prefix=subprocess.check_output(['scripts/local.sh','prefix'],text=True).strip()
 token=(home/'admin').read_text().strip()
@@ -68,11 +68,23 @@ req('/v1/events/publish',event('unknown','opaque','k'),429,port=8083)
 print('PASS no subscribers')
 wait(lambda:all(not any(p[k][a] for k in ('Pending','Committed') for a in ('Memory','CPU','Queue')) for p in call('NODE','/v1/resources')))
 print('PASS settled',json.dumps(call('NODE','/v1/resources')))
+def long_tasks():
+    s=sid()
+    call('ENDPOINT','/v1/messages',dict(session_id=s,bucket='long',key='input',payload='AA=='))
+    wait(lambda:len(tasks(s))==2 and all(r['State']=='RUNNING' for r in tasks(s)))
+    return s
+s=long_tasks()
+ctl('stop','p1')
+clients.pop('ENDPOINT').close()
+rows=wait(lambda:completed(s))
+check(all(x['State']=='SUCCEEDED' for x in rows),rows)
+print('PASS SIGTERM drain',s)
+subprocess.run(['scripts/local.sh','runtimes'],check=True)
+s=long_tasks()
+subprocess.run(['sudo','-n','systemctl','kill','--kill-whom=main','--signal=SIGKILL',prefix+'-p1'],check=True)
+rows=wait(lambda:completed(s))
+check(all(x['Reason']=='OFFLINE' for x in rows),rows)
+print('PASS SIGKILL offline settlement',s)
 ctl('stop','minio')
 req('/v1/artifacts/single_test/task_a.so',code=503)
 print('PASS MinIO unavailable')
-s=sid();call('ENDPOINT','/v1/messages',dict(session_id=s,bucket='long',key='input',payload='AA=='))
-wait(lambda:len(tasks(s))==2 and all(r['State']=='RUNNING' for r in tasks(s)))
-ctl('kill','p1')
-rows=wait(lambda:completed(s));check(all(x['Reason']=='OFFLINE' for x in rows),rows)
-print('PASS offline settlement',s)

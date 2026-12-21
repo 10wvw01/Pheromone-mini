@@ -13,7 +13,7 @@ fi
 [[ $(kubectl get namespace "$ns" -o 'jsonpath={.metadata.labels.owner}') == pheromone-mini-v13 ]]
 for name in ns-store ns-admin ns-reader;do kubectl -n "$ns" get secret "$name" -o name;done
 kubectl kustomize "deploy/kubernetes/overlays/$mode-business-pod" | sed "s/NODE_PLACEHOLDER/$node/g" | kubectl apply -f -
-if [[ $mode == single ]];then
+if [[ $mode == single ]] && [[ -n $(kubectl -n "$ns" get deployment -l 'app in (runtime-2,runtime-3)' -o name) ]];then
  kubectl -n "$ns" scale deployment -l 'app in (runtime-2,runtime-3)' --replicas=0
 fi
 kubectl -n "$ns" rollout status deployment --timeout=150s

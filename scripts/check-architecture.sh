@@ -11,7 +11,7 @@ for row in sys.stdin:
   if p.startswith("pkg/") and d.startswith("internal/"):bad.append((p,d))
   if p.startswith("examples/plugins/") and dep.startswith("triggerEngine/") and d!="pkg/taskapi":bad.append((p,d))
   if p.startswith(("internal/node/","internal/runtime/","internal/mock/","internal/resource")):
-   if d.startswith(("internal/adapter","internal/communication","net/http","github.com/minio","internal/platform/objectstore","internal/platform/pluginloader")):bad.append((p,d))
+   if d.startswith(("internal/adapter","internal/communication","net/http","github.com/minio","internal/platform/objectstore","internal/platform/pluginloader","internal/platform/resourceprobe")):bad.append((p,d))
    if p.startswith("internal/node/") and d.startswith("internal/runtime/") or p.startswith("internal/runtime/") and d.startswith("internal/node/"):bad.append((p,d))
   if p.endswith("noderesource") and d.startswith("internal/node/scheduler"):bad.append((p,d))
   if p.endswith("taskqueue") and d.startswith(("plugin","internal/platform")):bad.append((p,d))

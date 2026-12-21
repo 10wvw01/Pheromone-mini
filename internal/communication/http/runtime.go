@@ -38,6 +38,14 @@ func (n Node) Run(ctx context.Context) {
 	}
 }
 
+func (n Node) Retire(ctx context.Context, id c.RuntimeIdentity, exit bool) error {
+	action := "drain"
+	if exit {
+		action = "unregister"
+	}
+	return Post(ctx, n.URL+"/internal/v1/processes/"+id.ProcessID+"/"+action, id, nil)
+}
+
 type Dispatcher struct{ addresses sync.Map }
 
 func (d *Dispatcher) Dispatch(ctx context.Context, id c.RuntimeIdentity, t c.TaskInstance) (x c.DispatchResult, e error) {
@@ -45,7 +53,13 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id c.RuntimeIdentity, t c.Tas
 	if !ok {
 		return x, errors.New("INVALID_EPOCH")
 	}
-	e = Post(ctx, a.(string)+"/internal/v1/tasks/dispatch", t, &x)
+	req := c.DispatchRequest{RequestID: c.ID(), SchedulerEpoch: id.SchedulerEpoch, TargetRuntimeID: id.RuntimeID, TargetProcessID: id.ProcessID, AcceptDeadlineNS: t.Deadline, Task: t}
+	var ack c.DispatchResponse
+	e = Post(ctx, a.(string)+"/internal/v1/tasks/dispatch", req, &ack)
+	if e == nil && (ack.RequestID != req.RequestID || ack.TaskID != t.TaskID || ack.StateRev != ack.Rev) {
+		e = errors.New("DISPATCH_UNKNOWN")
+	}
+	x = ack.DispatchResult
 	return
 }
 func (d *Dispatcher) Resolve(ctx context.Context, id c.RuntimeIdentity, k string) (x c.DispatchResult, e error) {
@@ -133,11 +147,17 @@ func (d *Dispatcher) API(m *http.ServeMux, l *noderesource.Ledger) {
 }
 func RuntimeAPI(m *http.ServeMux, rt *manager.Runtime, q chan c.Message) {
 	m.HandleFunc("POST /internal/v1/tasks/dispatch", func(w http.ResponseWriter, r *http.Request) {
-		var t c.TaskInstance
-		if !Decode(w, r, &t) {
+		var req c.DispatchRequest
+		if !Decode(w, r, &req) {
 			return
 		}
-		Send(w, 200, rt.Receive(t, false), nil)
+		t := req.Task
+		if req.RequestID == "" || t.TaskID == "" || req.TargetProcessID != t.Target.ProcessID || req.TargetRuntimeID != t.Target.RuntimeID || req.SchedulerEpoch != t.Target.SchedulerEpoch || req.AcceptDeadlineNS != t.Deadline {
+			Send(w, 400, nil, errors.New("INVALID_ARGUMENT"))
+			return
+		}
+		x := rt.Receive(t, false)
+		Send(w, 200, c.DispatchResponse{RequestID: req.RequestID, TaskID: t.TaskID, StateRev: x.Rev, DispatchResult: x}, nil)
 	})
 	m.HandleFunc("POST /internal/v1/tasks/{id}/resolve", func(w http.ResponseWriter, r *http.Request) {
 		var id c.RuntimeIdentity

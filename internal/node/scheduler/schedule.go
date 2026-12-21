@@ -97,7 +97,7 @@ func (s *Scheduler) Schedule(ctx context.Context, t c.TaskInstance) {
 			continue
 		}
 		x, err := s.D.Dispatch(ctx, t.Target, t)
-		if err != nil || x.Task.TaskID != id || x.Task.Target != t.Target || (!x.Accepted && x.State != "REJECTED") || x.Rev == 0 {
+		if err != nil || x.Task.TaskID != id || x.Task.Target != t.Target || !x.ValidAck() || x.Rev == 0 {
 			s.L.Mark(id, "DISPATCH_UNKNOWN", "unconfirmed", nil)
 			return
 		}

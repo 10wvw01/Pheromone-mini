@@ -1,0 +1,67 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "mock-data-pool"
+  },
+  "spec": {
+    "replicas": 1,
+    "strategy": {
+      "type": "Recreate"
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "mock-data-pool"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "mock-data-pool"
+        }
+      },
+      "spec": {
+        "nodeSelector": {
+          "kubernetes.io/hostname": "NODE_PLACEHOLDER"
+        },
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "name": "mock-data-pool",
+            "image": "pheromone-mini:v1.3",
+            "imagePullPolicy": "IfNotPresent",
+            "command": [
+              "/opt/ns/mock-data-pool"
+            ],
+            "ports": [
+              {
+                "containerPort": 8082
+              }
+            ],
+            "env": [
+              {
+                "name": "LISTEN",
+                "value": "0.0.0.0:8082"
+              },
+              {
+                "name": "BUS",
+                "value": "http://mock-event-bus:8083"
+              },
+              {
+                "name": "RULES",
+                "value": "{\"load\":{\"start\":\"load.start\"},\"single_test\":{\"input\":\"single_test.input_ready\"},\"dual_test\":{\"input\":\"dual_test.input_ready\"},\"long\":{\"input\":\"dual_test.input_ready\"},\"demo\":{\"input\":\"demo_app.input_ready\",\"a_output\":\"demo_app.a_ready\",\"b_output\":\"demo_app.b_ready\",\"c_output\":\"demo_app.c_ready\"}}"
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 8082
+              },
+              "periodSeconds": 2
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -84,11 +84,20 @@ func Serve(port string, m *http.ServeMux, ready func() bool, start func(context.
 		Send(w, 200, true, nil)
 	})
 	srv := http.Server{Addr: Env("LISTEN", "127.0.0.1:"+port), Handler: m, ReadHeaderTimeout: 5 * time.Second}
+	var done chan struct{}
 	if start != nil {
-		go start(ctx)
+		done = make(chan struct{})
+		go func() { defer close(done); start(ctx) }()
 	}
 	go func() { <-ctx.Done(); srv.Close() }()
 	if e := srv.ListenAndServe(); e != http.ErrServerClosed {
 		log.Fatal(e)
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(9 * time.Second):
+			log.Print("shutdown timeout")
+		}
 	}
 }

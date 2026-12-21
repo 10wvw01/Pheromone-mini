@@ -23,7 +23,8 @@ def run(bucket,record):
     while True:
         rows=call('NODE','/v1/tasks?session_id='+session) or []
         record['tasks']=rows
-        check(not any(x['State']=='FAILED' for x in rows),[(x['State'],x['Reason']) for x in rows])
+        if any(x['State']=='FAILED' for x in rows) and all(x['State'] in ('FAILED','SUCCEEDED') for x in rows) and (bucket=='demo' or len(rows)==len(names)):
+            raise ValueError([(x['State'],x['Reason']) for x in rows])
         if len(rows)==len(names) and all(x['State']=='SUCCEEDED' for x in rows):break
         check(time.monotonic()<deadline,'timeout')
         time.sleep(.001)

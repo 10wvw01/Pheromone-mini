@@ -61,11 +61,11 @@ func (l *Ledger) Report(s c.Snapshot) error {
 	if now-p.last > 1e9 {
 		return errors.New("INVALID_EPOCH")
 	}
-	if s.Sequence <= p.snap.Sequence || s.At <= 0 || s.At > now || now-s.At > 2e8 {
+	if s.Sequence <= p.snap.Sequence || s.At < p.snap.At || s.At <= 0 || s.At > now || now-s.At > 2e8 {
 		return errors.New("STALE_RESOURCE")
 	}
 	for _, x := range s.Active {
-		if r := p.active[x.Task.TaskID]; r != nil && x.Task.Target == s.RuntimeIdentity {
+		if r := p.active[x.Task.TaskID]; r != nil && x.Task.Target == s.RuntimeIdentity && x.ValidAck() {
 			r.Reflected = true
 			if r.Merge(x, now) && r.Done() {
 				l.finish(r, "")
@@ -216,6 +216,9 @@ func (l *Ledger) Retire(id c.RuntimeIdentity, exit bool) bool {
 	defer l.mu.Unlock()
 	p := l.procs[id.RuntimeID]
 	if p == nil || p.snap.RuntimeIdentity != id {
+		return false
+	}
+	if p.offline {
 		return false
 	}
 	p.draining = true

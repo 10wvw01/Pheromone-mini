@@ -151,6 +151,7 @@ func (r *Runtime) Run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			r.drain()
 			return
 		case <-tick.C:
 		}
@@ -197,12 +198,11 @@ func (r *Runtime) Run(ctx context.Context) {
 		}
 		r.snap = s
 		r.snap.Active = nil
-		r.ready = true
+		r.ready = s.Limit.CPU > 0 && s.Limit.Memory > 0
 		r.mu.Unlock()
 		e = r.Client.Report(ctx, s)
 		r.mu.Lock()
 		if e != nil {
-			log.Print(e)
 			r.ready = false
 			id = c.RuntimeIdentity{}
 		} else {
@@ -215,5 +215,68 @@ func (r *Runtime) Run(ctx context.Context) {
 			}
 		}
 		r.mu.Unlock()
+		if e != nil {
+			log.Print(e)
+		}
+	}
+}
+
+type Lifecycle interface {
+	Retire(context.Context, c.RuntimeIdentity, bool) error
+}
+
+// Keep reporting during drain so the node can settle terminal states before unregister.
+func (r *Runtime) drain() {
+	r.mu.Lock()
+	r.ready = false
+	s := r.snap
+	r.mu.Unlock()
+	client, ok := r.Client.(Lifecycle)
+	if !ok || s.ProcessID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := client.Retire(ctx, s.RuntimeIdentity, false); err != nil {
+		log.Print(err)
+		return
+	}
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		sample, err := r.Probe.Sample()
+		if err == nil {
+			s.Sequence++
+			s.At = sample.At
+			s.Used = sample.Used
+			s.Active = nil
+			s.Busy = 0
+			done := true
+			r.mu.Lock()
+			for _, x := range r.active {
+				if x.Task.Target == s.RuntimeIdentity {
+					s.Active = append(s.Active, x)
+				}
+				if !x.Done() {
+					done = false
+					if x.State == "QUEUED" {
+						s.Used.Queue++
+					} else {
+						s.Busy++
+					}
+				}
+			}
+			r.mu.Unlock()
+			if err = r.Client.Report(ctx, s); err == nil && done {
+				break
+			}
+		}
+		select {
+		case <-tick.C:
+		case <-ctx.Done():
+		}
+	}
+	if err := client.Retire(context.Background(), s.RuntimeIdentity, true); err != nil {
+		log.Print(err)
 	}
 }

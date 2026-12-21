@@ -35,9 +35,11 @@ func main() {
 	h.RuntimeAPI(m, r, control.Queue)
 	h.Serve("18081", m, r.Ready, func(ctx context.Context) {
 		go control.Run(ctx)
-		go client.Run(ctx)
+		workers, stop := context.WithCancel(context.WithoutCancel(ctx))
+		defer stop()
+		go client.Run(workers)
 		for i := 1; i <= r.Workers; i++ {
-			go worker.Run(ctx, i)
+			go worker.Run(workers, i)
 		}
 		r.Run(ctx)
 	})

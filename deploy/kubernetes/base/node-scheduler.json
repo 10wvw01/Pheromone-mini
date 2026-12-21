@@ -1,0 +1,108 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "node-scheduler"
+  },
+  "spec": {
+    "replicas": 1,
+    "strategy": {
+      "type": "Recreate"
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "node-scheduler"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "node-scheduler"
+        }
+      },
+      "spec": {
+        "nodeSelector": {
+          "kubernetes.io/hostname": "NODE_PLACEHOLDER"
+        },
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "name": "node-scheduler",
+            "image": "pheromone-mini:v1.3",
+            "imagePullPolicy": "IfNotPresent",
+            "command": [
+              "/opt/ns/node-scheduler"
+            ],
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "env": [
+              {
+                "name": "LISTEN",
+                "value": "0.0.0.0:8080"
+              },
+              {
+                "name": "BUS",
+                "value": "http://mock-event-bus:8083"
+              },
+              {
+                "name": "MINIO_ENDPOINT",
+                "value": "127.0.0.1:9000"
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 8080
+              },
+              "periodSeconds": 2
+            },
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "ns-admin"
+                }
+              }
+            ]
+          },
+          {
+            "name": "minio",
+            "image": "quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z",
+            "args": [
+              "server",
+              "/data"
+            ],
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "ns-store"
+                }
+              }
+            ],
+            "ports": [
+              {
+                "containerPort": 9000
+              }
+            ],
+            "volumeMounts": [
+              {
+                "name": "data",
+                "mountPath": "/data"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "data",
+            "persistentVolumeClaim": {
+              "claimName": "ns-data"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "runtime-2"
+  },
+  "spec": {
+    "replicas": 1,
+    "strategy": {
+      "type": "Recreate"
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "runtime-2"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "runtime-2"
+        }
+      },
+      "spec": {
+        "nodeSelector": {
+          "kubernetes.io/hostname": "NODE_PLACEHOLDER"
+        },
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "name": "business-runtime",
+            "image": "pheromone-mini:v1.3",
+            "imagePullPolicy": "IfNotPresent",
+            "command": [
+              "/opt/ns/business-runtime"
+            ],
+            "ports": [
+              {
+                "containerPort": 18081
+              }
+            ],
+            "env": [
+              {
+                "name": "LISTEN",
+                "value": "0.0.0.0:18081"
+              },
+              {
+                "name": "NODE",
+                "value": "http://node-scheduler:8080"
+              },
+              {
+                "name": "MINIO_ENDPOINT",
+                "value": "node-scheduler:9000"
+              },
+              {
+                "name": "POOL",
+                "value": "http://mock-data-pool:8082"
+              },
+              {
+                "name": "IP",
+                "valueFrom": {
+                  "fieldRef": {
+                    "fieldPath": "status.podIP"
+                  }
+                }
+              },
+              {
+                "name": "ENDPOINT",
+                "value": "http://$(IP):18081"
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 18081
+              },
+              "periodSeconds": 2
+            },
+            "resources": {
+              "limits": {
+                "cpu": "1500m",
+                "memory": "1024Mi"
+              },
+              "requests": {
+                "cpu": "100m",
+                "memory": "128Mi"
+              }
+            },
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "ns-reader"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

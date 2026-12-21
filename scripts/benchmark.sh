@@ -43,7 +43,11 @@ for b in single_test dual_test demo;do
  fi
  localctl runtimes
  if [[ $b == demo ]];then localctl multi;fi
- if [[ $mode == hot ]];then run "$b" 50 "$dir/pre-$round.jsonl";fi
+ if [[ $mode == hot ]];then
+ run "$b" 1 "$dir/prime-$round.jsonl"
+ n=1;if [[ $b == demo ]];then n=3;fi
+ python3 scripts/check-samples.py "$n" >"$dir/baseline-$round.jsonl"
+ run "$b" 50 "$dir/pre-$round.jsonl";fi
  curl -fsS http://127.0.0.1:8080/v1/resources >>"$dir/resources-$round.jsonl"
  run "$b" "$count" "$dir/round-$round.jsonl"
  localctl halt

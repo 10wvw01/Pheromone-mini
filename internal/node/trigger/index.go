@@ -31,10 +31,10 @@ func (i *Index) Match(e c.Event) (tasks []c.TaskInstance) {
 	i.mu.RLock()
 	rules := i.rules[e.EventName]
 	i.mu.RUnlock()
-	e.T[6] = timing.Now()
+	e.T[6] = timing.Stamp()
 	for _, r := range rules {
 		t := c.TaskInstance{Trace: e.Trace, Definition: r.Def, Artifact: r.Artifact, TaskContext: taskapi.TaskContext{TaskID: c.ID(), GroupName: r.Group, TaskName: r.Def.Name, EventID: e.EventID, EventName: e.EventName, SessionID: e.SessionID, Bucket: e.Bucket, Key: e.Key, DataRef: e.DataRef}}
-		t.T[7] = timing.Now()
+		t.T[7] = timing.Stamp()
 		tasks = append(tasks, t)
 	}
 	return

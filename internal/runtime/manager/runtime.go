@@ -51,7 +51,7 @@ func (r *Runtime) lookup(id string) (c.DispatchResult, bool) {
 	return x, ok
 }
 func (r *Runtime) Receive(t c.TaskInstance, resolve bool) c.DispatchResult {
-	t.T[12] = timing.Now()
+	t.T[12] = timing.Stamp()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	x := c.DispatchResult{Task: t, Rev: 1, State: "REJECTED"}
@@ -61,6 +61,10 @@ func (r *Runtime) Receive(t c.TaskInstance, resolve bool) c.DispatchResult {
 	}
 	if old, ok := r.lookup(t.TaskID); ok {
 		return old
+	}
+	if len(r.active) >= 2048 || len(r.history) >= 10000 {
+		x.Reason = "SCHEDULER_OVERLOADED"
+		return x
 	}
 	var used c.Budget
 	for _, a := range r.active {
@@ -88,9 +92,9 @@ func (r *Runtime) Receive(t c.TaskInstance, resolve bool) c.DispatchResult {
 	case !available.Fits(n):
 		x.Reason = "NO_RESOURCE"
 	default:
-		x.Task.T[13] = timing.Now()
+		x.Task.T[13] = timing.Stamp()
 		if r.Q.Offer(t.TaskID) {
-			x.Task.T[14] = timing.Now()
+			x.Task.T[14] = timing.Stamp()
 			x.State = "QUEUED"
 			x.Accepted = true
 			r.active[t.TaskID] = x
@@ -110,7 +114,7 @@ func (r *Runtime) Claim(ctx context.Context, w int) (c.TaskInstance, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	x := r.active[id]
-	x.Task.T[15] = timing.Now()
+	x.Task.T[15] = timing.Stamp()
 	x.Task.WorkerID = w
 	x.State = "PREPARING"
 	x.Rev++
@@ -179,6 +183,11 @@ func (r *Runtime) Run(ctx context.Context) {
 		for _, x := range r.active {
 			if x.Task.Target == id {
 				s.Active = append(s.Active, x)
+			} else if !x.Done() {
+				s.Limit.CPU = 0
+				s.Limit.Memory = 0
+			} else {
+				delete(r.active, x.Task.TaskID)
 			}
 			if x.State == "QUEUED" {
 				s.Used.Queue++

@@ -76,6 +76,22 @@ func (d *Dispatcher) Sweep(ctx context.Context, l *noderesource.Ledger) {
 	}
 }
 func (d *Dispatcher) API(m *http.ServeMux, l *noderesource.Ledger) {
+	for _, action := range []string{"drain", "unregister"} {
+		m.HandleFunc("POST /internal/v1/processes/{id}/"+action, func(w http.ResponseWriter, r *http.Request) {
+			var id c.RuntimeIdentity
+			if !Decode(w, r, &id) {
+				return
+			}
+			if id.ProcessID != r.PathValue("id") || !l.Retire(id, action == "unregister") {
+				Send(w, 409, nil, errors.New("INVALID_EPOCH"))
+				return
+			}
+			if action == "unregister" {
+				d.addresses.Delete(id)
+			}
+			Send(w, 200, true, nil)
+		})
+	}
 	m.HandleFunc("POST /internal/v1/processes/register", func(w http.ResponseWriter, r *http.Request) {
 		var v Register
 		if !Decode(w, r, &v) {

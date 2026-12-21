@@ -16,5 +16,5 @@ type Session struct {
 }
 
 func (s Session) Put(ctx context.Context, b, k string, data []byte) (string, error) {
-	return s.Write(ctx, c.Message{SessionID: s.ID, Bucket: b, Key: k, Payload: data, Start: timing.Now()})
+	return s.Write(ctx, c.Message{SessionID: s.ID, Bucket: b, Key: k, Payload: data, Start: timing.Stamp()})
 }

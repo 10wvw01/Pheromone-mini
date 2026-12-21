@@ -34,7 +34,7 @@ def run(bucket,record):
     key='input'
     for n,t in zip(names,tasks):
         check(t['TaskName']=='task_'+n and t['SessionID']==session and t['Bucket']==bucket and t['Key']==key and t['DataRef']==refs[key],'context')
-        check(all(t['T'][i]>0 and t['T'][i]<=t['T'][i+1] for i in range(1,18)),'clock order')
+        if os.getenv("TRACE")!="off":check(all(t['T'][i]>0 and t['T'][i]<=t['T'][i+1] for i in range(1,18)),'clock order')
         expected=data+f"|task_{n}:{t['TaskID']}:200010000".encode()
         out=n+'_output'
         check(call('POOL','/v1/data/'+refs[out],raw=True)==expected,'incorrect output')
@@ -52,7 +52,8 @@ if __name__=='__main__':
     failed=0
     for i in range(int(sys.argv[2])):
         r=dict(index=i,ok=False)
-        try:run(sys.argv[1],r)
+        try:
+            start=time.perf_counter_ns();run(sys.argv[1],r);r["client_ns"]=time.perf_counter_ns()-start
         except Exception as e:
             failed+=1;r['error']=str(e);clients.clear()
         print(json.dumps(r,separators=(',',':')),flush=True)

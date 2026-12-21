@@ -29,7 +29,7 @@ type Loader struct {
 }
 
 func (l *Loader) Load(ctx context.Context, t *c.TaskInstance) (taskapi.TaskFunc, error) {
-	t.L[1] = timing.Now()
+	t.L[1] = timing.Stamp()
 	a := t.Artifact
 	if a.Platform != c.Local() || len(a.SHA) != 64 || filepath.Base(a.SHA) != a.SHA {
 		return nil, errors.New("INVALID_FUNCTION_ABI")
@@ -47,9 +47,9 @@ func (l *Loader) Load(ctx context.Context, t *c.TaskInstance) (taskapi.TaskFunc,
 		b, e := os.ReadFile(path)
 		cold := os.IsNotExist(e)
 		if cold {
-			t.L[2] = timing.Now()
+			t.L[2] = timing.Stamp()
 			b, e = l.Store.Get(ctx, a.Bucket, a.Key)
-			t.L[3] = timing.Now()
+			t.L[3] = timing.Stamp()
 		}
 		if e != nil {
 			return nil, fmt.Errorf("SO_DOWNLOAD_ERROR: %w", e)
@@ -57,7 +57,7 @@ func (l *Loader) Load(ctx context.Context, t *c.TaskInstance) (taskapi.TaskFunc,
 		if int64(len(b)) != a.Size || fmt.Sprintf("%x", sha256.Sum256(b)) != a.SHA {
 			return nil, errors.New("ARTIFACT_CORRUPTED")
 		}
-		t.L[4] = timing.Now()
+		t.L[4] = timing.Stamp()
 		if cold {
 			if e = os.MkdirAll(l.Dir, 0700); e != nil {
 				return nil, e
@@ -71,16 +71,16 @@ func (l *Loader) Load(ctx context.Context, t *c.TaskInstance) (taskapi.TaskFunc,
 				return nil, e
 			}
 		}
-		t.L[5] = timing.Now()
+		t.L[5] = timing.Stamp()
 		entry.p, e = plugin.Open(path)
-		t.L[6] = timing.Now()
+		t.L[6] = timing.Stamp()
 		if e != nil {
 			return nil, fmt.Errorf("SO_LOAD_ERROR: %w", e)
 		}
 		entry.funcs = map[string]taskapi.TaskFunc{}
 	}
 	sym, e := entry.p.Lookup(n)
-	t.L[7] = timing.Now()
+	t.L[7] = timing.Stamp()
 	if e != nil {
 		return nil, errors.New("FUNCTION_NOT_FOUND")
 	}

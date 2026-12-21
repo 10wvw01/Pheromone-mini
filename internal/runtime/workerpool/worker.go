@@ -37,7 +37,7 @@ func (w Worker) execute(ctx context.Context, t c.TaskInstance) {
 			err = fmt.Errorf("panic: %v", v)
 		}
 		if t.T[17] != 0 && t.T[18] == 0 {
-			t.T[18] = timing.Now()
+			t.T[18] = timing.Stamp()
 		}
 		if err != nil {
 			w.Runtime.Change(t, "FAILED", err.Error())
@@ -49,10 +49,10 @@ func (w Worker) execute(ctx context.Context, t c.TaskInstance) {
 	if err != nil {
 		return
 	}
-	t.T[16] = timing.Now()
+	t.T[16] = timing.Stamp()
 	sdk := w.SDK(t.SessionID)
 	w.Runtime.Change(t, "RUNNING", "")
-	t.T[17] = timing.Now()
+	t.T[17] = timing.Stamp()
 	err = f(ctx, t.TaskContext, sdk)
-	t.T[18] = timing.Now()
+	t.T[18] = timing.Stamp()
 }

@@ -29,7 +29,7 @@ func BusAPI(m *http.ServeMux, b *eventbus.Bus) {
 		if !Decode(w, r, &x) {
 			return
 		}
-		x.T[4] = timing.Now()
+		x.T[4] = timing.Stamp()
 		if e := b.Publish(x); e != nil {
 			Send(w, 429, nil, e)
 			return
@@ -127,7 +127,7 @@ func (b Bus) Subscribe(ctx context.Context, id string, n []string, install func(
 				continue
 			}
 			if f.Event != nil {
-				f.Event.T[5] = timing.Now()
+				f.Event.T[5] = timing.Stamp()
 				select {
 				case b.Events <- *f.Event:
 				case <-b.Ctx.Done():

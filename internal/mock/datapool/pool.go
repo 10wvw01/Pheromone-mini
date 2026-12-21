@@ -30,13 +30,13 @@ func (p *Pool) Put(ctx context.Context, m c.Message) (Result, error) {
 	}
 	p.data[id] = m
 	p.mu.Unlock()
-	now := timing.Now()
+	now := timing.Stamp()
 	r := Result{id, true, "SKIPPED"}
 	if n := p.Rules[m.Bucket][m.Key]; n != "" {
 		e := c.Event{EventID: c.ID(), SessionID: m.SessionID, EventName: n, DataRef: id, Bucket: m.Bucket, Key: m.Key}
 		e.T[1] = m.Start
 		e.T[2] = now
-		e.T[3] = timing.Now()
+		e.T[3] = timing.Stamp()
 		if err := p.Bus.Publish(ctx, e); err != nil {
 			r.Status = "FAILED"
 			return r, err

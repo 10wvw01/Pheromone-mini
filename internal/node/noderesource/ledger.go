@@ -11,10 +11,11 @@ import (
 )
 
 type process struct {
-	snap    c.Snapshot
-	last    int64
-	active  map[string]*taskstate.Record
-	offline bool
+	snap     c.Snapshot
+	last     int64
+	active   map[string]*taskstate.Record
+	offline  bool
+	draining bool
 }
 type Ledger struct {
 	mu      sync.Mutex
@@ -57,6 +58,9 @@ func (l *Ledger) Report(s c.Snapshot) error {
 	if p == nil || p.offline || p.snap.RuntimeIdentity != s.RuntimeIdentity {
 		return errors.New("INVALID_EPOCH")
 	}
+	if now-p.last > 1e9 {
+		return errors.New("INVALID_EPOCH")
+	}
 	if s.Sequence <= p.snap.Sequence || s.At <= 0 || s.At > now || now-s.At > 2e8 {
 		return errors.New("STALE_RESOURCE")
 	}
@@ -78,6 +82,8 @@ func (l *Ledger) view(p *process, now int64) c.ProcessResourceView {
 	v := c.ProcessResourceView{Snapshot: s, State: "READY"}
 	if p.offline || now-p.last > 1e9 {
 		v.State = "OFFLINE"
+	} else if p.draining {
+		v.State = "DRAINING"
 	} else if s.At == 0 || now-s.At > 2e8 {
 		v.State = "STALE"
 	}
@@ -146,8 +152,8 @@ func (l *Ledger) Reserve(t *c.TaskInstance, id c.RuntimeIdentity) bool {
 	}
 	p.active[t.TaskID] = r
 	t.Target = id
-	t.T[11] = timing.Now()
-	t.Deadline = t.T[11] + 500000000
+	t.T[11] = timing.Stamp()
+	t.Deadline = timing.Now() + 500000000
 	r.Task = *t
 	r.State = "DISPATCHING"
 	return true
@@ -202,4 +208,22 @@ func (l *Ledger) Sweep() (unknown []c.TaskInstance) {
 		l.history = l.history[1:]
 	}
 	return
+}
+
+// Retire stops admission before termination. Unregister settles outstanding work.
+func (l *Ledger) Retire(id c.RuntimeIdentity, exit bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	p := l.procs[id.RuntimeID]
+	if p == nil || p.snap.RuntimeIdentity != id {
+		return false
+	}
+	p.draining = true
+	if exit {
+		p.offline = true
+		for _, r := range p.active {
+			l.finish(r, "UNREGISTERED")
+		}
+	}
+	return true
 }

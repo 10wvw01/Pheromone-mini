@@ -27,7 +27,7 @@ func (p *Linux) Sample() (s c.Snapshot, err error) {
 	if _, e := fmt.Sscan(read(d, "memory.current"), &s.Used.Memory); e != nil {
 		return s, e
 	}
-	for dir := d; dir != root && dir != "/"; dir = filepath.Dir(dir) {
+	for dir := d; dir != "/"; dir = filepath.Dir(dir) {
 		var q, t, m int64
 		fmt.Sscan(read(dir, "cpu.max"), &q, &t)
 		fmt.Sscan(read(dir, "memory.max"), &m)
@@ -36,6 +36,9 @@ func (p *Linux) Sample() (s c.Snapshot, err error) {
 		}
 		if m > 0 && (s.Limit.Memory == 0 || m < s.Limit.Memory) {
 			s.Limit.Memory = m
+		}
+		if dir == root {
+			break
 		}
 	}
 	s.Limit.CPU = min(s.Limit.CPU, int64(runtime.NumCPU())*1000)

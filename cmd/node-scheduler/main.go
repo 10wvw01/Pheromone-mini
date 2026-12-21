@@ -35,7 +35,7 @@ func main() {
 	s := &scheduler.Scheduler{L: l, D: d, S: scoring.Default{}}
 	m := http.NewServeMux()
 	d.API(m, l)
-	managementapi.API(m, a, g, l)
+	managementapi.API(m, a, g, l, h.Env("ADMIN_TOKEN", ""))
 	if e = g.Restore(ctx); e != nil {
 		log.Fatal(e)
 	}

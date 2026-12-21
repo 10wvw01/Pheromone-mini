@@ -38,7 +38,7 @@ func (s *Scheduler) Schedule(ctx context.Context, t c.TaskInstance) {
 	id := t.TaskID
 	s.L.Mark(id, "SCHEDULING", "", nil)
 	views := s.L.Views()
-	t.T[8] = timing.Now()
+	t.T[8] = timing.Stamp()
 	var candidates []c.ProcessResourceView
 	var log []string
 	allowed := map[c.RuntimeIdentity]bool{}
@@ -62,9 +62,9 @@ func (s *Scheduler) Schedule(ctx context.Context, t c.TaskInstance) {
 		}
 		log = append(log, fmt.Sprint(v.ProcessID, " ", why, " ", v.Available))
 	}
-	t.T[9] = timing.Now()
+	t.T[9] = timing.Stamp()
 	scores, e := s.S.Score(t, append([]c.ProcessResourceView(nil), candidates...))
-	t.T[10] = timing.Now()
+	t.T[10] = timing.Stamp()
 	bad := e != nil || len(scores) != len(candidates)
 	for _, v := range scores {
 		if !allowed[v.RuntimeIdentity] || math.IsNaN(v.Score) || math.IsInf(v.Score, 0) {

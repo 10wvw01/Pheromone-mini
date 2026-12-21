@@ -1,6 +1,7 @@
 package managementapi
 
 import (
+	"crypto/subtle"
 	"errors"
 	"io"
 	"io/fs"
@@ -30,8 +31,18 @@ func result(w http.ResponseWriter, v any, e error) {
 	}
 	h.Send(w, status, v, e)
 }
-func API(m *http.ServeMux, a *artifact.Manager, g *registry.Registry, l *noderesource.Ledger) {
+func API(m *http.ServeMux, a *artifact.Manager, g *registry.Registry, l *noderesource.Ledger, token string) {
+	auth := func(w http.ResponseWriter, r *http.Request) bool {
+		if token == "" || subtle.ConstantTimeCompare([]byte("Bearer "+token), []byte(r.Header.Get("Authorization"))) != 1 {
+			h.Send(w, 401, nil, errors.New("UNAUTHORIZED"))
+			return false
+		}
+		return true
+	}
 	m.HandleFunc("POST /v1/artifacts", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, 130<<20)
 		f, head, e := r.FormFile("file")
 		if e != nil {
@@ -54,6 +65,9 @@ func API(m *http.ServeMux, a *artifact.Manager, g *registry.Registry, l *noderes
 		result(w, x, e)
 	})
 	m.HandleFunc("POST /v1/event-task-groups", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
 		var v c.Group
 		if !h.Decode(w, r, &v) {
 			return

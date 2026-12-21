@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Event-Task Group 注册管理 | Node Scheduler V1.3</title><link href="../assets/vendor/prism.css" rel="stylesheet"/><link href="../assets/css/style.css" rel="stylesheet"/></head><body data-root="../"><header><button aria-label="打开导航" class="menu-toggle" id="menu">☰</button><a class="brand" href="../index.html"><span class="brand-mark">▦</span><span>Node Scheduler<small>V1.3 软件设计方案</small></span></a><div class="spacer"></div><input aria-label="全文文档索引检索" class="searchbox" id="doc-search" placeholder="检索章节 / GR-01" type="search"/><button id="theme" title="切换明暗主题">明暗</button><button class="print" id="print">打印</button></header><div class="search-results" hidden="" id="search-results"></div><div class="shell"><aside aria-label="文档导航" class="sidebar"><a class="navlink" href="../index.html"><span class="num">00</span>总体软件设计</a><div class="nav-group">Node Scheduler</div><a aria-current="page" class="navlink active" href="../01-Node-Scheduler/01-Group-Registry.html"><span class="num">01</span>Event-Task Group 注册管理</a><a class="navlink" href="../01-Node-Scheduler/02-Artifact-Manager.html"><span class="num">02</span>SO 制品管理</a><a class="navlink" href="../01-Node-Scheduler/03-Event-Consumer.html"><span class="num">03</span>事件订阅与消费</a><a class="navlink" href="../01-Node-Scheduler/04-Task-Trigger-Manager.html"><span class="num">04</span>Task 触发管理</a><a class="navlink" href="../01-Node-Scheduler/05-Node-Resource-Manager.html"><span class="num">05</span>节点资源管理</a><a class="navlink" href="../01-Node-Scheduler/06-Scheduling-Manager.html"><span class="num">06</span>调度管理</a><a class="navlink" href="../01-Node-Scheduler/07-Task-State-Manager.html"><span class="num">07</span>Task 状态管理</a><div class="nav-group">Business Runtime</div><a class="navlink" href="../02-Business-Runtime/08-Runtime.html"><span class="num">08</span>Runtime 管理</a><a class="navlink" href="../02-Business-Runtime/09-Task-Queue.html"><span class="num">09</span>Task Queue</a><a class="navlink" href="../02-Business-Runtime/10-Coroutine-Pool-1.html"><span class="num">10</span>Coroutine Pool 1 控制协程池</a><a class="navlink" href="../02-Business-Runtime/11-Coroutine-Pool-2.html"><span class="num">11</span>Coroutine Pool 2 Worker 协程池及 SO 动态加载</a><div class="nav-group">Mock Modules</div><a class="navlink" href="../03-Mock-Modules/12-Framework-Data-SDK.html"><span class="num">12</span>编程框架 SDK / Data SDK（Mock）</a><a class="navlink" href="../03-Mock-Modules/13-Data-Pool.html"><span class="num">13</span>统一数据池 / Event Trigger（Mock）</a><a class="navlink" href="../03-Mock-Modules/14-Event-Bus.html"><span class="num">14</span>Event Bus（Mock）</a><div class="nav-group">公共支撑</div><a class="navlink" href="../04-Common/15-Common-Infrastructure.html"><span class="num">15</span>公共支撑能力</a><div class="nav-group">专项设计</div><a class="navlink" href="../05-Special-Design/16-API-Specification.html"><span class="num">16</span>API 接口规格</a><a class="navlink" href="../05-Special-Design/17-Deployment-and-Engineering.html"><span class="num">17</span>部署与工程实现</a><a class="navlink" href="../05-Special-Design/18-Test-and-Acceptance.html"><span class="num">18</span>功能与性能测试验收</a></aside><main class="main"><article class="article"><div class="breadcrumb"><a href="../index.html">总体设计</a> / Event-Task Group 注册管理</div><div class="hero"><div class="eyebrow">V1.3 · Design Document 01</div><h1>Event-Task Group 注册管理</h1><div class="sub">设计版本：V1.3 · 冻结功能输入：V1.2 · 单节点事件驱动调度 · 未实机验证</div></div><h2 id="section-01">01 模块概述</h2>
+<p>管理面负责定义、注册、存储、加载和查询 Group。参考元戎 Function Repo 的定义与代码包分离机制，使用 MinIO 作为权威存储、内存作为运行索引。关联：<a href="../01-Node-Scheduler/02-Artifact-Manager.html">SO 制品管理</a>、<a href="../01-Node-Scheduler/03-Event-Consumer.html">事件订阅与消费</a>、<a href="../01-Node-Scheduler/04-Task-Trigger-Manager.html">Task 触发管理</a>。</p>
+<h2 id="section-02">02 功能需求</h2>
+<div class="table-wrap"><table><thead><tr><th>编号</th><th>功能点</th><th>功能需求</th></tr></thead><tbody><tr><td><span class="req-id" id="GR-01">GR-01</span></td><td>Group 定义</td><td>支持定义独立的 Event-Task Group</td></tr><tr><td><span class="req-id" id="GR-02">GR-02</span></td><td>Task 定义</td><td>支持 TaskName、SOName、FuncName 配置</td></tr><tr><td><span class="req-id" id="GR-03">GR-03</span></td><td>Task 资源定义</td><td>支持 CPU、Memory 资源需求配置</td></tr><tr><td><span class="req-id" id="GR-04">GR-04</span></td><td>映射规则定义</td><td>定义 EventName 与一个或多个目标 Task 的映射关系</td></tr><tr><td><span class="req-id" id="GR-05">GR-05</span></td><td>HTTP 配置上传</td><td>接收用户上传的 Group JSON</td></tr><tr><td><span class="req-id" id="GR-06">GR-06</span></td><td>配置解析</td><td>解析 Task 定义及 EventName-Task 映射</td></tr><tr><td><span class="req-id" id="GR-07">GR-07</span></td><td>配置校验</td><td>校验 EventName、目标 Task 引用、资源需求及映射合法性</td></tr><tr><td><span class="req-id" id="GR-08">GR-08</span></td><td>SO 引用校验</td><td>校验配置关联的 SO 制品是否已上传</td></tr><tr><td><span class="req-id" id="GR-09">GR-09</span></td><td>Group 注册</td><td>登记合法 Group，处理重复注册及冲突</td></tr><tr><td><span class="req-id" id="GR-10">GR-10</span></td><td>MinIO 持久化</td><td>将合法 Group 配置及必要注册信息存储至 MinIO</td></tr><tr><td><span class="req-id" id="GR-11">GR-11</span></td><td>配置加载</td><td>注册时加载规则，Scheduler 重启时恢复；加载 EventName-Task 映射至 Task Trigger 内存索引</td></tr><tr><td><span class="req-id" id="GR-12">GR-12</span></td><td>Group 查询</td><td>查询 Group、Task 定义、映射规则和加载结果</td></tr></tbody></table></div>
+<h2 id="section-03">03 功能边界</h2>
+<p>不实现在线更新、注销、启停、版本切换、回滚；不加载 SO、不做 Task 匹配或执行。</p>
+<h2 id="section-04">04 软件架构</h2>
+<figure><a href="../assets/images/registry.svg" target="_blank"><img alt="Group Registry 内部架构" src="../assets/images/registry.svg"/></a><figcaption>Group Registry 内部架构 · 点击查看原图</figcaption></figure>
+<h2 id="section-05">05 核心业务流程</h2>
+<figure><a href="../assets/images/register.svg" target="_blank"><img alt="Group 注册时序" src="../assets/images/register.svg"/></a><figcaption>Group 注册时序 · 点击查看原图</figcaption></figure>
+<figure><a href="../assets/images/recover.svg" target="_blank"><img alt="Scheduler 重启恢复" src="../assets/images/recover.svg"/></a><figcaption>Scheduler 重启恢复 · 点击查看原图</figcaption></figure>
+<h2 id="section-06">06 核心数据结构</h2>
+<pre><code class="language-json">{
+  "group_name": "demo_app",
+  "tasks": [
+    {
+      "task_name": "task_a",
+      "so_name": "task_a.so",
+      "func_name": "TaskA",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    },
+    {
+      "task_name": "task_b",
+      "so_name": "task_b.so",
+      "func_name": "TaskB",
+      "resource": {
+        "cpu_cores": 0.4,
+        "memory_mb": 64
+      }
+    },
+    {
+      "task_name": "task_c",
+      "so_name": "task_c.so",
+      "func_name": "TaskC",
+      "resource": {
+        "cpu_cores": 0.3,
+        "memory_mb": 64
+      }
+    },
+    {
+      "task_name": "task_d",
+      "so_name": "task_d.so",
+      "func_name": "TaskD",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    }
+  ],
+  "event_task_mappings": [
+    {
+      "event_name": "demo_app.input_ready",
+      "target_tasks": [
+        "task_a"
+      ]
+    },
+    {
+      "event_name": "demo_app.a_ready",
+      "target_tasks": [
+        "task_b"
+      ]
+    },
+    {
+      "event_name": "demo_app.b_ready",
+      "target_tasks": [
+        "task_c"
+      ]
+    },
+    {
+      "event_name": "demo_app.c_ready",
+      "target_tasks": [
+        "task_d"
+      ]
+    }
+  ]
+}
+</code></pre>
+<div class="table-wrap"><table><thead><tr><th>字段</th><th>类型</th><th>约束</th></tr></thead><tbody><tr><td>group_name</td><td>string</td><td>全局唯一</td></tr><tr><td>tasks</td><td>array</td><td>非空</td></tr><tr><td>task_name</td><td>string</td><td>Group 内唯一</td></tr><tr><td>so_name</td><td>string</td><td>合法文件名，不含路径</td></tr><tr><td>func_name</td><td>string</td><td>导出函数入口</td></tr><tr><td>resource</td><td>object</td><td>必选</td></tr><tr><td>cpu_cores</td><td>number</td><td>&gt;0，精度 0.001 核</td></tr><tr><td>memory_mb</td><td>integer</td><td>&gt;0，实际 MiB</td></tr><tr><td>event_task_mappings</td><td>array</td><td>非空</td></tr><tr><td>event_name</td><td>string</td><td>映射全局唯一</td></tr><tr><td>target_tasks</td><td>string[]</td><td>至少一个且不重复</td></tr></tbody></table></div>不允许 bucket/key 或 trigger_type 出现在 Event-Task 映射中；CPU 转整数毫核，内存转字节。
+
+<h2 id="section-07">07 详细功能设计</h2>
+<ul>
+<li>GroupName 全局唯一；TaskName 在 Group 内唯一；制品标识 GroupName + SOName；入口由制品标识 + FuncName 确定。建议 EventName 为 <code>group_name.business_event_name</code>，命名空间是名称的一部分，不是第二匹配字段。</li>
+<li>每个 Task Definition 仅归属一条映射；不同定义可引用同一函数。拒绝未知字段、重复目标、悬空引用、非法路径与资源值。相同配置幂等；不同配置拒绝覆盖。</li>
+<li>管理面串行化注册冲突检查和提交，MinIO <code>registration.json</code> 保存原始配置及已解析 ArtifactRef。持久化成功才能激活；索引采用不可变快照原子替换。订阅确认后激活，再放行业务事件。</li>
+<li>STORED：持久化未加载/订阅；ACTIVE：加载及订阅成功；DEGRADED：已加载但连接异常。注册订阅失败保留 STORED，返回失败；同配置重试继续加载，不重复创建。启动恢复扫描 MinIO，任何无效注册记录报告错误并保持 NotReady。</li>
+</ul>
+<h3 id="v13-detail-1">V1.3 接入边界</h3>
+<p>Registry 仅使用配置存储、制品查询、索引安装及订阅接口。用户 HTTP Handler 位于 <code>internal/adapter/managementapi</code>；订阅实现切换不改变注册流程。</p>
+<h2 id="section-08">08 接口设计</h2>
+<div class="table-wrap"><table><thead><tr><th>API ID</th><th>Method / URL</th><th>入参</th><th>出参 / 语义</th><th>异常</th></tr></thead><tbody><tr><td><a href="../05-Special-Design/16-API-Specification.html#MG-03">MG-03</a></td><td><code>POST /v1/event-task-groups</code></td><td>application/json: 完整 Group JSON</td><td>group_name, state=ACTIVE, task_count, event_count</td><td>INVALID_CONFIG / GROUP_CONFLICT / EVENT_CONFLICT / ARTIFACT_NOT_FOUND / STORAGE_ERROR / SUBSCRIPTION_ERROR</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#MG-04">MG-04</a></td><td><code>GET /v1/event-task-groups</code></td><td>无</td><td>Group 列表及状态</td><td>STORAGE_ERROR</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#MG-05">MG-05</a></td><td><code>GET /v1/event-task-groups/{group}</code></td><td>group</td><td>Group 定义、映射、加载状态</td><td>404</td></tr></tbody></table></div><div class="table-wrap"><table><thead><tr><th>接口</th><th>调用方</th><th>输入 / 输出</th></tr></thead><tbody><tr><td>RegisterGroup(config)</td><td>HTTP Handler</td><td>配置 → Group / error</td></tr><tr><td>LoadGroups()</td><td>启动</td><td>恢复记录 → error</td></tr><tr><td>GetGroup(name)</td><td>查询</td><td>Group / error</td></tr><tr><td>InstallIndex(index)</td><td>Task Trigger</td><td>发布不可变索引</td></tr><tr><td>Subscribe(group, events)</td><td>Event Consumer</td><td>订阅 → ready/error</td></tr></tbody></table></div>
+<pre><code class="language-bash">curl -X POST http://localhost:8080/v1/event-task-groups \
+ -H "Authorization: Bearer $ADMIN_TOKEN" \
+ -H 'Content-Type: application/json' --data-binary @event-task-group.json
+</code></pre>
+<h2 id="section-09">09 并发与资源管理</h2>
+<p>管理面互斥保护 Group/EventName 唯一性；网络 I/O 不进入触发热路径；消费索引为只读快照。订阅建立至规则激活之间的事件必须暂存在有界连接缓冲区，溢出返回异常。</p>
+<h2 id="section-10">10 异常处理</h2>
+<div class="table-wrap"><table><thead><tr><th>场景</th><th>处理</th></tr></thead><tbody><tr><td>非法 JSON/字段</td><td>INVALID_CONFIG，不持久化</td></tr><tr><td>SO 未上传</td><td>ARTIFACT_NOT_FOUND</td></tr><tr><td>Group/EventName 冲突</td><td>GROUP_CONFLICT / EVENT_CONFLICT</td></tr><tr><td>MinIO 失败</td><td>STORAGE_ERROR，不激活</td></tr><tr><td>订阅失败</td><td>STORED；SUBSCRIPTION_ERROR</td></tr><tr><td>重连</td><td>DEGRADED → ACTIVE</td></tr></tbody></table></div>
+<h2 id="section-11">11 配置参数</h2>
+<p><code>minio.group_bucket=event-task-groups</code>；Group 注册记录无在线版本切换。<code>event_bus.reconnect_interval_ms=1000</code>。</p>
+<h2 id="section-12">12 代码组织</h2><p>主实现目录：<code>internal/node/registry</code>。同包单元测试使用 <code>*_test.go</code>；跨模块集成测试放在 <code>tests/</code>。构造函数显式注入必要依赖，禁止反向依赖装配层。详见 <a href="../05-Special-Design/17-Deployment-and-Engineering.html#section-07">V1.3 工程目录</a>。</p>
+<h2 id="section-13">13 测试验收</h2>
+<p>AT-02/03/04：合法注册、非法/重复/冲突校验、MinIO 写入后订阅失败、同配置恢复、重启恢复；检查 EventName 全局唯一。</p>
+<h2 id="section-14">14 设计决策与风险</h2>
+<p>全局唯一及单映射归属为详细设计选择；没有事件重放，注册窗口的可靠性须实测。</p>
+<div class="page-nav"><a href="../index.html">← 总体软件设计</a><a href="../01-Node-Scheduler/02-Artifact-Manager.html">SO 制品管理 →</a></div></article><footer class="footer">Node Scheduler V1.3 · Software Design Specification · 离线文档集</footer></main><aside aria-label="本页章节" class="toc"><strong>本页章节</strong><a href="#section-01">01 模块概述</a><a href="#section-02">02 功能需求</a><a href="#section-03">03 功能边界</a><a href="#section-04">04 软件架构</a><a href="#section-05">05 核心业务流程</a><a href="#section-06">06 核心数据结构</a><a href="#section-07">07 详细功能设计</a><a href="#section-08">08 接口设计</a><a href="#section-09">09 并发与资源管理</a><a href="#section-10">10 异常处理</a><a href="#section-11">11 配置参数</a><a href="#section-12">12 代码组织</a><a href="#section-13">13 测试验收</a><a href="#section-14">14 设计决策与风险</a></aside></div><button class="top-btn" type="button">↑ 顶部</button><script src="../assets/vendor/prism.js"></script><script src="../assets/vendor/prism-go.min.js"></script><script src="../assets/vendor/prism-json.min.js"></script><script src="../assets/vendor/prism-yaml.min.js"></script><script src="../assets/vendor/prism-bash.min.js"></script><script src="../assets/js/data.js"></script><script src="../assets/js/navigation.js"></script><script src="../assets/js/interactive.js"></script></body></html>

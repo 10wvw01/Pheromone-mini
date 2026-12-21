@@ -2,7 +2,7 @@ package eventconsumer
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	c "triggerEngine/pkg/contract"
 )
 
@@ -29,10 +29,11 @@ func Run(ctx context.Context, events <-chan c.Event, index Trigger, s Scheduler)
 			return
 		case e := <-events:
 			if e.EventID == "" || e.EventName == "" || e.SessionID == "" || e.Bucket == "" || e.Key == "" || e.DataRef == "" {
-				log.Print("invalid event")
+				slog.Warn("invalid event")
 				continue
 			}
 			for _, t := range index.Match(e) {
+				slog.Debug("trigger", "session", t.SessionID, "event", t.EventID, "task", t.TaskID)
 				select {
 				case jobs <- t:
 				case <-ctx.Done():

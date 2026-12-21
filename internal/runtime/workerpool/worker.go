@@ -3,6 +3,7 @@ package workerpool
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"triggerEngine/internal/platform/timing"
 	c "triggerEngine/pkg/contract"
 	"triggerEngine/pkg/taskapi"
@@ -39,6 +40,7 @@ func (w Worker) execute(ctx context.Context, t c.TaskInstance) {
 		if t.T[17] != 0 && t.T[18] == 0 {
 			t.T[18] = timing.Stamp()
 		}
+		slog.Debug("execution", "task", t.TaskID, "worker", t.WorkerID, "error", err)
 		if err != nil {
 			w.Runtime.Change(t, "FAILED", err.Error())
 		} else {
@@ -50,6 +52,7 @@ func (w Worker) execute(ctx context.Context, t c.TaskInstance) {
 		return
 	}
 	t.T[16] = timing.Stamp()
+	slog.Debug("loaded", "task", t.TaskID, "artifact", t.Artifact.ID)
 	sdk := w.SDK(t.SessionID)
 	w.Runtime.Change(t, "RUNNING", "")
 	t.T[17] = timing.Stamp()

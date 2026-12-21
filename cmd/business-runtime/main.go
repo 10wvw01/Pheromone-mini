@@ -7,6 +7,7 @@ import (
 	"triggerEngine/internal/adapter/datapool"
 	h "triggerEngine/internal/communication/http"
 	"triggerEngine/internal/mock/sdk"
+	"triggerEngine/internal/platform/logging"
 	"triggerEngine/internal/platform/objectstore"
 	"triggerEngine/internal/platform/pluginloader"
 	"triggerEngine/internal/platform/resourceprobe"
@@ -20,6 +21,7 @@ import (
 )
 
 func main() {
+	logging.Configure()
 	store, e := objectstore.New(context.Background(), false)
 	if e != nil {
 		log.Fatal(e)
@@ -29,7 +31,7 @@ func main() {
 	factory := func(id string) taskapi.DataSDK {
 		return sdk.Session{ID: id, Client: datapool.Client(h.Env("POOL", "http://127.0.0.1:8082"))}
 	}
-	control := controlpool.Pool{Queue: make(chan c.Message, 32), SDK: factory}
+	control := controlpool.Pool{Queue: make(chan c.Message, 64), SDK: factory}
 	worker := workerpool.Worker{Runtime: r, SDK: factory, Loader: &pluginloader.Loader{Dir: h.Env("CACHE", "cache"), Store: store}}
 	m := http.NewServeMux()
 	h.RuntimeAPI(m, r, control.Queue)

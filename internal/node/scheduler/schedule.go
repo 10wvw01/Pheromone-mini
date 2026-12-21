@@ -3,9 +3,11 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"sort"
 	"sync/atomic"
+	"time"
 	"triggerEngine/internal/platform/timing"
 	c "triggerEngine/pkg/contract"
 )
@@ -18,6 +20,7 @@ type ScoringPolicy interface {
 	Score(c.TaskInstance, []c.ProcessResourceView) ([]c.ScoredCandidate, error)
 }
 type Ledger interface {
+	Sweep() []c.TaskInstance
 	Views() []c.ProcessResourceView
 	Reserve(*c.TaskInstance, c.RuntimeIdentity) bool
 	Start(c.TaskInstance) bool
@@ -96,6 +99,7 @@ func (s *Scheduler) Schedule(ctx context.Context, t c.TaskInstance) {
 		if !s.L.Reserve(&t, v.RuntimeIdentity) {
 			continue
 		}
+		slog.Debug("dispatch", "task", id, "process", t.Target.ProcessID, "score", v.Score)
 		x, err := s.D.Dispatch(ctx, t.Target, t)
 		if err != nil || x.Task.TaskID != id || x.Task.Target != t.Target || !x.ValidAck() || x.Rev == 0 {
 			s.L.Mark(id, "DISPATCH_UNKNOWN", "unconfirmed", nil)
@@ -105,4 +109,35 @@ func (s *Scheduler) Schedule(ctx context.Context, t c.TaskInstance) {
 		return
 	}
 	s.L.Mark(id, "FAILED", "NO_RESOURCE", log)
+}
+
+// Reconcile uses the same logical dispatcher for every transport. Never redispatch.
+func (s *Scheduler) Reconcile(ctx context.Context) {
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	pending := make(map[string]int)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			next := make(map[string]int)
+			for _, t := range s.L.Sweep() {
+				attempts := pending[t.TaskID]
+				next[t.TaskID] = attempts + 1
+				if attempts >= 10 {
+					continue
+				}
+				x, e := s.D.Resolve(ctx, t.Target, t.TaskID)
+				if e != nil || x.Task.TaskID != t.TaskID || x.Task.Target != t.Target || !x.ValidAck() {
+					continue
+				}
+				if !x.Accepted {
+					x.Task = t
+				}
+				s.L.Update(x)
+			}
+			pending = next
+		}
+	}
 }

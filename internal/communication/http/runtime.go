@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"sync"
-	"time"
 	"triggerEngine/internal/node/noderesource"
 	"triggerEngine/internal/runtime/manager"
 	c "triggerEngine/pkg/contract"
@@ -70,25 +70,6 @@ func (d *Dispatcher) Resolve(ctx context.Context, id c.RuntimeIdentity, k string
 	e = Post(ctx, a.(string)+"/internal/v1/tasks/"+k+"/resolve", id, &x)
 	return
 }
-func (d *Dispatcher) Sweep(ctx context.Context, l *noderesource.Ledger) {
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			for _, t := range l.Sweep() {
-				if x, e := d.Resolve(ctx, t.Target, t.TaskID); e == nil && x.Task.TaskID == t.TaskID {
-					if !x.Accepted {
-						x.Task = t
-					}
-					l.Update(x)
-				}
-			}
-		}
-	}
-}
 func (d *Dispatcher) API(m *http.ServeMux, l *noderesource.Ledger) {
 	for _, action := range []string{"drain", "unregister"} {
 		m.HandleFunc("POST /internal/v1/processes/{id}/"+action, func(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +98,11 @@ func (d *Dispatcher) API(m *http.ServeMux, l *noderesource.Ledger) {
 		}
 		id := l.Register(v.RuntimeID)
 		d.addresses.Store(id, v.Endpoint)
-		Send(w, 200, id, nil)
+		slog.Debug("register", "runtime", id.RuntimeID, "process", id.ProcessID)
+		Send(w, 200, struct {
+			c.RuntimeIdentity
+			Interval int `json:"report_interval_ms"`
+		}{id, 100}, nil)
 	})
 	m.HandleFunc("POST /internal/v1/processes/{id}/resources", func(w http.ResponseWriter, r *http.Request) {
 		var s c.Snapshot

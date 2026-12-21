@@ -13,12 +13,14 @@ import (
 	"triggerEngine/internal/node/scheduler"
 	"triggerEngine/internal/node/scheduler/scoring"
 	"triggerEngine/internal/node/trigger"
+	"triggerEngine/internal/platform/logging"
 	"triggerEngine/internal/platform/objectstore"
 	"triggerEngine/internal/resource"
 	c "triggerEngine/pkg/contract"
 )
 
 func main() {
+	logging.Configure()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	store, e := objectstore.New(ctx, true)
@@ -39,5 +41,5 @@ func main() {
 	if e = g.Restore(ctx); e != nil {
 		log.Fatal(e)
 	}
-	h.Serve("8080", m, nil, func(ctx context.Context) { go d.Sweep(ctx, l); eventconsumer.Run(ctx, events, index, s) })
+	h.Serve("8080", m, nil, func(ctx context.Context) { go s.Reconcile(ctx); eventconsumer.Run(ctx, events, index, s) })
 }

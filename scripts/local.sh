@@ -10,7 +10,7 @@ fi
 prefix=ns13-$(sha256sum <<<"$base"|cut -c1-12)
 run(){
  unit=$1;shift;cred=env;if [[ $unit == p[123] ]];then cred=reader;fi
- sudo -n systemd-run --quiet --collect --unit="$prefix-$unit" --uid="$(id -u)" --working-directory="$base" -p "EnvironmentFile=$base/$cred" "$@"
+ sudo -n systemd-run --quiet -E "DIAGNOSTIC=${DIAGNOSTIC:-0}" --collect --unit="$prefix-$unit" --uid="$(id -u)" --working-directory="$base" -p "EnvironmentFile=$base/$cred" "$@"
 }
 wait_http(){
  for i in {1..120};do if curl -fs "$1" >/dev/null;then return;fi; sleep .25;done

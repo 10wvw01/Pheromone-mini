@@ -1,0 +1,83 @@
+{
+  "app_name": "demo_app",
+  "functions": [
+    {
+      "so_name": "task_a.so",
+      "func_name": "TaskA",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    },
+    {
+      "so_name": "task_b.so",
+      "func_name": "TaskB",
+      "resource": {
+        "cpu_cores": 0.4,
+        "memory_mb": 64
+      }
+    },
+    {
+      "so_name": "task_c.so",
+      "func_name": "TaskC",
+      "resource": {
+        "cpu_cores": 0.3,
+        "memory_mb": 64
+      }
+    },
+    {
+      "so_name": "task_d.so",
+      "func_name": "TaskD",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "bucket": "demo",
+      "trigger_name": "to_a",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "input",
+        "functions": [
+          "TaskA"
+        ]
+      }
+    },
+    {
+      "bucket": "demo",
+      "trigger_name": "to_b",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "a_output",
+        "functions": [
+          "TaskB"
+        ]
+      }
+    },
+    {
+      "bucket": "demo",
+      "trigger_name": "to_c",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "b_output",
+        "functions": [
+          "TaskC"
+        ]
+      }
+    },
+    {
+      "bucket": "demo",
+      "trigger_name": "to_d",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "c_output",
+        "functions": [
+          "TaskD"
+        ]
+      }
+    }
+  ]
+}

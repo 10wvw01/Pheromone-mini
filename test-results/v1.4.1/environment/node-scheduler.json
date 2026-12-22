@@ -1,0 +1,145 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "node-scheduler"
+  },
+  "spec": {
+    "replicas": 1,
+    "strategy": {
+      "type": "Recreate"
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "node-scheduler"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "node-scheduler"
+        }
+      },
+      "spec": {
+        "nodeSelector": {
+          "kubernetes.io/hostname": "ns141"
+        },
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "name": "node-scheduler",
+            "image": "pheromone-mini:v1.4.1",
+            "imagePullPolicy": "Never",
+            "command": [
+              "/opt/ns/node-scheduler"
+            ],
+            "ports": [
+              {
+                "containerPort": 8080
+              }
+            ],
+            "env": [
+              {
+                "name": "LISTEN",
+                "value": "0.0.0.0:8080"
+              },
+              {
+                "name": "BUS",
+                "value": "http://mock-event-bus:8083"
+              },
+              {
+                "name": "MINIO_ENDPOINT",
+                "value": "127.0.0.1:9000"
+              },
+              {
+                "name": "GOMAXPROCS",
+                "value": "2"
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 8080
+              },
+              "periodSeconds": 2
+            },
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "ns-admin"
+                }
+              }
+            ]
+          },
+          {
+            "name": "minio",
+            "image": "ns-minio:1",
+            "args": [
+              "server",
+              "/data"
+            ],
+            "envFrom": [
+              {
+                "secretRef": {
+                  "name": "ns-store"
+                }
+              }
+            ],
+            "ports": [
+              {
+                "containerPort": 9000
+              }
+            ],
+            "volumeMounts": [
+              {
+                "name": "data",
+                "mountPath": "/data"
+              }
+            ],
+            "imagePullPolicy": "Never",
+            "env": [
+              {
+                "name": "GOMAXPROCS",
+                "value": "2"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "data",
+            "persistentVolumeClaim": {
+              "claimName": "ns-data"
+            }
+          }
+        ],
+        "hostAliases": [
+          {
+            "ip": "10.43.56.169",
+            "hostnames": [
+              "mock-data-pool"
+            ]
+          },
+          {
+            "ip": "10.43.177.63",
+            "hostnames": [
+              "mock-event-bus"
+            ]
+          },
+          {
+            "ip": "10.43.65.221",
+            "hostnames": [
+              "node-scheduler"
+            ]
+          },
+          {
+            "ip": "10.43.138.184",
+            "hostnames": [
+              "runtime-1"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

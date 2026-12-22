@@ -1,0 +1,134 @@
+?   	triggerEngine/cmd/business-runtime	[no test files]
+?   	triggerEngine/cmd/mock-data-pool	[no test files]
+?   	triggerEngine/cmd/mock-event-bus	[no test files]
+?   	triggerEngine/cmd/node-scheduler	[no test files]
+?   	triggerEngine/examples/plugins/task_a	[no test files]
+?   	triggerEngine/examples/plugins/task_b	[no test files]
+?   	triggerEngine/examples/plugins/task_c	[no test files]
+?   	triggerEngine/internal/adapter/datapool	[no test files]
+=== RUN   TestReaderSwap
+--- PASS: TestReaderSwap (0.00s)
+PASS
+ok  	triggerEngine/internal/adapter/managementapi	0.006s
+=== RUN   TestRawContract
+--- PASS: TestRawContract (0.00s)
+=== RUN   TestHTTPDeadline
+=== RUN   TestHTTPDeadline/accepted
+    contract_test.go:102: dispatch duration 101.036381ms
+=== RUN   TestHTTPDeadline/not_received
+    contract_test.go:102: dispatch duration 100.870479ms
+--- PASS: TestHTTPDeadline (0.41s)
+    --- PASS: TestHTTPDeadline/accepted (0.20s)
+    --- PASS: TestHTTPDeadline/not_received (0.20s)
+=== RUN   TestLostHTTPAck
+--- PASS: TestLostHTTPAck (0.20s)
+PASS
+ok  	triggerEngine/internal/communication/http	0.617s
+=== RUN   TestPublishFailure
+--- PASS: TestPublishFailure (0.00s)
+=== RUN   TestTerminal
+--- PASS: TestTerminal (0.00s)
+PASS
+ok  	triggerEngine/internal/mock/datapool	0.002s
+=== RUN   TestBackpressure
+--- PASS: TestBackpressure (0.00s)
+PASS
+ok  	triggerEngine/internal/mock/eventbus	0.001s
+=== RUN   TestFailure
+--- PASS: TestFailure (0.00s)
+PASS
+ok  	triggerEngine/internal/mock/sdk	0.001s
+=== RUN   TestImmutable
+--- PASS: TestImmutable (0.01s)
+PASS
+ok  	triggerEngine/internal/node/artifact	0.014s
+=== RUN   TestBackpressure
+2026/12/22 14:08:22 ERROR trigger panic event=e error=fault
+--- PASS: TestBackpressure (0.00s)
+=== RUN   TestReconnect
+2026/12/22 14:08:22 WARN event stream closed
+2026/12/22 14:08:23 WARN invalid event
+--- PASS: TestReconnect (1.00s)
+PASS
+ok  	triggerEngine/internal/node/eventconsumer	1.004s
+=== RUN   TestEpochPolicyHistory
+--- PASS: TestEpochPolicyHistory (0.00s)
+PASS
+ok  	triggerEngine/internal/node/noderesource	0.001s
+=== RUN   TestRestoreAndFanout
+--- PASS: TestRestoreAndFanout (0.00s)
+=== RUN   TestInvalid
+--- PASS: TestInvalid (0.00s)
+=== RUN   TestConcurrentApps
+--- PASS: TestConcurrentApps (0.00s)
+PASS
+ok  	triggerEngine/internal/node/registry	0.007s
+=== RUN   TestIndependent
+--- PASS: TestIndependent (0.00s)
+=== RUN   TestFailedSelection
+--- PASS: TestFailedSelection (0.00s)
+=== RUN   TestUnknownCursor
+--- PASS: TestUnknownCursor (0.20s)
+=== RUN   TestDispatchBound
+    hardening_test.go:194: peak 2 completed 10
+--- PASS: TestDispatchBound (0.00s)
+=== RUN   TestConcurrentCursor
+--- PASS: TestConcurrentCursor (0.00s)
+=== RUN   TestCancelReleases
+--- PASS: TestCancelReleases (0.00s)
+=== RUN   TestScoringReplacement
+--- PASS: TestScoringReplacement (0.00s)
+=== RUN   TestConcurrentReservation
+--- PASS: TestConcurrentReservation (0.00s)
+=== RUN   TestUnknownAndReconciliation
+--- PASS: TestUnknownAndReconciliation (0.00s)
+=== RUN   TestTieAndExit
+--- PASS: TestTieAndExit (0.00s)
+=== RUN   TestPlatformRejection
+--- PASS: TestPlatformRejection (0.00s)
+PASS
+ok  	triggerEngine/internal/node/scheduler	0.207s
+?   	triggerEngine/internal/node/scheduler/scoring	[no test files]
+?   	triggerEngine/internal/node/taskstate	[no test files]
+?   	triggerEngine/internal/node/trigger	[no test files]
+=== RUN   TestLimits
+=== RUN   TestLimits/MAX_INFLIGHT_EVENTS
+=== RUN   TestLimits/CONSUMER_WORKERS
+=== RUN   TestLimits/MAX_INFLIGHT_DISPATCH
+=== RUN   TestLimits/TASK_QUEUE_CAPACITY
+=== RUN   TestLimits/DISPATCH_TIMEOUT
+=== RUN   TestLimits/TASK_ACCEPT_DEADLINE
+--- PASS: TestLimits (0.00s)
+    --- PASS: TestLimits/MAX_INFLIGHT_EVENTS (0.00s)
+    --- PASS: TestLimits/CONSUMER_WORKERS (0.00s)
+    --- PASS: TestLimits/MAX_INFLIGHT_DISPATCH (0.00s)
+    --- PASS: TestLimits/TASK_QUEUE_CAPACITY (0.00s)
+    --- PASS: TestLimits/DISPATCH_TIMEOUT (0.00s)
+    --- PASS: TestLimits/TASK_ACCEPT_DEADLINE (0.00s)
+PASS
+ok  	triggerEngine/internal/platform/config	0.002s
+?   	triggerEngine/internal/platform/logging	[no test files]
+?   	triggerEngine/internal/platform/objectstore	[no test files]
+=== RUN   TestCorruptionAndMissing
+--- PASS: TestCorruptionAndMissing (0.00s)
+PASS
+ok  	triggerEngine/internal/platform/pluginloader	0.006s
+?   	triggerEngine/internal/platform/resourceprobe	[no test files]
+?   	triggerEngine/internal/platform/timing	[no test files]
+=== RUN   TestBudget
+--- PASS: TestBudget (0.00s)
+PASS
+ok  	triggerEngine/internal/resource	0.003s
+?   	triggerEngine/internal/runtime/controlpool	[no test files]
+=== RUN   TestProbeAndQueue
+--- PASS: TestProbeAndQueue (0.10s)
+PASS
+ok  	triggerEngine/internal/runtime/manager	0.104s
+?   	triggerEngine/internal/runtime/taskqueue	[no test files]
+=== RUN   TestPanicAndError
+--- PASS: TestPanicAndError (0.00s)
+PASS
+ok  	triggerEngine/internal/runtime/workerpool	0.002s
+?   	triggerEngine/pkg/contract	[no test files]
+?   	triggerEngine/pkg/taskapi	[no test files]
+?   	triggerEngine/tests/integration/probe	[no test files]

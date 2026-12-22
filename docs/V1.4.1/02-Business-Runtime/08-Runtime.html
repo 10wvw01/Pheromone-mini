@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>Runtime 管理 | Node Scheduler V1.4.1</title><link href="../assets/vendor/prism.css" rel="stylesheet"/><link href="../assets/css/style.css" rel="stylesheet"/></head><body data-root="../"><header><button aria-label="打开导航" class="menu-toggle" id="menu">☰</button><a class="brand" href="../index.html"><span class="brand-mark">▦</span><span>Node Scheduler<small>V1.4.1 软件设计方案</small></span></a><div class="spacer"></div><input aria-label="全文文档索引检索" class="searchbox" id="doc-search" placeholder="检索章节 / GR-01" type="search"/><button id="theme" title="切换明暗主题">明暗</button><button class="print" id="print">打印</button></header><div class="search-results" hidden="" id="search-results"></div><div class="shell"><aside aria-label="文档导航" class="sidebar"><a class="navlink" href="../index.html"><span class="num">00</span>总体软件设计</a><div class="nav-group">Node Scheduler</div><a class="navlink" href="../01-Node-Scheduler/01-App-Registry.html"><span class="num">01</span>App 注册管理</a><a class="navlink" href="../01-Node-Scheduler/02-Artifact-Manager.html"><span class="num">02</span>SO 制品管理</a><a class="navlink" href="../01-Node-Scheduler/03-Event-Consumer.html"><span class="num">03</span>事件订阅与消费</a><a class="navlink" href="../01-Node-Scheduler/04-Task-Trigger-Manager.html"><span class="num">04</span>Task 触发管理</a><a class="navlink" href="../01-Node-Scheduler/05-Node-Resource-Manager.html"><span class="num">05</span>节点资源管理</a><a class="navlink" href="../01-Node-Scheduler/06-Scheduling-Manager.html"><span class="num">06</span>调度管理</a><a class="navlink" href="../01-Node-Scheduler/07-Task-State-Manager.html"><span class="num">07</span>Task 状态管理</a><div class="nav-group">Business Runtime</div><a aria-current="page" class="navlink active" href="../02-Business-Runtime/08-Runtime.html"><span class="num">08</span>Runtime 管理</a><a class="navlink" href="../02-Business-Runtime/09-Task-Queue.html"><span class="num">09</span>Task Queue</a><a class="navlink" href="../02-Business-Runtime/10-Coroutine-Pool-1.html"><span class="num">10</span>Coroutine Pool 1 控制协程池</a><a class="navlink" href="../02-Business-Runtime/11-Coroutine-Pool-2.html"><span class="num">11</span>Coroutine Pool 2 Worker 协程池及 SO 动态加载</a><div class="nav-group">Mock Modules</div><a class="navlink" href="../03-Mock-Modules/12-Framework-Data-SDK.html"><span class="num">12</span>编程框架 SDK / Data SDK（Mock）</a><a class="navlink" href="../03-Mock-Modules/13-Data-Pool.html"><span class="num">13</span>统一数据池（Mock）</a><a class="navlink" href="../03-Mock-Modules/14-Event-Bus.html"><span class="num">14</span>Event Bus（Mock）</a><div class="nav-group">公共支撑</div><a class="navlink" href="../04-Common/15-Common-Infrastructure.html"><span class="num">15</span>公共支撑能力</a><div class="nav-group">专项设计</div><a class="navlink" href="../05-Special-Design/16-API-Specification.html"><span class="num">16</span>API 接口规格</a><a class="navlink" href="../05-Special-Design/17-Deployment-and-Engineering.html"><span class="num">17</span>部署与工程实现</a><a class="navlink" href="../05-Special-Design/18-Test-and-Acceptance.html"><span class="num">18</span>功能与性能测试验收</a></aside><main class="main"><article class="article"><div class="breadcrumb"><a href="../index.html">总体设计</a> / Runtime 管理</div><div class="hero"><div class="eyebrow">V1.4.1 · Design Document 08</div><h1>Runtime 管理</h1><div class="sub">设计版本：V1.4.1 · 设计基线：V1.4.1 · 单节点事件驱动调度 · 未实机验证</div></div><h2 id="section-01">01 模块概述</h2>
+<p>单 Pod 单业务进程，包含 Runtime、两个协程池和 Task Queue；接收 Scheduler 下发，采集真实资源，执行最终准入。</p>
+<h2 id="section-02">02 功能需求</h2>
+<div class="table-wrap"><table><thead><tr><th>编号</th><th>功能点</th><th>功能需求</th></tr></thead><tbody><tr><td><span class="req-id" id="RT-01">RT-01</span></td><td>Runtime 初始化</td><td>初始化通信服务、Task Queue 和两个协程池</td></tr><tr><td><span class="req-id" id="RT-02">RT-02</span></td><td>进程注册</td><td>向 Node Scheduler 注册进程并获得身份</td></tr><tr><td><span class="req-id" id="RT-03">RT-03</span></td><td>进程状态上报</td><td>上报 Runtime 就绪状态和存活信息</td></tr><tr><td><span class="req-id" id="RT-04">RT-04</span></td><td>CPU 资源采集</td><td>采集真实 CPU 配额、使用量及可用量</td></tr><tr><td><span class="req-id" id="RT-05">RT-05</span></td><td>Memory 资源采集</td><td>采集真实内存限制、占用及可用量</td></tr><tr><td><span class="req-id" id="RT-06">RT-06</span></td><td>Worker 状态采集</td><td>获取 Coroutine Pool 2 执行容量及状态</td></tr><tr><td><span class="req-id" id="RT-07">RT-07</span></td><td>队列状态采集</td><td>获取 Task Queue 长度及剩余容量</td></tr><tr><td><span class="req-id" id="RT-08">RT-08</span></td><td>周期性资源上报</td><td>向节点资源管理上报统一资源快照</td></tr><tr><td><span class="req-id" id="RT-09">RT-09</span></td><td>Task 接收服务</td><td>接收完整 Task Instance</td></tr><tr><td><span class="req-id" id="RT-10">RT-10</span></td><td>Task 校验与执行准入</td><td>校验任务及实际可用资源</td></tr><tr><td><span class="req-id" id="RT-11">RT-11</span></td><td>Task 提交与结果返回</td><td>提交至 Task Queue 并返回实际入队结果</td></tr><tr><td><span class="req-id" id="RT-12">RT-12</span></td><td>执行状态上报</td><td>上报 Task 执行状态、结果及资源释放信息</td></tr><tr><td><span class="req-id" id="RT-13">RT-13</span></td><td>Runtime 退出管理</td><td>停止接收任务、结算在途任务并注销进程</td></tr></tbody></table></div>
+<h2 id="section-03">03 功能边界</h2>
+<p>不包含 Local Scheduler 或 Task Trigger；仅做本地接受/拒绝，不选择其他进程。</p>
+<h2 id="section-04">04 软件架构</h2>
+<figure><a href="../assets/images/runtime.svg" target="_blank"><img alt="Runtime 内部架构" src="../assets/images/runtime.svg"/></a><figcaption>Runtime 内部架构 · 点击查看原图</figcaption></figure>
+<figure><a href="../assets/images/v14-resource.svg"><img alt="Runtime 本地账本与共享资源策略" src="../assets/images/v14-resource.svg"/></a><figcaption>Runtime 本地账本与共享资源策略 · 点击查看原图</figcaption></figure>
+<h2 id="section-05">05 核心业务流程</h2>
+<figure><a href="../assets/images/runtime-init.svg" target="_blank"><img alt="Runtime 初始化" src="../assets/images/runtime-init.svg"/></a><figcaption>Runtime 初始化 · 点击查看原图</figcaption></figure>
+<figure><a href="../assets/images/runtime-dispatch.svg" target="_blank"><img alt="任务接收时序" src="../assets/images/runtime-dispatch.svg"/></a><figcaption>任务接收时序 · 点击查看原图</figcaption></figure>
+<h2 id="section-06">06 核心数据结构</h2>
+<pre><code class="language-go">type DispatchRequest struct {
+    RequestID, SchedulerEpoch string
+    TargetProcessID, TargetRuntimeID string
+    AcceptDeadlineNS int64
+    Task TaskInstance
+}
+type DispatchResponse struct {
+    RequestID, TaskID string
+    Accepted bool
+    State string
+    StateRev uint64
+    ErrorCode, Message string
+}
+</code></pre>
+<pre><code class="language-go">type ResourceReport struct {
+    ProcessID, RuntimeID, SchedulerEpoch string
+    Sequence uint64
+    SampleTimeNS int64
+    SampleValid bool
+    CPULimitMillis, CPUUsedMillis int64
+    MemoryLimit, MemoryUsed int64
+    WorkerTotal, WorkerIdle, WorkerBusy int
+    QueueCapacity, QueueUsed int
+    ActiveTasks []ActiveTask
+    TaskUpdates []TaskStateUpdate
+}
+type ActiveTask struct {
+    TaskID string
+    State string
+    Resource ResourceSpec
+}
+</code></pre>
+<pre><code class="language-go">type TaskStateUpdate struct {
+    TaskID, ProcessID, RuntimeID, SchedulerEpoch string
+    State string
+    StateRev uint64
+    ErrorCode, Message string
+}
+</code></pre>
+<h2 id="section-07">07 详细功能设计</h2>
+<h3>初始化与就绪</h3>
+<p>生成 RuntimeID、初始化 IPC、控制池、任务队列、Worker、SO Loader、SDK 与资源采集；注册后获取 ProcessID/Epoch，第一次有效采样后 READY。</p>
+<h3>资源采集和报告</h3>
+<p>cgroup v2 cpu.max、cpu.stat、cpuset.cpus.effective、memory.max、memory.current；Worker/Queue/ActiveTasks 来自内部快照。CPU 用量基于采样差值，100ms 一次采集与报告，报告带序号与采样时间。资源口径见 <a href="../01-Node-Scheduler/05-Node-Resource-Manager.html">节点资源管理</a>。没有有效配额时保持 NotReady。</p>
+<h3>Admission Controller</h3>
+<p>同一原子操作检查 READY、Epoch、目标 ProcessID/RuntimeID、AcceptDeadlineNS、TaskID 接收/拒绝记录、实际资源预算及队列容量；增加本地资源承诺，非阻塞入队，记录接收状态。失败回滚全部临时状态。Worker 取出后的状态更新若稍有滞后，资源报告宁可保守多计，不提前释放。ACK 表示接受而非执行成功；Worker 可能已推进状态，响应携带当前有效 StateRev。</p>
+<h3>下发结果确认与幂等</h3>
+<p>resolve 在同一原子边界检查 TaskID，已接收返回实际状态；未接收建立拒绝标记，阻止迟到请求。记录至少保留至接收有效期结束且足够状态确认。业务事件重复生成新 TaskID 不在此去重范围。</p>
+<h3>状态报告与退出</h3>
+<p>任务结束先在本地释放承诺/Worker，异步发送状态；终态待确认可随资源报告补发。容量耗尽停止接收。退出先停止入队，通知 DRAINING，按 drain_timeout 处理在途任务，结算队列、停止 Worker 后注销。Scheduler 重启换 Epoch，拒绝旧请求，完成/结算旧任务后重注册。</p>
+<h3 id="v14-detail-1">V1.4.1 资源机制替换边界</h3>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责</th>
+<th>未来替换范围</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Process Manager / Snapshot</td>
+<td>身份、生命周期、快照序号及有效性</td>
+<td>原则保持</td>
+</tr>
+<tr>
+<td>Resource Probe</td>
+<td>系统资源采集，不负责分配</td>
+<td>可替换采集实现</td>
+</tr>
+<tr>
+<td>Resource Policy</td>
+<td>纯资源口径计算及准入规则</td>
+<td>可替换策略</td>
+</tr>
+<tr>
+<td>Resource Ledger</td>
+<td>原子预占、承诺、释放、对账</td>
+<td>分配模型改变时独立替换</td>
+</tr>
+<tr>
+<td>Manager Facade</td>
+<td>对 Scheduling Manager 提供候选视图及预占接口</td>
+<td>尽量保持</td>
+</tr>
+</tbody>
+</table>
+<p>共享策略位于 <code>internal/resource/</code>；节点与 Runtime 各自保存账本，不共享内存状态。默认策略继续使用 V1.2 公式 <code>max(0,L-max(U,H+C)-P)</code>，队列使用 <code>max(0,capacity-used-pending)</code>；本地 Runtime 的 Pending 指尚未纳入本地承诺的临时预占，不能重复扣减 Node 预占。该公式是声明资源预算模型，不是物理资源硬隔离，也不能保证实际用量绝不超限。策略计算、账本状态更新及准入重验必须在同一原子边界完成；禁止锁内 IPC。队列容量、READY、代际、ABI 等强制约束不允许被策略绕过。</p>
+<p>未来参考元戎先对齐资源维度、采样周期、可用量语义及分配粒度，再决定只替换 Policy，还是连同 Probe、Ledger 和 Runtime Admission 一起适配。节点与 Runtime 策略版本应同步部署；策略配置不一致时不进入 READY。当前不实现热切换或元戎代码移植。</p>
+<p>Runtime Manager 通过注入的 ResourceProbe、ResourcePolicy 和 NodeClient 进行采集、准入、上报；TaskReceiver 仅调用本地 admission。Task Queue 及 Worker 不依赖通信实现。</p>
+<h2 id="section-08">08 接口设计</h2>
+<div class="table-wrap"><table><thead><tr><th>API ID</th><th>Method / URL</th><th>入参</th><th>出参 / 语义</th><th>异常</th></tr></thead><tbody><tr><td><a href="../05-Special-Design/16-API-Specification.html#NS-API-01">NS-API-01</a></td><td><code>POST /internal/v1/processes/register</code></td><td>RuntimeID, PodUID, PodName, PID, Endpoint, WorkerCount, QueueCapacity, ABIVersion, BuildID, OS, Arch</td><td>ProcessID, SchedulerEpoch, report_interval_ms</td><td>INVALID_ARGUMENT / INVALID_EPOCH</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#NS-API-02">NS-API-02</a></td><td><code>POST /internal/v1/processes/{id}/resources</code></td><td>ResourceReport + Runtime 状态</td><td>确认报告序号与 Task 状态序号</td><td>INVALID_EPOCH / STALE_RESOURCE</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#NS-API-03">NS-API-03</a></td><td><code>POST /internal/v1/tasks/status</code></td><td>TaskStateUpdate 数组</td><td>确认状态序号</td><td>INVALID_EPOCH / INVALID_ARGUMENT</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#NS-API-04">NS-API-04</a></td><td><code>POST /internal/v1/processes/{id}/drain</code></td><td>ProcessID, RuntimeID, SchedulerEpoch</td><td>DRAINING</td><td>INVALID_EPOCH</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#NS-API-05">NS-API-05</a></td><td><code>POST /internal/v1/processes/{id}/unregister</code></td><td>ProcessID, RuntimeID, SchedulerEpoch</td><td>OFFLINE</td><td>INVALID_EPOCH</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#RT-API-01">RT-API-01</a></td><td><code>POST /internal/v1/tasks/dispatch</code></td><td>DispatchRequest</td><td>DispatchResponse: accepted, state, state_rev</td><td>NO_RESOURCE / QUEUE_FULL / STALE_RESOURCE / INVALID_EPOCH / REQUEST_EXPIRED</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#RT-API-02">RT-API-02</a></td><td><code>GET /internal/v1/tasks/{task_id}</code></td><td>TaskID</td><td>本地真实状态</td><td>404</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#RT-API-03">RT-API-03</a></td><td><code>POST /internal/v1/tasks/{task_id}/resolve</code></td><td>TaskID, RuntimeID, SchedulerEpoch</td><td>已接收状态或 REJECTED（原子拒绝标记）</td><td>INVALID_EPOCH</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#RT-API-04">RT-API-04</a></td><td><code>GET /healthz</code></td><td>无</td><td>进程存活</td><td>503</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#RT-API-05">RT-API-05</a></td><td><code>GET /readyz</code></td><td>无</td><td>Runtime 就绪</td><td>503</td></tr><tr><td><a href="../05-Special-Design/16-API-Specification.html#RT-API-06">RT-API-06</a></td><td><code>POST /v1/messages</code></td><td>ExternalMessage: SessionID（可生成）, Bucket, Key, Payload</td><td>消息接收结果；不代表 Task 完成</td><td>INVALID_ARGUMENT / 429</td></tr></tbody></table></div><div class="table-wrap"><table><thead><tr><th>接口</th><th>调用方</th><th>输入 / 输出</th></tr></thead><tbody><tr><td>TryAccept(task)</td><td>Task Receiver</td><td>accepted/state/error</td></tr><tr><td>TryEnqueue(task)</td><td>Admission</td><td>入队结果</td></tr><tr><td>Execute(ctx,task)</td><td>Worker</td><td>执行结果</td></tr></tbody></table></div>
+<h2 id="section-09">09 并发与资源管理</h2>
+<p>Admission 互斥保护本地承诺、TaskID 状态及非阻塞入队；报告采集和 ACK 不持有网络 I/O 锁；Task Queue close 与入队同步。控制池与 Worker 池逻辑隔离。</p>
+<h2 id="section-10">10 异常处理</h2>
+<p>NO_RESOURCE、QUEUE_FULL、STALE_RESOURCE、INVALID_EPOCH、REQUEST_EXPIRED；通信中断保留状态并对账；不强制终止 Go 协程。</p>
+<h2 id="section-11">11 配置参数</h2>
+<pre><code class="language-yaml">runtime:
+  listen: "0.0.0.0:18081"
+  abi_version: "task-abi-v2"
+  pod_uid_env: "POD_UID"
+  pod_name_env: "POD_NAME"
+  pod_ip_env: "POD_IP"
+node_scheduler:
+  endpoint: "http://node-scheduler:8080"
+coroutine_pool1:
+  workers: 1
+  queue_capacity: 64
+coroutine_pool2:
+  workers: 4 # TC-01/02 override: 2
+task_queue:
+  capacity: 32
+resource:
+  provider: cgroup_v2
+  sample_interval_ms: 100
+  sample_max_age_ms: 200
+  base_cpu_reserve_millis: 100
+  base_memory_reserve_mib: 128
+minio:
+  endpoint: "minio:9000"
+  secure: false
+  access_key_env: "MINIO_ACCESS_KEY"
+  secret_key_env: "MINIO_SECRET_KEY"
+artifact_cache:
+  directory: "/var/cache/task-runtime/artifacts"
+  max_disk_size_mb: 1024
+data_sdk:
+  endpoint: "http://mock-data-pool:8082"
+shutdown:
+  drain_timeout_ms: 5000
+logging:
+  level: INFO
+</code></pre>
+<h2 id="section-12">12 代码组织</h2><p>主实现目录：<code>internal/runtime/manager</code>。同包单元测试使用 <code>*_test.go</code>；跨模块集成测试放在 <code>tests/</code>。构造函数显式注入必要依赖，禁止反向依赖装配层。详见 <a href="../05-Special-Design/17-Deployment-and-Engineering.html#section-07">V1.4.1 工程目录</a>。</p>
+<h2 id="section-13">13 测试验收</h2>
+<p>AT-05/06/13/14/16；一个及多个 Pod、真实配额、重复 TaskID、超时确认、关闭竞争、重注册。</p>
+<h2 id="section-14">14 设计决策与风险</h2>
+<p>Go 进程内资源承诺并非每 Task 硬隔离；cgroup 与时钟需要真机验证。</p>
+<h3 id="v14-detail-2">V1.4.1 相关设计</h3>
+<p><a href="../index.html">总体设计</a> · <a href="../01-Node-Scheduler/05-Node-Resource-Manager.html">节点资源管理</a> · <a href="../01-Node-Scheduler/06-Scheduling-Manager.html">调度管理</a> · <a href="../04-Common/15-Common-Infrastructure.html">公共支撑</a> · <a href="../05-Special-Design/16-API-Specification.html">接口规格</a> · <a href="../05-Special-Design/17-Deployment-and-Engineering.html">工程架构</a> · <a href="../05-Special-Design/18-Test-and-Acceptance.html">测试验收</a></p>
+<div class="page-nav"><a href="../01-Node-Scheduler/07-Task-State-Manager.html">← Task 状态管理</a><a href="../02-Business-Runtime/09-Task-Queue.html">Task Queue →</a></div></article><footer class="footer">Node Scheduler V1.4.1 · Software Design Specification · 离线文档集</footer></main><aside aria-label="本页章节" class="toc"><strong>本页章节</strong><a href="#section-01">01 模块概述</a><a href="#section-02">02 功能需求</a><a href="#section-03">03 功能边界</a><a href="#section-04">04 软件架构</a><a href="#section-05">05 核心业务流程</a><a href="#section-06">06 核心数据结构</a><a href="#section-07">07 详细功能设计</a><a href="#section-08">08 接口设计</a><a href="#section-09">09 并发与资源管理</a><a href="#section-10">10 异常处理</a><a href="#section-11">11 配置参数</a><a href="#section-12">12 代码组织</a><a href="#section-13">13 测试验收</a><a href="#section-14">14 设计决策与风险</a></aside></div><button class="top-btn" type="button">↑ 顶部</button><script src="../assets/vendor/prism.js"></script><script src="../assets/vendor/prism-go.min.js"></script><script src="../assets/vendor/prism-json.min.js"></script><script src="../assets/vendor/prism-yaml.min.js"></script><script src="../assets/vendor/prism-bash.min.js"></script><script src="../assets/js/data.js"></script><script src="../assets/js/navigation.js"></script><script src="../assets/js/interactive.js"></script></body></html>

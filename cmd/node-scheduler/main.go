@@ -16,7 +16,6 @@ import (
 	"triggerEngine/internal/platform/logging"
 	"triggerEngine/internal/platform/objectstore"
 	"triggerEngine/internal/resource"
-	c "triggerEngine/pkg/contract"
 )
 
 func main() {
@@ -29,9 +28,9 @@ func main() {
 	}
 	a := artifact.New(store)
 	index := new(trigger.Index)
-	events := make(chan c.Event, 256)
-	bus := h.Bus{URL: h.Env("BUS", "http://127.0.0.1:8083"), Ctx: ctx, Events: events}
-	g := registry.New(store, a, index, bus)
+	consumer := new(eventconsumer.Consumer)
+	bus := h.Bus{URL: h.Env("BUS", "http://127.0.0.1:8083")}
+	g := registry.New(store, a, index)
 	l := noderesource.New(resource.Standard())
 	d := new(h.Dispatcher)
 	s := &scheduler.Scheduler{L: l, D: d, S: scoring.Default{}}
@@ -41,5 +40,6 @@ func main() {
 	if e = g.Restore(ctx); e != nil {
 		log.Fatal(e)
 	}
-	h.Serve("8080", m, nil, func(ctx context.Context) { go s.Reconcile(ctx); eventconsumer.Run(ctx, events, index, s) })
+	m.HandleFunc("GET /internal/v1/counts", func(w http.ResponseWriter, r *http.Request) { h.Send(w, 200, consumer.Counts(), nil) })
+	h.Serve("8080", m, consumer.Ready.Load, func(ctx context.Context) { go s.Reconcile(ctx); consumer.Run(ctx, bus, index, s) })
 }

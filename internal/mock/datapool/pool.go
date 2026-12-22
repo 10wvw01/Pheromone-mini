@@ -2,7 +2,9 @@ package datapool
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"triggerEngine/internal/platform/timing"
 	c "triggerEngine/pkg/contract"
 )
@@ -11,10 +13,10 @@ type Publisher interface {
 	Publish(context.Context, c.Event) error
 }
 type Pool struct {
-	mu    sync.RWMutex
-	data  map[string]c.Message
-	Rules map[string]map[string]string
-	Bus   Publisher
+	mu                   sync.RWMutex
+	data                 map[string]c.Message
+	Committed, Published atomic.Uint64
+	Bus                  Publisher
 }
 type Result struct {
 	Ref       string `json:"data_ref"`
@@ -23,6 +25,9 @@ type Result struct {
 }
 
 func (p *Pool) Put(ctx context.Context, m c.Message) (Result, error) {
+	if m.SessionID == "" || m.Bucket == "" || m.Key == "" || m.Payload == nil {
+		return Result{}, errors.New("DATA_WRITE_ERROR")
+	}
 	id := c.ID()
 	p.mu.Lock()
 	if p.data == nil {
@@ -31,18 +36,19 @@ func (p *Pool) Put(ctx context.Context, m c.Message) (Result, error) {
 	p.data[id] = m
 	p.mu.Unlock()
 	now := timing.Stamp()
-	r := Result{id, true, "SKIPPED"}
-	if n := p.Rules[m.Bucket][m.Key]; n != "" {
-		e := c.Event{EventID: c.ID(), SessionID: m.SessionID, EventName: n, DataRef: id, Bucket: m.Bucket, Key: m.Key}
-		e.T[1] = m.Start
-		e.T[2] = now
-		e.T[3] = timing.Stamp()
-		if err := p.Bus.Publish(ctx, e); err != nil {
-			r.Status = "FAILED"
-			return r, err
-		}
-		r.Status = "PUBLISHED"
+	p.Committed.Add(1)
+	r := Result{id, true, "FAILED"}
+
+	e := c.Event{EventID: c.ID(), SessionID: m.SessionID, DataRef: id, Bucket: m.Bucket, Key: m.Key}
+	e.T[1] = m.Start
+	e.T[2] = now
+	e.T[3] = timing.Stamp()
+	if err := p.Bus.Publish(ctx, e); err != nil {
+		r.Status = "FAILED"
+		return r, err
 	}
+	r.Status = "PUBLISHED"
+	p.Published.Add(1)
 	return r, nil
 }
 func (p *Pool) Get(id string) ([]byte, bool) {

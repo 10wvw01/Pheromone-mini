@@ -2,8 +2,8 @@
 # Run before the serial experiments, on the dedicated test namespace only.
 set -euo pipefail
 out=${OUT:?choose a fresh output directory}
-ns=${NS:-pheromone-v13}
-[[ $(kubectl get namespace "$ns" -o "jsonpath={.metadata.labels.owner}") == pheromone-mini-v13 ]]
+ns=${NS:-pheromone-v14}
+[[ $(kubectl get namespace "$ns" -o "jsonpath={.metadata.labels.owner}") == pheromone-mini-v14 ]]
 mkdir "$out"
 function run_client(){ if [[ -n ${CLIENT_WRAPPER:-} ]];then "$CLIENT_WRAPPER" "$@";else "$@";fi; }
 function set_trace(){

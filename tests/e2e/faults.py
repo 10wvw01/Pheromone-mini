@@ -25,47 +25,49 @@ def ctl(action,unit):
     subprocess.run(['sudo','-n','systemctl',action,prefix+'-'+unit],check=True)
 def sid():return uuid.uuid4().hex
 def tasks(s):return call('NODE','/v1/tasks?session_id='+s) or []
-def event(name,bucket,key):
+def event(bucket,key):
     s=sid()
-    data=dict(session_id=s,bucket=bucket,key=key,payload='eA==')
-    ref=call('POOL','/v1/data',data)['data_ref']
-    return dict(session_id=s,event_id=sid(),event_name=name,bucket=bucket,key=key,data_ref=ref)
-def publish(e):
-    try:return req('/v1/events/publish',e,port=8083)
-    except (ValueError,OSError):return None
+    data=call('POOL','/v1/data',dict(session_id=s,bucket=bucket,key=key,payload='eA=='))
+    check(data['event_publish_status']=='PUBLISHED',data)
+    return s
 def completed(s):
     rows=tasks(s)
     return rows if rows and all(r['State'] in ('SUCCEEDED','FAILED') for r in rows) else None
-group=json.load(open('examples/scenarios/single_test.json'))
-path='/v1/event-task-groups'
-req(path,group,401)
-req(path,group,auth=True)
-group['event_task_mappings'][0]['bucket']='forbidden'
-req(path,group,400,True)
+app=json.load(open('examples/single_test/app.json'))
+path='/v1/apps'
+req(path,app,401)
+req(path,app,auth=True)
+app['triggers'][0]['extra']='forbidden'
+req(path,app,400,True)
 print('PASS anonymous write denied, idempotence and forbidden field')
-g=json.load(open('examples/scenarios/single_test.json'))
-g['group_name']='missing'
+g=json.load(open('examples/single_test/app.json'))
+g['app_name']='missing'
 req(path,g,404,True)
 print('PASS missing SO')
-g['group_name']='badentry'
-g['tasks']=g['tasks'][:1];g['tasks'][0]['func_name']='NotAnEntry'
-g['event_task_mappings']=[dict(event_name='badentry.start',target_tasks=['task_a'])]
-subprocess.run(['bash','-ec','''curl -fsS -H @<(printf "Authorization: Bearer %s\\n" "$(cat "$NS_HOME/admin")") http://127.0.0.1:8080/v1/artifacts -F group_name=badentry -F file=@build/task_a.so -F abi_version=task-abi-v1 -F build_id=v1.3 -F go_version="$(go env GOVERSION)" -F os=linux -F arch=amd64 >/dev/null'''],check=True)
+g['app_name']='badentry'
+g['functions']=g['functions'][:1];g['functions'][0]['func_name']='NotAnEntry'
+g['triggers'][0]['bucket']='badentry'
+g['triggers'][0]['primitive']['functions']=['NotAnEntry']
+subprocess.run(['bash','-ec','''curl -fsS -H @<(printf "Authorization: Bearer %s\\n" "$(cat "$NS_HOME/admin")") http://127.0.0.1:8080/v1/artifacts -F app_name=badentry -F file=@build/task_a.so -F abi_version=task-abi-v2 -F build_id=v1.4 -F go_version="$(go env GOVERSION)" -F os=linux -F arch=amd64 >/dev/null'''],check=True)
 req(path,g,auth=True)
-e=event('badentry.start','opaque','a');check(publish(e),'publish')
-row=wait(lambda:completed(e['session_id']))[0]
+bad=event('badentry','input')
+row=wait(lambda:completed(bad))[0]
 check(row['Reason']=='FUNCTION_NOT_FOUND',row)
-print('PASS missing function',row['Task']['TaskID'])
+print('PASS missing function',row['Task']['task_id'])
 ctl('restart','bus')
-for b,k in [('other','different'),('alt','x/y')]:
-    e=event('single_test.input_ready',b,k)
-    wait(lambda:publish(e))
-    rows=wait(lambda:completed(e['session_id']))
-    t=rows[0]['Task']
-    check(len(rows)==1 and rows[0]['State']=='SUCCEEDED' and (t['Bucket'],t['Key'])==(b,k),rows)
-    print('PASS resubscription and passthrough',b,k,t['TaskID'])
-req('/v1/events/publish',event('unknown','opaque','k'),429,port=8083)
-print('PASS no subscribers')
+def ready():
+    try:return req('/readyz')['data']
+    except (ValueError,OSError):return False
+wait(ready)
+s=event('single_test','input')
+rows=wait(lambda:completed(s))
+check(len(rows)==1 and rows[0]['State']=='SUCCEEDED','resubscription')
+for b,k in [('other','different'),('single_test','INPUT')]:
+    n=call('NODE','/internal/v1/counts')['missed']
+    s=event(b,k)
+    wait(lambda:call('NODE','/internal/v1/counts')['missed']>n)
+    check(not tasks(s),'unexpected match')
+print('PASS resubscription and misses')
 wait(lambda:all(not any(p[k][a] for k in ('Pending','Committed') for a in ('Memory','CPU','Queue')) for p in call('NODE','/v1/resources')))
 print('PASS settled',json.dumps(call('NODE','/v1/resources')))
 def long_tasks():

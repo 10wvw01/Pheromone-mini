@@ -36,6 +36,9 @@ func (u Client) Get(ctx context.Context, id string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(res.Body, 16<<20))
 }
 func API(m *http.ServeMux, pool *p.Pool) {
+	m.HandleFunc("GET /internal/v1/counts", func(w http.ResponseWriter, r *http.Request) {
+		h.Send(w, 200, map[string]uint64{"committed": pool.Committed.Load(), "published": pool.Published.Load()}, nil)
+	})
 	m.HandleFunc("GET /internal/v1/sessions/{id}", func(w http.ResponseWriter, r *http.Request) { h.Send(w, 200, pool.Refs(r.PathValue("id")), nil) })
 	m.HandleFunc("POST /v1/data", func(w http.ResponseWriter, r *http.Request) {
 		var x c.Message

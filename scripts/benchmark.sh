@@ -1,6 +1,7 @@
 #!/bin/bash
 # Local Linux systemd benchmark. Use a dedicated NS_HOME and fresh OUT.
 set -euo pipefail
+WARMUP=${WARMUP:-50}; SAMPLES=${SAMPLES:-500}; ROUNDS=${ROUNDS:-3}
 out=${OUT:?set OUT to a new results directory}
 mkdir "$out"
 git rev-parse HEAD >"$out/commit"
@@ -16,7 +17,7 @@ for TRACE in off on;do
  export TRACE
  localctl start
  scripts/register.sh >"$out/registration-$TRACE"
- run single_test 50 "$out/pre-$TRACE.jsonl"
+ run single_test "$WARMUP" "$out/pre-$TRACE.jsonl"
  run single_test 100 "$out/control-$TRACE.jsonl"
  if [[ $TRACE == off ]];then localctl stop;fi
 done
@@ -26,12 +27,12 @@ for b in single_test dual_test;do
  single_test) name=tc01-single-event-single-task;;
  dual_test) name=tc02-single-event-dual-task;;
  esac
- for mode in cold warm hot;do
+ for mode in ${MODES:-hot};do
  dir=$out/$name/$mode;mkdir -p "$dir"
- for round in 1 2 3;do
+ for ((round=1;round<=ROUNDS;round++));do
  echo "$(date -Iseconds) $name $mode $round"
  instances=10;count=1
- if [[ $mode == hot ]];then instances=1;count=1000;fi
+ if [[ $mode == hot ]];then instances=1;count=$SAMPLES;fi
  for ((i=0;i<instances;i++));do
  export CACHE_ROOT=$(mktemp -d "$NS_HOME/cache.XXXXXXXX")
  if [[ $mode == warm ]];then
@@ -44,7 +45,7 @@ for b in single_test dual_test;do
  if [[ $mode == hot ]];then
  run "$b" 1 "$dir/prime-$round.jsonl"
  python3 scripts/check-samples.py 1 >"$dir/baseline-$round.jsonl"
- run "$b" 50 "$dir/pre-$round.jsonl";fi
+ run "$b" "$WARMUP" "$dir/pre-$round.jsonl";fi
  curl -fsS http://127.0.0.1:8080/v1/resources >>"$dir/resources-$round.jsonl"
  run "$b" "$count" "$dir/round-$round.jsonl"
  localctl halt

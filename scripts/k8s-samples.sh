@@ -1,8 +1,9 @@
 #!/bin/bash
 # One Runtime Deployment, one active replica, sequential sessions only.
 set -euo pipefail
+WARMUP=${WARMUP:-50}; SAMPLES=${SAMPLES:-500}; ROUNDS=${ROUNDS:-3}
 out=${OUT:?new output directory or existing controls directory}
-ns=${NS:-pheromone-v13}
+ns=${NS:-pheromone-v14}
 function cluster_command(){ kubectl -n "$ns" "$@"; }
 function test_client(){ if [[ -n ${CLIENT_WRAPPER:-} ]];then "$CLIENT_WRAPPER" "$@";else "$@";fi; }
 function ready_runtime(){
@@ -18,7 +19,7 @@ function sample(){
  if ! test_client python3 scripts/session.py "$bucket" "$count" >>"$target";then failed=1;fi
 }
 [[ $# -gt 0 ]] || { echo "usage: $0 cold|warm|hot [...]" >&2; exit 2; }
-[[ $(kubectl get namespace "$ns" -o "jsonpath={.metadata.labels.owner}") == pheromone-mini-v13 ]]
+[[ $(kubectl get namespace "$ns" -o "jsonpath={.metadata.labels.owner}") == pheromone-mini-v14 ]]
 [[ $(cluster_command get deployment runtime-1 -o "jsonpath={.spec.replicas}") == 1 ]]
 failed=0
 for mode in "$@";do
@@ -29,14 +30,14 @@ for mode in "$@";do
    if [[ $bucket == dual_test ]];then name=tc02-single-event-dual-task;fi
    dir=$out/$name/$mode
    mkdir -p "$out/$name";mkdir "$dir"
-   for round in 1 2 3;do
+   for ((round=1;round<=ROUNDS;round++));do
      echo "$(date -Is) $bucket $mode $round"
      instances=10
      if [[ $mode == hot ]];then instances=1;fi
      for ((i=1;i<=instances;i++));do
        old=$(ready_runtime)
        [[ -n "$old" ]]
-       cluster_command delete pod "$old" --wait=false >/dev/null
+       cluster_command delete pod "$old" --wait=true --timeout=90s >/dev/null
        until_ready=$((SECONDS+90))
        while (( SECONDS < until_ready ));do
          pod=$(ready_runtime)
@@ -46,11 +47,13 @@ for mode in "$@";do
        [[ -n "$pod" && $pod != "$old" ]]
        cluster_command get pod "$pod" -o 'jsonpath={.metadata.uid}{" "}{.status.podIP}{" "}{.status.containerStatuses[0].containerID}{"\n"}' >>"$dir/pods-$round.txt"
        test_client python3 scripts/check-samples.py 1 >>"$dir/resources-$round.jsonl"
+       if [[ -n ${CAPTURE:-} ]];then "$CAPTURE" >>"$dir/clock-$round.txt";fi
        if [[ $mode == hot ]];then
          sample "$dir/prime-$round.jsonl" 1
          test_client python3 scripts/check-samples.py 1 >"$dir/baseline-$round.jsonl"
-         sample "$dir/pre-$round.jsonl" 50
-         sample "$dir/round-$round.jsonl" 1000
+         sample "$dir/pre-$round.jsonl" "$WARMUP"
+         sample "$dir/round-$round.jsonl" "$SAMPLES"
+         test_client python3 scripts/check-samples.py 1 >"$dir/end-$round.jsonl"
        else
          sample "$dir/round-$round.jsonl" 1
        fi

@@ -3,9 +3,9 @@ package taskapi
 import "context"
 
 type TaskContext struct {
-	TaskID, GroupName, TaskName   string
-	EventID, EventName, SessionID string
-	Bucket, Key, DataRef          string
+	TaskID, AppName, FuncName string
+	EventID, SessionID        string
+	Bucket, Key, DataRef      string
 }
 type DataSDK interface {
 	Get(context.Context, string) ([]byte, error)

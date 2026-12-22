@@ -7,7 +7,7 @@ if [[ ! -f "$base/admin" ]];then openssl rand -hex 32 >"$base/admin";fi
 if [[ ! -f "$base/env" ]];then
  printf 'MINIO_ENDPOINT=127.0.0.1:9000\nMINIO_ROOT_USER=%s\nMINIO_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 8)" "$(openssl rand -hex 24)" >"$base/env"
 fi
-prefix=ns13-$(sha256sum <<<"$base"|cut -c1-12)
+prefix=ns14-$(sha256sum <<<"$base"|cut -c1-12)
 run(){
  unit=$1;shift;cred=env;if [[ $unit == p[123] ]];then cred=reader;fi
  sudo -n systemd-run --quiet -E "DIAGNOSTIC=${DIAGNOSTIC:-0}" --collect --unit="$prefix-$unit" --uid="$(id -u)" --working-directory="$base" -p "EnvironmentFile=$base/$cred" "$@"
@@ -34,7 +34,7 @@ start)
  scripts/minio-readonly.sh
  run bus -E "TRACE=${TRACE:-on}" "$PWD/build/mock-event-bus"
  wait_http http://127.0.0.1:8083/readyz
- run pool -E "TRACE=${TRACE:-on}" -E "RULES=$(cat config/data-event-rules.json)" "$PWD/build/mock-data-pool"
+ run pool -E "TRACE=${TRACE:-on}" "$PWD/build/mock-data-pool"
  wait_http http://127.0.0.1:8082/readyz
  node;runtime 1 100 512;;
 restart) stop scheduler;node;;

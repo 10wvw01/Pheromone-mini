@@ -2,7 +2,10 @@ package registry
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"triggerEngine/internal/node/trigger"
 	c "triggerEngine/pkg/contract"
@@ -13,20 +16,19 @@ type fixture struct {
 	fail  bool
 }
 
-func (f *fixture) Put(_ context.Context, b, k string, d []byte) error { f.store[k] = d; return nil }
+func (f *fixture) Put(_ context.Context, b, k string, d []byte) error {
+	if f.fail {
+		return errors.New("offline")
+	}
+	f.store[k] = d
+	return nil
+}
 func (f *fixture) Get(_ context.Context, b, k string) ([]byte, error) { return f.store[k], nil }
 func (f *fixture) List(_ context.Context, b string) (out []string, e error) {
 	for k := range f.store {
 		out = append(out, k)
 	}
 	return
-}
-func (f *fixture) Subscribe(ctx context.Context, id string, n []string, activate func()) error {
-	if f.fail {
-		return errors.New("offline")
-	}
-	activate()
-	return nil
 }
 
 type artifacts struct{}
@@ -37,51 +39,116 @@ func (artifacts) Get(ctx context.Context, g, k string) (c.Artifact, error) {
 	}
 	return c.Artifact{Platform: c.Local()}, nil
 }
+func demo(id string) c.AppDefinition {
+	a := c.FunctionDefinition{SO: "a.so", Func: "Entry", Resource: c.Demand{Cores: .2, MB: 32}}
+	b := a
+	b.Func = "Other"
+	return c.AppDefinition{AppName: id, Functions: []c.FunctionDefinition{a, b}, Triggers: []c.TriggerRule{
+		{Bucket: id, Name: "exact", Type: "BY_NAME", Primitive: c.Primitive{Key: json.RawMessage(`"input"`), Functions: []string{"Entry", "Other"}}},
+		{Bucket: id, Name: "fallback", Type: "IMMEDIATE", Primitive: c.Primitive{Functions: []string{"Other"}}}}}
+}
 func TestRestoreAndFanout(t *testing.T) {
 	f := &fixture{map[string][]byte{}, true}
-	index := new(trigger.Index)
-	r := New(f, artifacts{}, index, f)
-	a := c.Definition{Name: "a", SO: "a.so", Func: "Entry", Resource: c.Demand{Cores: .2, MB: 32}}
-	b := a
-	b.Name = "b"
-	g := c.Group{Name: "demo", Tasks: []c.Definition{a, b}, Mappings: []c.Mapping{{Event: "input", Targets: []string{"a", "b"}}}}
-	event := c.Event{EventName: "input", SessionID: "s", DataRef: "ref", Bucket: "x", Key: "y", EventID: "id"}
-	if _, e := r.Register(t.Context(), g, false); e == nil || len(index.Match(event)) != 0 || len(f.store) != 1 {
-		t.Fatal("pending")
+	i := new(trigger.Index)
+	r := New(f, artifacts{}, i)
+	a := demo("demo")
+	e := c.Event{SessionID: "s", EventID: "id", Bucket: "demo", Key: "input", DataRef: "ref"}
+	if _, err := r.Register(t.Context(), a); err == nil || len(i.Match(e)) != 0 || len(f.store) != 0 {
+		t.Fatal("partial publish")
 	}
 	f.fail = false
 	for range 2 {
-		if _, e := r.Register(t.Context(), g, false); e != nil {
-			t.Fatal(e)
+		if _, err := r.Register(t.Context(), a); err != nil {
+			t.Fatal(err)
 		}
 	}
-	index = new(trigger.Index)
-	r = New(f, artifacts{}, index, f)
-	if e := r.Restore(t.Context()); e != nil {
-		t.Fatal(e)
+	a.Triggers[0].Primitive.Functions[0] = "Other"
+	if len(i.Match(e)) != 2 {
+		t.Fatal("alias")
 	}
-	for range 2 {
-		event.Bucket = c.ID()
-		event.Key = c.ID()
-		out := index.Match(event)
-		if len(out) != 2 || out[0].TaskID == out[1].TaskID || out[0].Bucket != event.Bucket || out[1].Key != event.Key {
-			t.Fatal(out)
+	i = new(trigger.Index)
+	r = New(f, artifacts{}, i)
+	if err := r.Restore(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	x := i.Match(e)
+	y := i.Match(e)
+	if len(x) != 2 || len(y) != 2 || x[0].TaskID == x[1].TaskID || x[0].TaskID == y[0].TaskID || x[0].DataRef != "ref" || x[1].EventID != "id" || x[1].Bucket != "demo" || x[0].Key != "input" {
+		t.Fatal(x)
+	}
+	e.Key = "INPUT"
+	if z := i.Match(e); len(z) != 1 || z[0].FuncName != "Other" {
+		t.Fatal(z)
+	}
+	e.Bucket = "Demo"
+	if len(i.Match(e)) != 0 {
+		t.Fatal("case")
+	}
+	a = demo("demo")
+	a.Functions[0].Resource.MB++
+	if _, err := r.Register(t.Context(), a); err == nil || err.Error() != "APP_CONFLICT" {
+		t.Fatal(err)
+	}
+	a.AppName = "next"
+	if _, err := r.Register(t.Context(), a); err == nil || err.Error() != "BUCKET_CONFLICT" {
+		t.Fatal(err)
+	}
+	f.store["broken"] = []byte("{}")
+	j := new(trigger.Index)
+	if New(f, artifacts{}, j).Restore(t.Context()) == nil || len(j.Match(c.Event{Bucket: "demo"})) != 0 {
+		t.Fatal("partial restore")
+	}
+}
+func TestInvalid(t *testing.T) {
+	r := New(&fixture{store: map[string][]byte{}}, artifacts{}, new(trigger.Index))
+	for n, mut := range []func(c.AppDefinition){
+		func(a c.AppDefinition) { a.Functions[1] = a.Functions[0] },
+		func(a c.AppDefinition) { a.Functions[0].SO = "bad.so" },
+		func(a c.AppDefinition) { a.Functions[0].SO = "../a.so" },
+		func(a c.AppDefinition) { a.Functions[0].Resource.Cores = .0001 },
+		func(a c.AppDefinition) { a.Triggers[1].Name = "exact" },
+		func(a c.AppDefinition) { a.Triggers[1].Type = "DIRECT" },
+		func(a c.AppDefinition) { a.Triggers[1].Primitive.Key = json.RawMessage("null") },
+		func(a c.AppDefinition) { a.Triggers[0].Primitive.Key = nil },
+		func(a c.AppDefinition) { a.Triggers[0].Primitive.Functions[1] = "Entry" },
+		func(a c.AppDefinition) { a.Triggers[0].Primitive.Functions[1] = "Missing" },
+		func(a c.AppDefinition) { a.Triggers[0].Primitive.Functions = nil },
+		func(a c.AppDefinition) { a.Triggers[1] = a.Triggers[0]; a.Triggers[1].Name = "again" },
+		func(a c.AppDefinition) { a.Triggers[0] = a.Triggers[1]; a.Triggers[0].Name = "again" },
+	} {
+		a := demo("demo")
+		mut(a)
+		if _, err := r.Register(t.Context(), a); err == nil {
+			t.Fatal(n)
 		}
 	}
-	event.EventName = "unknown"
-	if len(index.Match(event)) > 0 {
-		t.Fatal("mismatch")
+	if _, err := Parse([]byte(`{"extra":1}`)); err == nil {
+		t.Fatal("unknown field")
 	}
-	g.Name = "other"
-	if _, e := r.Register(t.Context(), g, false); e == nil {
-		t.Fatal("conflict")
+}
+func TestConcurrentApps(t *testing.T) {
+	i := new(trigger.Index)
+	r := New(&fixture{store: map[string][]byte{}}, artifacts{}, i)
+	var wg sync.WaitGroup
+	for j := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id := fmt.Sprintf("app%d", j)
+			if _, err := r.Register(t.Context(), demo(id)); err != nil {
+				t.Error(err)
+			}
+			for k := range 20 {
+				if n := len(i.Match(c.Event{Bucket: fmt.Sprintf("app%d", k), Key: "input"})); n != 0 && n != 2 {
+					t.Error(n)
+				}
+			}
+		}()
 	}
-	g.Mappings = []c.Mapping{{Event: "ok", Targets: []string{"a", "a"}}}
-	if _, e := r.Register(t.Context(), g, false); e == nil {
-		t.Fatal("duplicate")
-	}
-	g.Tasks = []c.Definition{{Name: "z", SO: "bad.so", Func: "Entry", Resource: a.Resource}}
-	if _, e := r.Register(t.Context(), g, false); e == nil {
-		t.Fatal("invalid SO")
+	wg.Wait()
+	for j := range 20 {
+		if len(i.Match(c.Event{Bucket: fmt.Sprintf("app%d", j), Key: "input"})) != 2 {
+			t.Fatal(j)
+		}
 	}
 }

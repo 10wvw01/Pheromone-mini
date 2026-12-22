@@ -13,7 +13,10 @@ def call(service,path,data=None,raw=False,method=None):
     return b if raw else json.loads(b)['data']
 def check(x,msg):
     if not x:raise ValueError(msg)
+def counters():
+    return {k:v for service in ('POOL','NODE') for k,v in call(service,'/internal/v1/counts').items()}
 def run(bucket,record):
+    before=counters()
     names={'single_test':'a','dual_test':'bc','long':'bc'}[bucket]
     session=uuid.uuid4().hex
     record.update(session=session,bucket=bucket)
@@ -28,24 +31,36 @@ def run(bucket,record):
         if len(rows)==len(names) and all(x['State']=='SUCCEEDED' for x in rows):break
         check(time.monotonic()<deadline,'timeout')
         time.sleep(.001)
-    tasks=sorted([x['Task'] for x in rows],key=lambda t:t['TaskName'])
+    tasks=sorted([x['Task'] for x in rows],key=lambda t:t['func_name'])
     refs=call('POOL','/internal/v1/sessions/'+session)
-    check(len(set(t['TaskID'] for t in tasks))==len(names),'duplicate')
+    check(len(set(t['task_id'] for t in tasks))==len(names),'duplicate')
     check(len(refs)==len(tasks)+1,'output count')
+    check(call('POOL','/v1/data/'+refs['input'],raw=True)==data,'input readback')
+    record['refs']=refs
     key='input'
     for n,t in zip(names,tasks):
-        check(t['TaskName']=='task_'+n and t['SessionID']==session and t['Bucket']==bucket and t['Key']==key and t['DataRef']==refs[key],'context')
+        check(t['func_name']=='Task'+n.upper() and t['event_context']['session_id']==session and t['event_context']['bucket']==bucket and t['event_context']['key']==key and t['event_context']['data_ref']==refs[key],'context')
         if os.getenv("TRACE")!="off":check(all(t['T'][i]>0 and t['T'][i]<=t['T'][i+1] for i in range(1,18)),'clock order')
-        expected=data+f"|task_{n}:{t['TaskID']}:200010000".encode()
+        expected=data+f"|Task{n.upper()}:{t['task_id']}:200010000".encode()
         out=n+'_output'
         check(call('POOL','/v1/data/'+refs[out],raw=True)==expected,'incorrect output')
     procs=[t['Target']['ProcessID'] for t in tasks]
     record['processes']=procs
     if names=='bc':
-        check(len(set(procs))==1 and all(tasks[0][k]==tasks[1][k] for k in ['EventID','EventName','DataRef','SessionID','Key','Bucket']),'fanout')
+        check(len(set(procs))==1 and all(tasks[0]['event_context'][k]==tasks[1]['event_context'][k] for k in ['event_id','data_ref','session_id','key','bucket']),'fanout')
         if bucket=='long':
             check(len(set(t['WorkerID'] for t in tasks))==2 and min(t['T'][18] for t in tasks)>max(t['T'][17] for t in tasks),'concurrency')
+    n=len(names)
+    expected=dict(committed=n+1,published=n+1,received=n+1,matched=1,missed=n,created=n)
+    while True:
+        delta={k:v-before[k] for k,v in counters().items()}
+        record['counts']=delta
+        if delta==expected:break
+        check(time.monotonic()<deadline and all(v<=expected[k] for k,v in delta.items()),delta)
+        time.sleep(.001)
+    check(len(call('NODE','/v1/tasks?session_id='+session))==n,'extra tasks')
     call('POOL','/internal/v1/sessions/'+session,method='DELETE')
+    check(not call('POOL','/internal/v1/sessions/'+session),'cleanup')
     record['ok']=True
 if __name__=='__main__':
     failed=0

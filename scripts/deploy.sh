@@ -4,13 +4,13 @@ mode=${1:?single}
 [[ $mode == single ]]
 node=${NODE_HOSTNAME:?supply kubernetes.io/hostname value}
 [[ $node =~ ^[a-zA-Z0-9.-]+$ ]]
-ns=pheromone-v13
+ns=pheromone-v14
 kubectl get nodes -l "kubernetes.io/hostname=$node" -o name | grep -q '^node/'
 if ! kubectl get namespace "$ns" >/dev/null 2>&1;then
  kubectl create namespace "$ns"
- kubectl label namespace "$ns" owner=pheromone-mini-v13
+ kubectl label namespace "$ns" owner=pheromone-mini-v14
 fi
-[[ $(kubectl get namespace "$ns" -o 'jsonpath={.metadata.labels.owner}') == pheromone-mini-v13 ]]
+[[ $(kubectl get namespace "$ns" -o 'jsonpath={.metadata.labels.owner}') == pheromone-mini-v14 ]]
 for name in ns-store ns-admin ns-reader;do kubectl -n "$ns" get secret "$name" -o name;done
 kubectl kustomize "deploy/kubernetes/overlays/$mode-business-pod" | sed "s/NODE_PLACEHOLDER/$node/g" | kubectl apply -f -
 if [[ $mode == single ]] && [[ -n $(kubectl -n "$ns" get deployment -l 'app in (runtime-2,runtime-3)' -o name) ]];then

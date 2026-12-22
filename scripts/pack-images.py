@@ -49,6 +49,6 @@ if __name__ == '__main__':
             ('/lib64/ld-linux-x86-64.so.2', 'lib64/ld-linux-x86-64.so.2'),
             ('/lib/x86_64-linux-gnu/libc.so.6', 'lib/x86_64-linux-gnu/libc.so.6')]
     programs = ['business-runtime', 'mock-event-bus', 'mock-data-pool', 'node-scheduler']
-    pack('pheromone-mini:v1.3', libs+[('build/'+n, 'opt/ns/'+n) for n in programs],
+    pack('pheromone-mini:v1.4', libs+[('build/'+n, 'opt/ns/'+n) for n in programs],
          ['/opt/ns/node-scheduler'])
     pack('ns-minio:1', libs+[(os.environ['MINIO_BIN'], 'bin/minio')], ['/bin/minio'])

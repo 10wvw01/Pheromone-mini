@@ -19,7 +19,7 @@ func TaskC(ctx context.Context, t taskapi.TaskContext, s taskapi.DataSDK) error 
 	for i := 1; i <= 20000; i++ {
 		sum += i
 	}
-	b = fmt.Appendf(b, "|%s:%s:%d", t.TaskName, t.TaskID, sum)
+	b = fmt.Appendf(b, "|%s:%s:%d", t.FuncName, t.TaskID, sum)
 	_, e = s.Put(ctx, t.Bucket, "c_output", b)
 	return e
 }

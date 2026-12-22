@@ -19,7 +19,7 @@ func result(w http.ResponseWriter, v any, e error) {
 		switch e.Error() {
 		case "INVALID_CONFIG", "INVALID_ARGUMENT", "INVALID_ELF":
 			status = 400
-		case "GROUP_CONFLICT", "EVENT_CONFLICT", "ARTIFACT_CONFLICT":
+		case "APP_CONFLICT", "BUCKET_CONFLICT", "ARTIFACT_CONFLICT":
 			status = 409
 		default:
 			status = 503
@@ -57,27 +57,29 @@ func API(m *http.ServeMux, a *artifact.Manager, g *registry.Registry, l *noderes
 		}
 		v := r.FormValue
 		p := c.Platform{ABI: v("abi_version"), Build: v("build_id"), Go: v("go_version"), OS: v("os"), Arch: v("arch")}
-		x, e := a.Upload(r.Context(), v("group_name"), head.Filename, p, b)
+		x, e := a.Upload(r.Context(), v("app_name"), head.Filename, p, b)
 		result(w, x, e)
 	})
 	m.HandleFunc("GET /v1/artifacts/{g}/{n}", func(w http.ResponseWriter, r *http.Request) {
 		x, e := a.Get(r.Context(), r.PathValue("g"), r.PathValue("n"))
 		result(w, x, e)
 	})
-	m.HandleFunc("POST /v1/event-task-groups", func(w http.ResponseWriter, r *http.Request) {
+	m.HandleFunc("POST /v1/apps", func(w http.ResponseWriter, r *http.Request) {
 		if !auth(w, r) {
 			return
 		}
-		var v c.Group
-		if !h.Decode(w, r, &v) {
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<20))
+		v, parseErr := registry.Parse(raw)
+		if err != nil || parseErr != nil {
+			result(w, nil, errors.New("INVALID_CONFIG"))
 			return
 		}
-		x, e := g.Register(r.Context(), v, false)
+		x, e := g.Register(r.Context(), v)
 		result(w, x, e)
 	})
-	m.HandleFunc("GET /v1/event-task-groups", func(w http.ResponseWriter, r *http.Request) { result(w, g.List(), nil) })
-	m.HandleFunc("GET /v1/event-task-groups/{g}", func(w http.ResponseWriter, r *http.Request) {
-		x, ok := g.List()[r.PathValue("g")]
+	m.HandleFunc("GET /v1/apps", func(w http.ResponseWriter, r *http.Request) { result(w, g.List(), nil) })
+	m.HandleFunc("GET /v1/apps/{g}", func(w http.ResponseWriter, r *http.Request) {
+		x, ok := g.Detail(r.PathValue("g"))
 		if !ok {
 			http.NotFound(w, r)
 			return

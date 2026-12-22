@@ -19,7 +19,7 @@ func New(ctx context.Context, init bool) (Store, error) {
 		return Store{}, e
 	}
 	if init {
-		for _, b := range []string{"task-artifacts", "event-task-groups"} {
+		for _, b := range []string{"task-artifacts", "apps"} {
 			ok, e := m.BucketExists(ctx, b)
 			if e != nil {
 				return Store{}, e

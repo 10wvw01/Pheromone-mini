@@ -1,39 +1,37 @@
 package trigger
 
 import (
-	"sync"
+	"sync/atomic"
 	"triggerEngine/internal/platform/timing"
 	c "triggerEngine/pkg/contract"
 	"triggerEngine/pkg/taskapi"
 )
 
 type Rule struct {
-	Group    string
-	Def      c.Definition
+	App      string
+	Def      c.FunctionDefinition
 	Artifact c.Artifact
 }
-type Index struct {
-	mu    sync.RWMutex
-	rules map[string][]Rule
+type Snapshot struct {
+	ByName    map[string]map[string][]Rule
+	Immediate map[string][]Rule
 }
+type Index struct{ current atomic.Pointer[Snapshot] }
 
-func (i *Index) Install(m map[string][]Rule) {
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	if i.rules == nil {
-		i.rules = map[string][]Rule{}
-	}
-	for k, v := range m {
-		i.rules[k] = v
-	}
-}
+// Install transfers ownership of a complete, immutable generation.
+func (i *Index) Install(s *Snapshot) { i.current.Store(s) }
 func (i *Index) Match(e c.Event) (tasks []c.TaskInstance) {
-	i.mu.RLock()
-	rules := i.rules[e.EventName]
-	i.mu.RUnlock()
+	s := i.current.Load()
+	if s == nil {
+		return nil
+	}
+	rules := s.ByName[e.Bucket][e.Key]
+	if len(rules) == 0 {
+		rules = s.Immediate[e.Bucket]
+	}
 	e.T[6] = timing.Stamp()
 	for _, r := range rules {
-		t := c.TaskInstance{Trace: e.Trace, Definition: r.Def, Artifact: r.Artifact, TaskContext: taskapi.TaskContext{TaskID: c.ID(), GroupName: r.Group, TaskName: r.Def.Name, EventID: e.EventID, EventName: e.EventName, SessionID: e.SessionID, Bucket: e.Bucket, Key: e.Key, DataRef: e.DataRef}}
+		t := c.TaskInstance{Trace: e.Trace, Definition: r.Def, Artifact: r.Artifact, TaskContext: taskapi.TaskContext{TaskID: c.ID(), AppName: r.App, FuncName: r.Def.Func, EventID: e.EventID, SessionID: e.SessionID, Bucket: e.Bucket, Key: e.Key, DataRef: e.DataRef}}
 		t.T[7] = timing.Stamp()
 		tasks = append(tasks, t)
 	}

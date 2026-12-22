@@ -1,0 +1,78 @@
+{
+  "app_name": "long",
+  "functions": [
+    {
+      "so_name": "task_b.so",
+      "func_name": "TaskB",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    },
+    {
+      "so_name": "task_c.so",
+      "func_name": "TaskC",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    },
+    {
+      "so_name": "task_a.so",
+      "func_name": "TaskA",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "bucket": "long",
+      "trigger_name": "input",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "input",
+        "functions": [
+          "TaskB",
+          "TaskC"
+        ]
+      }
+    },
+    {
+      "bucket": "long",
+      "trigger_name": "changed-key",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "changed-key",
+        "functions": [
+          "TaskA"
+        ]
+      }
+    },
+    {
+      "bucket": "long",
+      "trigger_name": "different-input",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "different-input",
+        "functions": [
+          "TaskB",
+          "TaskC"
+        ]
+      }
+    },
+    {
+      "bucket": "long",
+      "trigger_name": "partial",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "partial",
+        "functions": [
+          "TaskB",
+          "TaskC"
+        ]
+      }
+    }
+  ]
+}

@@ -1,8 +1,7 @@
 {
-  "group_name": "dual_test",
-  "tasks": [
+  "app_name": "dual_test",
+  "functions": [
     {
-      "task_name": "task_b",
       "so_name": "task_b.so",
       "func_name": "TaskB",
       "resource": {
@@ -11,7 +10,6 @@
       }
     },
     {
-      "task_name": "task_c",
       "so_name": "task_c.so",
       "func_name": "TaskC",
       "resource": {
@@ -20,13 +18,18 @@
       }
     }
   ],
-  "event_task_mappings": [
+  "triggers": [
     {
-      "event_name": "dual_test.input_ready",
-      "target_tasks": [
-        "task_b",
-        "task_c"
-      ]
+      "bucket": "dual_test",
+      "trigger_name": "to_b_c",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "input",
+        "functions": [
+          "TaskB",
+          "TaskC"
+        ]
+      }
     }
   ]
 }

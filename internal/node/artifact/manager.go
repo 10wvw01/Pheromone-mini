@@ -45,6 +45,15 @@ func (m *Manager) Get(ctx context.Context, g, n string) (a c.Artifact, e error) 
 	if e == nil && (a.Platform != c.Local() || a.Bucket != bucket || len(a.SHA) != 64 || a.Key != g+"/"+n+"/"+a.SHA+"/"+n || a.Size <= 0) {
 		e = errors.New("ARTIFACT_CORRUPTED")
 	}
+	if e == nil {
+		data, err := m.s.Get(ctx, bucket, a.Key)
+		if err != nil {
+			return a, err
+		}
+		if int64(len(data)) != a.Size || fmt.Sprintf("%x", sha256.Sum256(data)) != a.SHA {
+			return a, errors.New("ARTIFACT_CORRUPTED")
+		}
+	}
 	return
 }
 func (m *Manager) Upload(ctx context.Context, g, n string, p c.Platform, b []byte) (a c.Artifact, e error) {
@@ -65,7 +74,7 @@ func (m *Manager) Upload(ctx context.Context, g, n string, p c.Platform, b []byt
 		}
 		return old, nil
 	}
-	if !errors.Is(e, fs.ErrNotExist) {
+	if old.Key != "" || !errors.Is(e, fs.ErrNotExist) {
 		return a, e
 	}
 	a = c.Artifact{Platform: p, SHA: h, Key: g + "/" + n + "/" + h + "/" + n, Size: int64(len(b)), Bucket: bucket, ID: g + "/" + n + "/" + h}

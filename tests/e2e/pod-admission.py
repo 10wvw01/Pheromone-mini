@@ -26,20 +26,10 @@ def wait_until(query, desc):
 
 
 def emit(name, key):
-    # Publish only after obtaining an actual readable, untriggered DataRef.
     s=uuid.uuid4().hex
     data=call('POOL','/v1/data',dict(session_id=s,bucket='long',key=key,payload=encoded))
-    check(data['committed'] and data['event_publish_status']=='SKIPPED',data)
-    e=dict(event_id=uuid.uuid4().hex,event_name=name+'.input_ready',
-           session_id=s,bucket='long',key=key,data_ref=data['data_ref'])
-    bus=urlsplit(os.environ['BUS'])
-    c=http.client.HTTPConnection(bus.hostname,bus.port,timeout=3)
-    c.request('POST','/v1/events/publish',json.dumps(e),{'Content-Type':'application/json'})
-    r=c.getresponse()
-    check(r.status==200,r.read())
-    c.close()
-    return e
-
+    check(data['committed'] and data['event_publish_status']=='PUBLISHED',data)
+    return dict(session_id=s,bucket='long',key=key,data_ref=data['data_ref'])
 
 def tasks(e):
     return call('NODE','/v1/tasks?session_id='+e['session_id']) or []
@@ -61,17 +51,18 @@ def idle():
 
 def verify(e, expected):
     rows=wait_until(lambda:state(e,expected),'terminal '+str(tasks(e)))
+    check(len({x['Task']['event_context']['event_id'] for x in rows})==1,'event')
     refs=call('POOL','/internal/v1/sessions/'+e['session_id'])
     check(len(refs)==1+expected.count('SUCCEEDED'),refs)
     for row in rows:
         t=row['Task']
-        check(all(t[x]==e[k] for x,k in [('EventID','event_id'),('EventName','event_name'),
-              ('DataRef','data_ref'),('Bucket','bucket'),('Key','key'),('SessionID','session_id')]),t)
+        check(all(t['event_context'][x]==e[k] for x,k in [
+              ('data_ref','data_ref'),('bucket','bucket'),('key','key'),('session_id','session_id')]),t)
         if row['State']=='FAILED':
             check(row['Reason']=='NO_RESOURCE',row)
         else:
-            ref=refs[t['TaskName'][-1]+'_output']
-            want=payload+f"|{t['TaskName']}:{t['TaskID']}:200010000".encode()
+            ref=refs[t['func_name'][-1].lower()+'_output']
+            want=payload+f"|{t['func_name']}:{t['task_id']}:200010000".encode()
             check(call('POOL','/v1/data/'+ref,raw=True)==want,'payload')
     print(json.dumps(dict(event=e,verified=rows)))
     return rows

@@ -3,6 +3,7 @@ package contract
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"runtime"
 	"triggerEngine/pkg/taskapi"
 )
@@ -18,7 +19,7 @@ type Platform struct {
 }
 
 func Local() Platform {
-	return Platform{"task-abi-v1", "v1.3", runtime.Version(), runtime.GOOS, runtime.GOARCH}
+	return Platform{"task-abi-v2", "v1.4", runtime.Version(), runtime.GOOS, runtime.GOARCH}
 }
 
 type Artifact struct {
@@ -33,20 +34,25 @@ type Demand struct {
 	Cores float64 `json:"cpu_cores"`
 	MB    int64   `json:"memory_mb"`
 }
-type Definition struct {
-	Name     string `json:"task_name"`
+type FunctionDefinition struct {
 	SO       string `json:"so_name"`
 	Func     string `json:"func_name"`
 	Resource Demand `json:"resource"`
 }
-type Mapping struct {
-	Event   string   `json:"event_name"`
-	Targets []string `json:"target_tasks"`
+type Primitive struct {
+	Key       json.RawMessage `json:"key_name,omitempty"`
+	Functions []string        `json:"functions"`
 }
-type Group struct {
-	Name     string       `json:"group_name"`
-	Tasks    []Definition `json:"tasks"`
-	Mappings []Mapping    `json:"event_task_mappings"`
+type TriggerRule struct {
+	Bucket    string    `json:"bucket"`
+	Name      string    `json:"trigger_name"`
+	Type      string    `json:"primitive_type"`
+	Primitive Primitive `json:"primitive"`
+}
+type AppDefinition struct {
+	AppName   string               `json:"app_name"`
+	Functions []FunctionDefinition `json:"functions"`
+	Triggers  []TriggerRule        `json:"triggers"`
 }
 type Trace struct {
 	T        [19]int64
@@ -61,8 +67,8 @@ type Message struct {
 	Start     int64
 }
 type Event struct {
-	EventID   string `json:"event_id"`
-	EventName string `json:"event_name"`
+	EventID string `json:"event_id"`
+
 	SessionID string `json:"session_id"`
 	Bucket    string `json:"bucket"`
 	Key       string `json:"key"`
@@ -72,7 +78,7 @@ type Event struct {
 type RuntimeIdentity struct{ SchedulerEpoch, ProcessID, RuntimeID string }
 type TaskInstance struct {
 	taskapi.TaskContext
-	Definition Definition
+	Definition FunctionDefinition
 	Artifact   Artifact
 	Target     RuntimeIdentity
 	Deadline   int64

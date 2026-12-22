@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+
 	"net/http"
 	"time"
 	"triggerEngine/internal/mock/eventbus"
@@ -15,8 +15,8 @@ import (
 )
 
 type Subscription struct {
-	ID    string   `json:"subscriber_id"`
-	Names []string `json:"event_names"`
+	ID    string `json:"subscriber_id"`
+	Topic string `json:"topic"`
 }
 type Frame struct {
 	Type  string   `json:"type"`
@@ -41,11 +41,11 @@ func BusAPI(m *http.ServeMux, b *eventbus.Bus) {
 		if !Decode(w, r, &s) {
 			return
 		}
-		if s.ID == "" || len(s.Names) == 0 {
+		if s.ID == "" || s.Topic != "data.written" {
 			Send(w, 400, nil, errors.New("INVALID_ARGUMENT"))
 			return
 		}
-		ch, done := b.Subscribe(s.ID, s.Names)
+		ch, done := b.Subscribe(s.ID)
 		defer done()
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		enc := json.NewEncoder(w)
@@ -65,9 +65,7 @@ func BusAPI(m *http.ServeMux, b *eventbus.Bus) {
 }
 
 type Bus struct {
-	URL    string
-	Ctx    context.Context
-	Events chan c.Event
+	URL string
 }
 
 func (b Bus) Publish(ctx context.Context, e c.Event) error {
@@ -79,9 +77,9 @@ type stream struct {
 	io.Closer
 }
 
-func (b Bus) open(s Subscription) (stream, error) {
+func (b Bus) open(ctx context.Context, s Subscription) (stream, error) {
 	data, _ := json.Marshal(s)
-	r, e := http.NewRequestWithContext(b.Ctx, "POST", b.URL+"/v1/subscriptions", bytes.NewReader(data))
+	r, e := http.NewRequestWithContext(ctx, "POST", b.URL+"/v1/subscriptions", bytes.NewReader(data))
 	if e != nil {
 		return stream{}, e
 	}
@@ -100,42 +98,27 @@ func (b Bus) open(s Subscription) (stream, error) {
 
 var streamTransport = &http.Transport{ResponseHeaderTimeout: 3 * time.Second}
 
-func (b Bus) Subscribe(ctx context.Context, id string, n []string, install func()) error {
-	s := Subscription{id, n}
-	d, e := b.open(s)
-	if e != nil {
-		return e
+func (b Bus) Subscribe(ctx context.Context) (<-chan c.Event, error) {
+	d, err := b.open(ctx, Subscription{"node-scheduler", "data.written"})
+	if err != nil {
+		return nil, err
 	}
-	install()
+	events := make(chan c.Event, 256)
 	go func() {
+		defer close(events)
+		defer d.Close()
 		for {
 			var f Frame
-			if d.Decode(&f) != nil {
-				d.Close()
-				for {
-					select {
-					case <-b.Ctx.Done():
-						return
-					case <-time.After(time.Second):
-					}
-					d, e = b.open(s)
-					if e == nil {
-						break
-					}
-					log.Print(e)
-				}
-				continue
+			if d.Decode(&f) != nil || f.Type != "event" || f.Event == nil {
+				return
 			}
-			if f.Event != nil {
-				f.Event.T[5] = timing.Stamp()
-				select {
-				case b.Events <- *f.Event:
-				case <-b.Ctx.Done():
-					d.Close()
-					return
-				}
+			f.Event.T[5] = timing.Stamp()
+			select {
+			case events <- *f.Event:
+			case <-ctx.Done():
+				return
 			}
 		}
 	}()
-	return nil
+	return events, nil
 }

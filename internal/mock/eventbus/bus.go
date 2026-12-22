@@ -8,37 +8,30 @@ import (
 
 type Bus struct {
 	mu       sync.Mutex
-	subs     map[string]map[string]chan c.Event
+	subs     map[string]chan c.Event
 	Capacity int
 }
 
-func (b *Bus) Subscribe(id string, names []string) (<-chan c.Event, func()) {
+func (b *Bus) Subscribe(id string) (<-chan c.Event, func()) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.subs == nil {
-		b.subs = map[string]map[string]chan c.Event{}
+		b.subs = map[string]chan c.Event{}
 	}
 	ch := make(chan c.Event, b.Capacity)
-	for _, n := range names {
-		if b.subs[n] == nil {
-			b.subs[n] = map[string]chan c.Event{}
-		}
-		b.subs[n][id] = ch
-	}
+	b.subs[id] = ch
 	return ch, func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		for _, n := range names {
-			if b.subs[n][id] == ch {
-				delete(b.subs[n], id)
-			}
+		if b.subs[id] == ch {
+			delete(b.subs, id)
 		}
 	}
 }
 func (b *Bus) Publish(e c.Event) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	s := b.subs[e.EventName]
+	s := b.subs
 	if len(s) == 0 {
 		return errors.New("no subscriber")
 	}

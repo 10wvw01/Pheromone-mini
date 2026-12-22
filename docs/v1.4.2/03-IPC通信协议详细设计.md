@@ -224,7 +224,7 @@ type EventDTO struct {
     Category string             `json:"category"`
     Type     string             `json:"type"`
     Objs     []taskapi.ObjRef   `json:"objs"`
-    Pid      taskapi.PID        `json:"pid"`
+    Pid      *taskapi.PID       `json:"pid"`
     Sequence uint64             `json:"sequence"`
     PoolEpoch string            `json:"pool_epoch"`
 }
@@ -258,7 +258,7 @@ type MessageWire struct {
     AppName   string          `json:"app_name"`
     MsgGob    []byte           `json:"msg_gob"`
     Objs      []taskapi.ObjRef `json:"objs"`
-    Pid       taskapi.PID      `json:"pid"`
+    Pid       *taskapi.PID     `json:"pid"`
 }
 ```
 
@@ -303,23 +303,35 @@ Put/Get、Runtime 注册、资源上报、Task Dispatch、Task Resolve 和 Messa
 
 EVENT_ACK 表示：
 
-- Event 已通过基本校验。
-- Node Scheduler 已完成 EventID 去重检查。
-- Event 已被 Node 的有界消费队列接受。
-- Task/Message 匹配和构建流程已被可靠地接入当前进程内处理流水线。
+- Event 已通过基本校验，Node Scheduler 已完成 EventID 去重检查。
+- Node 已完成该 Event 对应的 functions/messages 匹配和下游工作项构建。
+- 对每个生成的 Task/Message，Node 已为其需要的 ObjRef 完成 OBJECT_RETAIN，确保 Event ACK 后对象不会因 Event 引用释放而提前回收。
+- Task/Message 工作项已进入 Node 的有界内存 staging 队列。
+- 如果队列无容量、对象 Retain 失败或工作项构建失败，Node 不发送 EVENT_ACK；已部分 Retain 的引用必须回滚，等待 Data Pool 重试。
 
-EVENT_ACK 不代表 Task 已被 Runtime 接收，也不代表业务函数执行成功。
+EVENT_ACK 不代表 Task 已被 Runtime 接收，也不代表业务函数或 Actor.OnMessage 已执行成功。ACK 后 Node 进程崩溃仍可能丢失内存 staging 工作项；V1.4.2 不承诺跨进程崩溃恢复。
 
 ### 8.3 重试与去重
 
-- Data Pool 在收到 EVENT_ACK 前保留待投递事件。
+- Data Pool 在收到 EVENT_ACK 前保留待投递事件及其对象引用。Node 在 ACK 前必须先为下游 Task/Message 建立对象引用所有权；收到 ACK 后 Data Pool 才能释放 Event 自身持有的引用。
 - 连接断开或 ACK 超时后重试。
 - 同一 EventID 可能重复到达。
 - Node Scheduler 按 EventID 做内存去重。
 - 重试次数、退避间隔和待投递队列上限需配置。
 - Data Pool 重启会丢失内存待投递队列；不承诺崩溃恢复。
 
-### 8.4 背压
+### 8.4 对象引用转移与背压
+
+Event 关联的 ObjRef 在 Data Pool 中至少有一个 Event 引用。Node 处理 Event 时：
+
+1. 每个匹配的 Task 若需要读取该对象，按 TaskID 对 ObjRef 执行 OBJECT_RETAIN。
+2. 每个 attach_objs=true 的 Message 按 MessageID 对 ObjRef 执行 OBJECT_RETAIN。
+3. 全部下游工作项成功进入 Node staging 队列后，发送 EVENT_ACK。
+4. Data Pool 收到 EVENT_ACK 后释放 Event 自身引用。
+5. Task 终态结算后由 Node/Runtime 协作释放 Task 引用；Message ACK/终结后释放 Message 引用。
+6. Retain/Release 必须按 OwnerType + OwnerID + ObjRef 幂等；重复 Retain/Release 不得重复增加或减少引用计数。
+
+### 8.5 背压
 
 - Node 的 Event Consumer 达到 MaxInflightEvents 后停止读取新 Event。
 - Data Pool 事件队列达到上限时，Put 在写入前无法预留事件槽位，应返回零值 ObjRef 和 EVENT_BACKPRESSURE。

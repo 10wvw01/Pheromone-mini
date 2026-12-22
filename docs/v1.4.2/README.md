@@ -18,8 +18,8 @@
 | [02-用户开发契约与 SO ABI 详细设计](./02-用户开发契约与SO-ABI详细设计.md) | Put/Get、Task、Message、app.json、SO 导出和 Gob 类型注册 | 详细设计草案，待评审 |
 | [03-IPC 通信协议详细设计](./03-IPC通信协议详细设计.md) | UDS Frame、Envelope、请求响应、订阅、ACK、幂等、背压 | 详细设计草案，待评审 |
 | [04-Unified Data Pool 详细设计](./04-Unified-Data-Pool详细设计.md) | mmap Arena、对象索引、分配器、Put/Get、引用生命周期、Event Outbox | 详细设计草案，待评审 |
-| 05-Node Scheduler 详细设计 | 配置注册、Event 匹配、Task/Message、资源调度和状态管理 | 待详细设计 |
-| 06-Business Runtime 详细设计 | Runtime 注册、队列、Worker、Plugin Loader、Actor Adapter | 待详细设计 |
+| [05-Node Scheduler 详细设计](./05-Node-Scheduler详细设计.md) | 配置注册、SO 校验、Event 匹配、Task/Message、资源调度和状态管理 | 详细设计草案，待评审 |
+| [06-Business Runtime 详细设计](./06-Business-Runtime详细设计.md) | Runtime 注册、队列、Worker、Plugin Loader、Data SDK Client、Actor Adapter | 详细设计草案，待评审 |
 | 07-部署与运维设计 | 宿主机目录、HostPath、权限、启动顺序、健康检查 | 待详细设计 |
 | 08-测试与验收设计 | 单元、IPC、数据池、跨 Pod E2E、异常和性能测试 | 待详细设计 |
 

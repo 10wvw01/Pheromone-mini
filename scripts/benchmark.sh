@@ -21,11 +21,10 @@ for TRACE in off on;do
  if [[ $TRACE == off ]];then localctl stop;fi
 done
 localctl halt
-for b in single_test dual_test demo;do
+for b in single_test dual_test;do
  case $b in
  single_test) name=tc01-single-event-single-task;;
  dual_test) name=tc02-single-event-dual-task;;
- demo) name=tc03-cross-process-chain;;
  esac
  for mode in cold warm hot;do
  dir=$out/$name/$mode;mkdir -p "$dir"
@@ -36,17 +35,15 @@ for b in single_test dual_test demo;do
  for ((i=0;i<instances;i++));do
  export CACHE_ROOT=$(mktemp -d "$NS_HOME/cache.XXXXXXXX")
  if [[ $mode == warm ]];then
- for p in 1 2 3;do
+ for p in 1;do
  mkdir "$CACHE_ROOT/cache$p"
- for so in build/task_*.so;do hash=$(sha256sum "$so"|cut -d' ' -f1);ln "$PWD/$so" "$CACHE_ROOT/cache$p/$hash.so";done
+ for so in build/task_{a,b,c}.so;do hash=$(sha256sum "$so"|cut -d' ' -f1);ln "$PWD/$so" "$CACHE_ROOT/cache$p/$hash.so";done
  done
  fi
  localctl runtimes
- if [[ $b == demo ]];then localctl multi;fi
  if [[ $mode == hot ]];then
  run "$b" 1 "$dir/prime-$round.jsonl"
- n=1;if [[ $b == demo ]];then n=3;fi
- python3 scripts/check-samples.py "$n" >"$dir/baseline-$round.jsonl"
+ python3 scripts/check-samples.py 1 >"$dir/baseline-$round.jsonl"
  run "$b" 50 "$dir/pre-$round.jsonl";fi
  curl -fsS http://127.0.0.1:8080/v1/resources >>"$dir/resources-$round.jsonl"
  run "$b" "$count" "$dir/round-$round.jsonl"

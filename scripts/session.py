@@ -14,7 +14,7 @@ def call(service,path,data=None,raw=False,method=None):
 def check(x,msg):
     if not x:raise ValueError(msg)
 def run(bucket,record):
-    names={'single_test':'a','dual_test':'bc','long':'bc','demo':'abcd'}[bucket]
+    names={'single_test':'a','dual_test':'bc','long':'bc'}[bucket]
     session=uuid.uuid4().hex
     record.update(session=session,bucket=bucket)
     data=b'x'*10240
@@ -23,7 +23,7 @@ def run(bucket,record):
     while True:
         rows=call('NODE','/v1/tasks?session_id='+session) or []
         record['tasks']=rows
-        if any(x['State']=='FAILED' for x in rows) and all(x['State'] in ('FAILED','SUCCEEDED') for x in rows) and (bucket=='demo' or len(rows)==len(names)):
+        if any(x['State']=='FAILED' for x in rows) and all(x['State'] in ('FAILED','SUCCEEDED') for x in rows) and len(rows)==len(names):
             raise ValueError([(x['State'],x['Reason']) for x in rows])
         if len(rows)==len(names) and all(x['State']=='SUCCEEDED' for x in rows):break
         check(time.monotonic()<deadline,'timeout')
@@ -39,14 +39,12 @@ def run(bucket,record):
         expected=data+f"|task_{n}:{t['TaskID']}:200010000".encode()
         out=n+'_output'
         check(call('POOL','/v1/data/'+refs[out],raw=True)==expected,'incorrect output')
-        if bucket=='demo':data,key=expected,out
     procs=[t['Target']['ProcessID'] for t in tasks]
     record['processes']=procs
     if names=='bc':
         check(len(set(procs))==1 and all(tasks[0][k]==tasks[1][k] for k in ['EventID','EventName','DataRef','SessionID','Key','Bucket']),'fanout')
         if bucket=='long':
             check(len(set(t['WorkerID'] for t in tasks))==2 and min(t['T'][18] for t in tasks)>max(t['T'][17] for t in tasks),'concurrency')
-    if bucket=='demo':check(len(set(procs))>1,'no cross-process dispatch')
     call('POOL','/internal/v1/sessions/'+session,method='DELETE')
     record['ok']=True
 if __name__=='__main__':

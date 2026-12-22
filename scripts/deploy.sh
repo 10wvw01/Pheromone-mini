@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 mode=${1:?single or multi}
-[[ $mode == single || $mode == multi ]]
+[[ $mode == single ]]
 node=${NODE_HOSTNAME:?supply kubernetes.io/hostname value}
 [[ $node =~ ^[a-zA-Z0-9.-]+$ ]]
 ns=pheromone-v13

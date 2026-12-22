@@ -43,7 +43,7 @@ req(path,group,auth=True)
 group['event_task_mappings'][0]['bucket']='forbidden'
 req(path,group,400,True)
 print('PASS anonymous write denied, idempotence and forbidden field')
-g=json.load(open('examples/scenarios/demo_app.json'))
+g=json.load(open('examples/scenarios/single_test.json'))
 g['group_name']='missing'
 req(path,g,404,True)
 print('PASS missing SO')

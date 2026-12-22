@@ -27,7 +27,7 @@ node(){
  wait_http http://127.0.0.1:8080/readyz
 }
 stop(){ for u in "$@";do if systemctl is-active --quiet "$prefix-$u";then sudo -n systemctl stop "$prefix-$u";fi;done; }
-case ${1:?start|multi|restart|stop|runtimes|halt|prefix} in
+case ${1:?start|restart|stop|runtimes|halt|prefix} in
 start)
  run minio "${MINIO_BIN:?}" server "$base/store" --address 127.0.0.1:9000 --console-address 127.0.0.1:9001
  wait_http http://127.0.0.1:9000/minio/health/ready
@@ -37,7 +37,6 @@ start)
  run pool -E "TRACE=${TRACE:-on}" -E "RULES=$(cat config/data-event-rules.json)" "$PWD/build/mock-data-pool"
  wait_http http://127.0.0.1:8082/readyz
  node;runtime 1 100 512;;
-multi) runtime 3 200 1024;python3 scripts/hold.py;runtime 2 150 1024;;
 restart) stop scheduler;node;;
 runtimes) runtime 1 100 512;;
 halt) python3 scripts/retire.py;stop p1 p2 p3;;

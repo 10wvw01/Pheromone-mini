@@ -176,7 +176,7 @@ Node 在 TaskEnvelope 中携带 SOName、SHA256 和 ABI 标识。Runtime 首次�
 
 Node Scheduler 不建立事件复合匹配键或额外事件索引表。配置快照保留 app.json 中的 functions、messages 原始规则；收到 Event 后直接遍历对应规则并比较字段。
 
-\`\`\`go
+```go
 type TriggerEventDefinition struct {
     Category string
     Type     string
@@ -195,7 +195,7 @@ type MessageDefinition struct {
     AttachObjs    bool
     TriggerEvents []TriggerEventDefinition
 }
-\`\`\`
+```
 
 匹配规则：
 
@@ -206,6 +206,21 @@ type MessageDefinition struct {
 - 一个 Event 可以匹配多个不同 Function 或 MessageDefinition；每个匹配定义分别生成一个工作项。
 - 直接比较配置字段，不构造复合 Key，不计算 Hash，不维护额外索引或去重结构。
 - AppSnapshot 安装后只读；配置变更时整体构建并原子替换快照。
+
+直接匹配的核心逻辑如下：
+
+```go
+func hasMatchingTrigger(event taskapi.Event, triggers []TriggerEventDefinition) bool {
+    for _, trigger := range triggers {
+        if trigger.Category == event.Category && trigger.Type == event.Type {
+            return true
+        }
+    }
+    return false
+}
+```
+
+Task Trigger Manager 和 Message Manager 分别遍历 Functions、Messages，并调用上述字段比较逻辑。Event.AppName 在进入匹配流程前与 AppSnapshot.AppName 校验一次，不参与每条 trigger_events 的比较。
 
 该方式以配置规模较小、事件处理串行为前提，优先保持实现简单。只有未来测量证明直接遍历成为瓶颈，才考虑引入索引优化；索引不属于 V1.4.2 设计。
 
@@ -326,7 +341,7 @@ Task 构建规则：
 
 1. Event Category 必须为 actor。
 2. 校验 Event.AppName 与 AppSnapshot.AppName 一致。
-3. 直接遍历 AppSnapshot.Messages，比较每个 MessageDefinition.TriggerEvents 的 Category 和 Type；同一个定义匹配后只生成一个 Message。
+3. 遍历 AppSnapshot.Messages，比较每个 MessageDefinition.TriggerEvents 的 Category 和 Type；同一个定义匹配后只生成一个 Message。
 4. 匹配结果为零条时，计入 missed 统计；匹配多个定义时分别构建 Message。
 5. 从固定 SO 目录加载对应 Plugin。
 6. Lookup MessageBuilder。

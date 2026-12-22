@@ -616,7 +616,7 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | Task Match Workers | 配置项 | Event -> Task |
 | Message Builder Workers | 配置项 | Event -> Message |
 | Task Scheduler Workers | 受 MAX_INFLIGHT_DISPATCH 限制 | 资源准入和 Dispatch |
-| Message Delivery Workers | 配置项 | Actor 路由和投递 |
+| Message Delivery Workers | 配置项 | PID → Runtime 进程路由和 Message 投递 |
 | Runtime IPC Server | 1 listener + per-connection handler | 注册、资源和状态上报 |
 | Reconcile Worker | 1 | UNKNOWN Task Resolve |
 | Runtime Lease Monitor | 1 | Runtime/ProcessID Lease 过期处理 |
@@ -642,8 +642,6 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 - MESSAGE_STAGING_CAPACITY
 - MESSAGE_BUILDER_WORKERS
 - MESSAGE_DISPATCH_TIMEOUT
-- ACTOR_HEARTBEAT_INTERVAL
-- ACTOR_LEASE_TIMEOUT
 - EVENT_DEDUP_TTL
 - MESSAGE_RETRY_LIMIT
 
@@ -696,8 +694,8 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 2. MessageBuilder 是否只允许 Get，是否限制其调用 Put。
 3. MessageBuilder 失败的可重试/终态错误分类。
 4. ProcessID 与 RuntimeIdentity 的代际、唯一性和重启失效规则。
-6. Task/Message staging 队列容量和并发参数。
-7. Task 对象 Owner 的 Lease 续期策略。
-8. 只读管理 HTTP API 的保留范围。
-9. Event Dedup 和 Message Dedup 的内存上限与 TTL。
+5. Task/Message staging 队列容量和并发参数。
+6. Task 对象 Owner 的 Lease 续期策略。
+7. 只读管理 HTTP API 的保留范围。
+8. Event Dedup 和 Message Dedup 的内存上限与 TTL。
 

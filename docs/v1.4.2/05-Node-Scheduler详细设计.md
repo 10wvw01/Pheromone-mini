@@ -89,7 +89,7 @@ app.json 不通过 HTTP 上传，不写入 MinIO，也不在 Node 内持久化�
 6. 检查对象类型和函数名唯一性。
 7. 检查 Event Category 和触发关系。
 8. 校验所有 SO 文件名。
-9. 构建完整 AppSnapshot。
+9. 构建完整 AppSnapshot；不构建事件索引表。
 10. 只有全部校验成功后才原子安装快照。
 
 Node Scheduler 启动阶段不允许先安装部分配置再逐项补齐。
@@ -98,13 +98,11 @@ Node Scheduler 启动阶段不允许先安装部分配置再逐项补齐。
 
 ```go
 type AppSnapshot struct {
-    AppName       string
-    ConfigSHA256  string
-    Functions     []FunctionDefinition
-    Messages      []MessageDefinition
-    TaskIndex     *TaskTriggerSnapshot
-    MessageIndex  *MessageSnapshot
-    Artifacts     map[string]ArtifactDescriptor
+    AppName      string
+    ConfigSHA256 string
+    Functions    []FunctionDefinition
+    Messages     []MessageDefinition
+    Artifacts    map[string]ArtifactDescriptor
 }
 ```
 
@@ -174,70 +172,42 @@ Node 在 TaskEnvelope 中携带 SOName、SHA256 和 ABI 标识。Runtime 首次�
 
 同一个 SO 可同时包含 Task 函数和 MessageBuilder；Node 只需要 Lookup messages 中配置的函数，Runtime 只需要 Lookup functions 中配置的函数。
 
-## 5. Event 索引
+## 5. 触发规则配置与直接匹配
 
-### 5.1 索引键
+Node Scheduler 不建立 EventMatchKey、TaskIndex、MessageIndex 或其他事件索引表。配置快照保留 app.json 中的 functions、messages 原始规则；收到 Event 后直接遍历对应规则并比较字段。
 
-```go
-type EventMatchKey struct {
-    AppName  string
+\`\`\`go
+type TriggerEventDefinition struct {
     Category string
     Type     string
 }
-```
 
-### 5.2 Task Trigger Index
-
-```go
-type TaskRule struct {
-    AppName     string
-    SOName      string
-    SHA256      string
-    FuncName    string
-    Resource    ResourceDemand
+type FunctionDefinition struct {
+    SOName        string
+    FuncName      string
+    Resource      ResourceDemand
+    TriggerEvents []TriggerEventDefinition
 }
 
-type TaskTriggerSnapshot struct {
-    ByEvent map[EventMatchKey][]TaskRule
+type MessageDefinition struct {
+    SOName        string
+    FuncName      string
+    AttachObjs    bool
+    TriggerEvents []TriggerEventDefinition
 }
-```
+\`\`\`
 
-构建规则：
+匹配规则：
 
-- 读取 functions[].trigger_events。
-- 每个 EventMatchKey 对应一个或多个 TaskRule。
-- 一个 Function 可以绑定多个 EventMatchKey。
-- 一个 EventMatchKey 可以匹配多个 Function。
-- 只接受 Category=task。
-- 所有目标函数必须在对应 SO 中导出且 ABI 正确。
+- Event.AppName 必须先与当前 AppSnapshot.AppName 一致；V1.4.2 的 app.json 描述单个 App。
+- Task 路径只处理 Category=task，直接遍历 AppSnapshot.Functions，比较每个 definition.TriggerEvents 中的 Category 和 Type。
+- Message 路径只处理 Category=actor，直接遍历 AppSnapshot.Messages，比较每个 definition.TriggerEvents 中的 Category 和 Type。
+- 同一 Function/MessageDefinition 的 trigger_events 中，即使存在多个匹配项，对同一个 Event 也只生成一个对应工作项；匹配到后结束该 definition 的内层遍历。
+- 一个 Event 可以匹配多个不同 Function 或 MessageDefinition；每个匹配定义分别生成一个工作项。
+- 不构造复合 Key，不计算 Hash，不维护额外索引或去重结构。
+- AppSnapshot 安装后只读；配置变更时整体构建并原子替换快照。
 
-### 5.3 Message Index
-
-```go
-type MessageRule struct {
-    AppName      string
-    SOName       string
-    SHA256       string
-    FuncName     string
-    AttachObjs   bool
-}
-
-type MessageSnapshot struct {
-    ByEvent map[EventMatchKey][]MessageRule
-}
-```
-
-构建规则：
-
-- 读取 messages[].trigger_events。
-- 每个 EventMatchKey 对应一个或多个 MessageRule。
-- 只接受 Category=actor。
-- func_name 必须存在且满足 MessageBuilder ABI。
-- attach_objs 是显式必填配置。
-
-### 5.4 原子安装
-
-TaskIndex 和 MessageIndex 必须属于同一个 AppSnapshot。Node 只能一次性安装完整快照，不能出现 TaskIndex 已更新而 MessageIndex 仍为旧版本的情况。
+该方式以配置规模较小、事件处理串行为前提，优先保持实现简单。只有未来测量证明直接遍历成为瓶颈，才考虑引入索引优化；索引不属于 V1.4.2 设计。
 
 ## 6. Event Consumer
 
@@ -303,13 +273,13 @@ Event ACK 不能在刚收到 Frame 时立即发送。必须完成：
 
 ### 7.1 匹配
 
-输入为 taskapi.Event。按以下复合键精确查找：
+输入为 taskapi.Event 和当前 AppSnapshot。
 
-```text
-(AppName, Category, Type)
-```
-
-Category 必须为 task。匹配结果为零条时，计入 missed 统计；匹配多条时，每条规则生成一个独立 Task。
+1. 校验 Event.AppName 与 AppSnapshot.AppName 一致。
+2. Event.Category 必须为 task。
+3. 直接遍历 AppSnapshot.Functions。
+4. 对每个 FunctionDefinition，遍历其 TriggerEvents；当 TriggerEvent.Category == Event.Category 且 TriggerEvent.Type == Event.Type 时，将该 FunctionDefinition 加入匹配结果，并停止检查该定义的其他 TriggerEvents。
+5. 匹配结果为零条时，计入 missed 统计；匹配多个 FunctionDefinition 时，每个定义生成一个独立 Task。
 
 ### 7.2 Task 构建
 
@@ -355,16 +325,18 @@ Task 构建规则：
 ### 8.1 匹配与构建
 
 1. Event Category 必须为 actor。
-2. 按 EventMatchKey 查找 MessageRule。
-3. 从固定 SO 目录加载对应 Plugin。
-4. Lookup MessageBuilder。
-5. 构建绑定 Event.AppName 和 Event.Pid 的 DataSDK。
-6. 调用 MessageBuilder(event, sdk)。
-7. 将返回值 Gob Encode。
-8. 构造内部 MessageEnvelope。
-9. 根据 attach_objs 决定是否携带 Event.Objs。
-10. 为 Message 对象引用执行 Retain。
-11. 将 Message 放入有界 Message Staging Queue。
+2. 校验 Event.AppName 与 AppSnapshot.AppName 一致。
+3. 直接遍历 AppSnapshot.Messages，比较每个 MessageDefinition.TriggerEvents 的 Category 和 Type；同一个定义匹配后只生成一个 Message。
+4. 匹配结果为零条时，计入 missed 统计；匹配多个定义时分别构建 Message。
+5. 从固定 SO 目录加载对应 Plugin。
+6. Lookup MessageBuilder。
+7. 构建绑定 Event.AppName 和 Event.Pid 的 DataSDK。
+8. 调用 MessageBuilder(event, sdk)。
+9. 将返回值 Gob Encode。
+10. 构造内部 MessageEnvelope。
+11. 根据 attach_objs 决定是否携带 Event.Objs。
+12. 为 Message 对象引用执行 Retain。
+13. 将 Message 放入有界 Message Staging Queue。
 
 ### 8.2 MessageEnvelope
 
@@ -573,12 +545,12 @@ sequenceDiagram
     DP->>EC: EVENT_NOTIFY
     EC->>EC: Validate Event + ObjRef
     alt Category=task
-        EC->>TT: Match EventMatchKey
+        EC->>TT: Scan functions[].trigger_events
         TT->>EC: Task definitions
         EC->>DP: OBJECT_RETAIN per TaskID
         EC->>EC: Enqueue Task Staging
     else Category=actor
-        EC->>MM: Match EventMatchKey
+        EC->>MM: Scan messages[].trigger_events
         MM->>MM: Load SO + MessageBuilder + Gob Encode
         MM->>DP: OBJECT_RETAIN per MessageID
         MM->>EC: MessageEnvelope
@@ -670,7 +642,7 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | NS-10 | EVENT_ACK 关联校验 | ACK 中 ObjRef 必须与当前 Event 的 ObjRef 一致 |
 | NS-11 | Event ACK 前 Retain 失败 | 不 ACK，已 Retain 回滚 |
 | NS-12 | Event Staging 满 | 不 ACK，形成背压 |
-| NS-13 | Task 多候选调度 | 与 V1.4.1 评分/轮询结果一致 |
+| NS-13 | TriggerEvents 直接匹配 | 按 Category/Type 遍历配置，结果与 app.json 定义一致，不依赖索引表 |
 | NS-14 | Runtime ACK 丢失 | Resolve，不盲目重派 |
 | NS-15 | Task 终态 | 对象 Owner 释放一次 |
 | NS-16 | MessageBuilder 成功 | Gob Message 正确构建 |

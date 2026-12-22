@@ -235,8 +235,8 @@ ref, err := sdk.Put(&ResultDataB{SessionID: input.SessionID, Result: output})
 if err != nil {
     var notifyErr *taskapi.NotifyError
     if errors.As(err, &notifyErr) {
-        // ref 有效；不要重复 Put。Event Delivery Manager 正在重试。
-        log.Printf("object committed, event pending: %s", ref.ID)
+        // ref 有效；不要重复 Put。本次通知结果未知，框架不会自动重投。
+        log.Printf("object committed, event notification unconfirmed: %s", ref.ID)
         return nil
     }
     return err

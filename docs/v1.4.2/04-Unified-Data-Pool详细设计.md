@@ -346,9 +346,9 @@ sequenceDiagram
   OM->>OM: 校验 App / ObjectType / Size
   OM->>ED: Reserve()
   ED-->>OM: Reservation
-  OM->>OM: NewRef + Derive EventKey
-  OM->>OM: Store: Allocate + Copy + ObjectMeta(Event Owner)
-  OM->>ET: ObjectReady(ObjectType, ObjRef, EventKey, PID)
+  OM->>OM: NewRef
+  OM->>OM: Store: Allocate + Copy + ObjectMeta(Event Owner=ObjRef.ID)
+  OM->>ET: ObjectReady(ObjectType, ObjRef, PID)
   ET->>ET: Build Event
   ET->>ED: Enqueue(Event)
   ED->>IPC: Deliver Event to Node
@@ -361,10 +361,10 @@ sequenceDiagram
 
 1. 校验 AppName、ObjectType、SourcePID 和 Payload。
 2. 在 Event Delivery 中预留一个 Outbox 槽位；预留失败则返回 EVENT_BACKPRESSURE，不写对象。
-3. 调用 ObjectManager.NewRef 生成 ObjRef（只生成逻辑引用，尚未分配 Arena 空间），并派生 EventKey = (AppName, PoolEpoch, ObjRef.ID)。
-4. ObjectManager.Store 分配 Arena 空间、复制 Payload，并创建 ObjectMeta；初始 Owner 为 EVENT/EventKey.Digest()。ObjRef、EventKey、ObjectMeta 和初始 Owner 在对象提交时一并建立。
+3. 调用 ObjectManager.NewRef 生成 ObjRef（只生成逻辑引用，尚未分配 Arena 空间）。
+4. ObjectManager.Store 分配 Arena 空间、复制 Payload，并创建 ObjectMeta；初始 Owner 为 EVENT/ObjRef.ID。ObjRef、ObjectMeta 和初始 Owner 在对象提交时一并建立。
 5. Store 失败则撤销 Outbox 槽位并释放已分配资源，返回错误。
-6. 根据 ObjectType 映射构建 ObjectReady/Event，并使用步骤 3 派生的 EventKey。
+6. 根据 ObjectType 映射构建携带 ObjRef 的 ObjectReady/Event。
 7. 将 Event 放入 Outbox。
 8. 尝试向 Node Scheduler 发送 Event，并等待首个 ACK 窗口。
 9. Node ACK 后，Event Owner 释放；如果未 ACK，保留 Outbox 和 Event Owner，后台重试。
@@ -393,7 +393,6 @@ type ObjectReady struct {
     AppName    string
     ObjectType string
     ObjRef     taskapi.ObjRef
-    EventKey   taskapi.EventKey
     PID        *taskapi.PID
     CreatedAt  int64
 }
@@ -407,7 +406,6 @@ ObjectReady 是 Data Pool 内部事件，不通过用户 SDK 暴露。
 
 ```go
 taskapi.Event{
-    EventKey: ready.EventKey,
     AppName:  appName,
     Category: rule.Category,
     Type:     rule.Type,
@@ -435,8 +433,8 @@ Data Pool 不匹配 functions/messages，不创建 Task，也不调用 SO。
 - 管理 Node Scheduler 订阅连接。
 - 推送 EVENT_NOTIFY。
 - 等待 EVENT_ACK。
-- 对未确认 Event 重试。
-- 对重复 ACK 做幂等处理。
+- 串行投递，每次只允许一个 Event 处于等待 ACK 状态。
+- ACK 通过 ObjRef 与当前待确认 Event 关联；不维护事件去重表。
 - 将 Event Owner 的释放通知 Object Manager。
 
 ### 10.2 Outbox 结构
@@ -450,8 +448,8 @@ type PendingEvent struct {
     State      DeliveryState
 }
 
-// Event Outbox 以 PendingEvent.Event.EventKey 为索引键。
-map[taskapi.EventKey]*PendingEvent
+// 当前场景串行执行，仅保留一个待确认 Event，不建立事件身份索引或去重表。
+var inFlight *PendingEvent
 ```
 
 状态：
@@ -459,7 +457,7 @@ map[taskapi.EventKey]*PendingEvent
 - PENDING：已进入 Outbox，尚未成功发送。
 - IN_FLIGHT：已发送，等待 ACK。
 - ACKED：已收到 ACK，待清理。
-- DEAD：达到重试终止条件，进入有界 Dead 状态并产生错误计数/告警；Event Owner 至少保留到 DEAD_TTL，超过该期限后按终态清理策略释放，避免永久占用 Arena。
+- NOTIFIED_FAILED：本次通知未获得 ACK，Put 返回 NotifyError；不自动重投，数据对象仍按 RetainUntil 保留期管理。
 
 ### 10.3 ACK 边界
 
@@ -467,8 +465,8 @@ Node Scheduler 只有在完成 Event 去重、匹配、下游 Task/Message 工�
 
 Data Pool 收到 ACK 后：
 
-1. 校验 EventKey。
-2. 将事件标记 ACKED。
+1. 校验 ACK 中的 ObjRef 与当前 inFlight Event 的 ObjRef 一致。
+2. 将当前通知标记 ACKED。
 3. 释放 Event Owner。
 4. 从 Outbox 删除 PendingEvent。
 5. 若对象已无 Owner 且 RetainUntil 已过期，则等待 Reaper 回收。

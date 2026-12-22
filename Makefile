@@ -7,4 +7,4 @@ test:
 deploy: build
 	bash scripts/v150/deploy.sh
 e2e:
-	python3 scripts/v150/e2e.py
+	python3 tests/e2e/v150/e2e.py

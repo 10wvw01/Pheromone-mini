@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 	"triggerEngine/internal/app"
-	"triggerEngine/internal/communication/ipc"
 	"triggerEngine/internal/platform/config"
+	"triggerEngine/mock/ipc"
 	a "triggerEngine/pkg/taskapi"
 )
 
@@ -34,8 +34,9 @@ func (s *Server) Run(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case now := <-t.C:
-				u, n, o, l, r, x := s.Arena.reap(now)
-				log.Printf("used=%d free=%d largest=%d objects=%d owners=%d reclaimed=%d expired_owners=%d pending=%t puts=%d gets=%d errors=%d pressure=%d full=%d notify_errors=%d", u, s.Settings.Capacity-header-u, l, n, o, r, x, s.busy.Load(), s.puts.Load(), s.gets.Load(), s.failed.Load(), s.pressure.Load(), s.full.Load(), s.notify.Load())
+				u, n, o, l, r, x := s.Arena.Reap(now)
+				stats := s.Stats()
+				log.Printf("used=%d free=%d largest=%d objects=%d owners=%d reclaimed=%d expired_owners=%d pending=%t puts=%d gets=%d errors=%d pressure=%d full=%d notify_errors=%d", u, s.Settings.Capacity-HeaderSize-u, l, n, o, r, x, s.busy.Load(), stats.Puts, stats.Gets, stats.Errors, stats.Backpressure, stats.Full, stats.NotifyErrors)
 			}
 		}
 	}()
@@ -76,7 +77,7 @@ func (s *Server) handle(l ipc.Link, f ipc.Frame) (v any, e error) {
 		if f.Decode(&req) != nil || req.AppName != f.AppName || req.RequestID != f.RequestID {
 			return nil, invalid
 		}
-		b, e := s.Arena.read(req.ObjRef)
+		b, e := s.Arena.Read(req.ObjRef)
 		if e != nil {
 			return nil, e
 		}
@@ -87,7 +88,7 @@ func (s *Server) handle(l ipc.Link, f ipc.Frame) (v any, e error) {
 		if f.Decode(&o) != nil || o.ID == "" || (o.Kind != "TASK" && o.Kind != "MESSAGE") {
 			return nil, invalid
 		}
-		return nil, s.Arena.owner(o, f.Type == "OBJECT_RETAIN")
+		return nil, s.Arena.Owner(o, f.Type == "OBJECT_RETAIN")
 	}
 	return nil, errors.New("UNKNOWN_MESSAGE_TYPE")
 }
@@ -166,7 +167,7 @@ func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 		return out, errors.New("EVENT_BACKPRESSURE")
 	}
 	start := time.Now()
-	ref, e := s.Arena.store(req.ObjectType, req.Data)
+	ref, e := s.Arena.Store(req.ObjectType, req.Data)
 	if e != nil {
 		s.full.Add(1)
 		s.busy.Store(false)
@@ -181,7 +182,7 @@ func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 	out.Committed = true
 	out.Notified = s.deliver(ev)
 	elapsed := time.Since(start)
-	s.Arena.owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
+	s.Arena.Owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
 	s.busy.Store(false)
 	s.puts.Add(1)
 	log.Printf("metric=store ns=%d ref=%s\nmetric=build ns=%d ref=%s\nmetric=notify ns=%d ref=%s ack=%t", store, ref.ID, build, ref.ID, elapsed, ref.ID, out.Notified)
@@ -190,4 +191,10 @@ func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 		return out, errors.New("NOTIFY_ERROR")
 	}
 	return out, nil
+}
+
+type Stats struct{ Puts, Gets, Errors, Backpressure, Full, NotifyErrors uint64 }
+
+func (s *Server) Stats() Stats {
+	return Stats{s.puts.Load(), s.gets.Load(), s.failed.Load(), s.pressure.Load(), s.full.Load(), s.notify.Load()}
 }

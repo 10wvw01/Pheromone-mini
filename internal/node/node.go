@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 	"triggerEngine/internal/app"
-	"triggerEngine/internal/communication/ipc"
 	"triggerEngine/internal/node/noderesource"
 	"triggerEngine/internal/node/scheduler"
 	"triggerEngine/internal/node/scheduler/scoring"
@@ -18,6 +17,7 @@ import (
 	"triggerEngine/internal/platform/pluginloader"
 	"triggerEngine/internal/platform/timing"
 	"triggerEngine/internal/resource"
+	"triggerEngine/mock/ipc"
 	c "triggerEngine/pkg/contract"
 	api "triggerEngine/pkg/taskapi"
 )
@@ -27,20 +27,15 @@ type route struct {
 	id c.RuntimeIdentity
 }
 type Node struct {
-	s         config.Service
-	app       *app.App
+	*Stager
 	ledger    *noderesource.Ledger
 	scheduler *scheduler.Scheduler
-	sha       map[string]string
-	builders  map[string]api.MessageBuilder
-	mu        sync.Mutex
-	routes    map[string]route
-	ready     atomic.Bool
-	tasks     chan item
-	messages  chan item
-	pending   sync.Map
-	staged    sync.Map
-	missed    atomic.Uint64
+
+	mu     sync.Mutex
+	routes map[string]route
+	ready  atomic.Bool
+
+	pending sync.Map
 }
 
 func New(s config.Service) (*Node, error) {
@@ -48,7 +43,7 @@ func New(s config.Service) (*Node, error) {
 	if e != nil {
 		return nil, e
 	}
-	n := &Node{s: s, app: a, ledger: noderesource.New(resource.Standard()), sha: map[string]string{}, builders: map[string]api.MessageBuilder{}, routes: map[string]route{}, tasks: make(chan item, s.Tasks), messages: make(chan item, s.Messages)}
+	n := &Node{Stager: NewStager(s, a, map[string]string{}, map[string]api.MessageBuilder{}), ledger: noderesource.New(resource.Standard()), routes: map[string]route{}}
 	n.scheduler = &scheduler.Scheduler{L: n.ledger, D: n, S: scoring.Default{}, Limits: s.Limits}
 	loader := pluginloader.Loader{Dir: s.SO}
 	for _, f := range a.Functions {
@@ -150,8 +145,8 @@ func (n *Node) Run(ctx context.Context) error {
 	go n.scheduler.Reconcile(ctx)
 	go n.settle(ctx)
 	for range n.s.MaxInflightDispatch {
-		go n.worker(ctx, n.tasks)
-		go n.worker(ctx, n.messages)
+		go n.worker(ctx, n.Tasks())
+		go n.worker(ctx, n.Messages())
 	}
 	for ctx.Err() == nil {
 		e := n.subscribe(ctx)
@@ -201,7 +196,7 @@ func (n *Node) subscribe(ctx context.Context) error {
 		}
 		gate := make(chan struct{})
 		eventCtx, cancel := context.WithTimeout(ctx, s.Event)
-		e = n.stage(eventCtx, ev, gate)
+		e = n.Stage(eventCtx, ev, gate)
 		cancel()
 		if e != nil {
 			return e

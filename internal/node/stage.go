@@ -7,21 +7,44 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
-	"triggerEngine/internal/communication/ipc"
+	"triggerEngine/internal/app"
+	"triggerEngine/internal/platform/config"
 	"triggerEngine/internal/platform/timing"
+	"triggerEngine/mock/datasdk"
+	"triggerEngine/mock/ipc"
 	c "triggerEngine/pkg/contract"
 	api "triggerEngine/pkg/taskapi"
 )
 
-type item struct {
-	gate  <-chan struct{}
-	owner ipc.Owner
-	task  c.TaskInstance
-	msg   ipc.MessageWire
+// Stager builds and retains complete batches before the subscription ACK.
+type Stager struct {
+	s               config.Service
+	app             *app.App
+	sha             map[string]string
+	builders        map[string]api.MessageBuilder
+	tasks, messages chan Work
+	staged          sync.Map
+	missed          atomic.Uint64
 }
 
-func (n *Node) ownership(ctx context.Context, o ipc.Owner, retain bool) error {
+func NewStager(s config.Service, a *app.App, sha map[string]string, builders map[string]api.MessageBuilder) *Stager {
+	return &Stager{s: s, app: a, sha: sha, builders: builders, tasks: make(chan Work, s.Tasks), messages: make(chan Work, s.Messages)}
+}
+func (n *Stager) Tasks() <-chan Work    { return n.tasks }
+func (n *Stager) Messages() <-chan Work { return n.messages }
+func (n *Stager) Missed() uint64        { return n.missed.Load() }
+
+type Work struct {
+	gate    <-chan struct{}
+	Owner   ipc.Owner
+	Task    c.TaskInstance
+	Message ipc.MessageWire
+}
+
+func (n *Stager) ownership(ctx context.Context, o ipc.Owner, retain bool) error {
 	if o.ID == "" {
 		return nil
 	}
@@ -35,14 +58,14 @@ func (n *Node) ownership(ctx context.Context, o ipc.Owner, retain bool) error {
 	}
 	return e
 }
-func (n *Node) build(ctx context.Context, ev ipc.EventDTO, fn api.MessageBuilder) (b []byte, e error) {
+func (n *Stager) build(ctx context.Context, ev ipc.EventDTO, fn api.MessageBuilder) (b []byte, e error) {
 	defer func() {
 		if recover() != nil {
 			e = errors.New("BUILDER_PANIC")
 		}
 	}()
 	ref, pid := ev.Objs[0], *ev.Pid
-	v, e := fn(api.Event{AppName: ev.AppName, Category: ev.Category, Type: ev.Type, Objs: []*api.ObjRef{&ref}, Pid: &pid}, (ipc.Pool{Service: n.s}).SDK(ctx, ev.AppName, pid.ProcessID))
+	v, e := fn(api.Event{AppName: ev.AppName, Category: ev.Category, Type: ev.Type, Objs: []*api.ObjRef{&ref}, Pid: &pid}, datasdk.New(ctx, n.s, ev.AppName, pid.ProcessID))
 	if e != nil {
 		return nil, e
 	}
@@ -56,12 +79,12 @@ func (n *Node) build(ctx context.Context, ev ipc.EventDTO, fn api.MessageBuilder
 
 // The subscription goroutine is the sole producer. Once capacity is checked,
 // consumers can only increase available space until this whole batch is staged.
-func (n *Node) stage(ctx context.Context, ev ipc.EventDTO, gate <-chan struct{}) error {
+func (n *Stager) Stage(ctx context.Context, ev ipc.EventDTO, gate <-chan struct{}) error {
 	if ev.AppName != n.app.Name || ev.Type == "" || ev.Pid == nil || ev.Pid.ProcessID == "" || len(ev.Objs) != 1 || ev.Objs[0].Type == "" || len(ev.Objs[0].ID) != 64 || !strings.HasPrefix(ev.Objs[0].ID, ev.PoolEpoch) {
 		return errors.New("INVALID_EVENT")
 	}
 	ref := ev.Objs[0]
-	var batch []item
+	var batch []Work
 	q := n.tasks
 	lease := time.Now().Add(time.Minute).UnixNano()
 	switch ev.Category {
@@ -69,7 +92,7 @@ func (n *Node) stage(ctx context.Context, ev ipc.EventDTO, gate <-chan struct{})
 		for _, f := range n.app.Functions {
 			if f.Matches(ev.Category, ev.Type) {
 				t := c.TaskInstance{TaskID: c.ID(), AppName: ev.AppName, FuncName: f.Func, Ref: ref, PID: *ev.Pid, Definition: c.FunctionDefinition{SO: f.SO, Func: f.Func, Resource: f.Resource}, Artifact: c.Artifact{SHA: n.sha[f.SO], Platform: c.Local()}}
-				batch = append(batch, item{gate: gate, task: t, owner: ipc.Owner{Kind: "TASK", ID: t.TaskID, Ref: ref, Until: lease}})
+				batch = append(batch, Work{gate: gate, Task: t, Owner: ipc.Owner{Kind: "TASK", ID: t.TaskID, Ref: ref, Until: lease}})
 			}
 		}
 	case "actor":
@@ -80,10 +103,10 @@ func (n *Node) stage(ctx context.Context, ev ipc.EventDTO, gate <-chan struct{})
 				if e != nil {
 					return e
 				}
-				w := item{gate: gate, msg: ipc.MessageWire{MessageID: c.ID(), AppName: ev.AppName, Pid: ev.Pid, MsgGob: b, Objs: []api.ObjRef{}}}
+				w := Work{gate: gate, Message: ipc.MessageWire{MessageID: c.ID(), AppName: ev.AppName, Pid: ev.Pid, MsgGob: b, Objs: []api.ObjRef{}}}
 				if *m.Attach {
-					w.msg.Objs = ev.Objs
-					w.owner = ipc.Owner{Kind: "MESSAGE", ID: w.msg.MessageID, Ref: ref, Until: lease}
+					w.Message.Objs = ev.Objs
+					w.Owner = ipc.Owner{Kind: "MESSAGE", ID: w.Message.MessageID, Ref: ref, Until: lease}
 				}
 				batch = append(batch, w)
 			}
@@ -99,22 +122,22 @@ func (n *Node) stage(ctx context.Context, ev ipc.EventDTO, gate <-chan struct{})
 		return errors.New("STAGING_FULL")
 	}
 	for i, w := range batch {
-		if e := n.ownership(ctx, w.owner, true); e != nil {
+		if e := n.ownership(ctx, w.Owner, true); e != nil {
 			for _, v := range batch[:i+1] {
-				n.ownership(context.Background(), v.owner, false)
+				n.ownership(context.Background(), v.Owner, false)
 			}
 			return e
 		}
 	}
 	for _, w := range batch {
-		if w.owner.ID != "" {
-			n.staged.Store(w.owner.ID, w.owner)
+		if w.Owner.ID != "" {
+			n.staged.Store(w.Owner.ID, w.Owner)
 		}
 		q <- w
 	}
 	return nil
 }
-func (n *Node) worker(ctx context.Context, q <-chan item) {
+func (n *Node) worker(ctx context.Context, q <-chan Work) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -125,16 +148,16 @@ func (n *Node) worker(ctx context.Context, q <-chan item) {
 				return
 			case <-w.gate:
 			}
-			if w.task.TaskID != "" {
-				w.task.T[7] = timing.Now()
-				n.scheduler.Schedule(ctx, w.task)
-				n.staged.Delete(w.owner.ID)
-				n.pending.Store(w.task.TaskID, w.owner)
+			if w.Task.TaskID != "" {
+				w.Task.T[7] = timing.Now()
+				n.scheduler.Schedule(ctx, w.Task)
+				n.staged.Delete(w.Owner.ID)
+				n.pending.Store(w.Task.TaskID, w.Owner)
 			} else {
-				e := n.deliver(ctx, w.msg)
-				log.Printf("message=%s pid=%s result=%v", w.msg.MessageID, w.msg.Pid.ProcessID, e)
-				n.staged.Delete(w.owner.ID)
-				n.ownership(ctx, w.owner, false)
+				e := n.deliver(ctx, w.Message)
+				log.Printf("message=%s pid=%s result=%v", w.Message.MessageID, w.Message.Pid.ProcessID, e)
+				n.staged.Delete(w.Owner.ID)
+				n.ownership(ctx, w.Owner, false)
 			}
 		}
 	}

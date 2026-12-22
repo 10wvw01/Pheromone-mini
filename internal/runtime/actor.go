@@ -5,7 +5,7 @@ import (
 	"encoding/gob"
 	"sync"
 	"time"
-	"triggerEngine/internal/communication/ipc"
+	"triggerEngine/mock/ipc"
 	api "triggerEngine/pkg/taskapi"
 )
 

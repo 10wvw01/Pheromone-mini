@@ -1,8 +1,9 @@
-package config
+package config_test
 
 import (
 	"testing"
 	"time"
+	"triggerEngine/internal/platform/config"
 )
 
 func TestLimits(t *testing.T) {
@@ -10,7 +11,7 @@ func TestLimits(t *testing.T) {
 		t.Run(key, func(t *testing.T) {
 			for _, v := range []string{"0", "-1", "0ms", "-1ms", "90m", "9999999", ""} {
 				t.Setenv(key, v)
-				if _, err := Load(); err == nil {
+				if _, err := config.Load(); err == nil {
 					t.Fatal(v)
 				}
 			}
@@ -18,7 +19,7 @@ func TestLimits(t *testing.T) {
 	}
 	t.Setenv("MAX_INFLIGHT_DISPATCH", "32")
 	t.Setenv("DISPATCH_TIMEOUT", "80ms")
-	l, e := Load()
+	l, e := config.Load()
 	if e != nil || l.MaxInflightDispatch != 32 || l.DispatchTimeout != 80*time.Millisecond || l.AcceptDeadline != 500*time.Millisecond {
 		t.Fatal(l, e)
 	}

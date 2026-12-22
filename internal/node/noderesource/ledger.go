@@ -18,6 +18,7 @@ type process struct {
 	draining bool
 }
 type Ledger struct {
+	now     func() int64
 	mu      sync.Mutex
 	epoch   string
 	procs   map[string]*process
@@ -27,7 +28,12 @@ type Ledger struct {
 }
 
 func New(p resource.Policy) *Ledger {
-	return &Ledger{epoch: c.ID(), procs: map[string]*process{}, tasks: map[string]*taskstate.Record{}, policy: p}
+	return NewWithClock(p, timing.Now)
+}
+
+// NewWithClock uses the same monotonic nanosecond clock for samples and leases.
+func NewWithClock(p resource.Policy, now func() int64) *Ledger {
+	return &Ledger{now: now, epoch: c.ID(), procs: map[string]*process{}, tasks: map[string]*taskstate.Record{}, policy: p}
 }
 func (l *Ledger) Register(runtime string) c.RuntimeIdentity {
 	l.mu.Lock()
@@ -36,14 +42,14 @@ func (l *Ledger) Register(runtime string) c.RuntimeIdentity {
 		return p.snap.RuntimeIdentity
 	}
 	id := c.RuntimeIdentity{SchedulerEpoch: l.epoch, RuntimeID: runtime, ProcessID: c.ID()}
-	l.procs[runtime] = &process{snap: c.Snapshot{RuntimeIdentity: id}, last: timing.Now(), active: map[string]*taskstate.Record{}}
+	l.procs[runtime] = &process{snap: c.Snapshot{RuntimeIdentity: id}, last: l.now(), active: map[string]*taskstate.Record{}}
 	return id
 }
 func (l *Ledger) finish(r *taskstate.Record, reason string) {
 	if !r.Done() {
 		r.State = "FAILED"
 		r.Reason = reason
-		r.Finished = timing.Now()
+		r.Finished = l.now()
 	}
 	if p := l.procs[r.Task.Target.RuntimeID]; p != nil {
 		delete(p.active, r.Task.TaskID)
@@ -54,7 +60,7 @@ func (l *Ledger) Report(s c.Snapshot) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	p := l.procs[s.RuntimeID]
-	now := timing.Now()
+	now := l.now()
 	if p == nil || p.offline || p.snap.RuntimeIdentity != s.RuntimeIdentity {
 		return errors.New("INVALID_EPOCH")
 	}
@@ -107,7 +113,7 @@ func (l *Ledger) Views() (out []c.ProcessResourceView) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, p := range l.procs {
-		out = append(out, l.view(p, timing.Now()))
+		out = append(out, l.view(p, l.now()))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ProcessID < out[j].ProcessID })
 	return
@@ -146,7 +152,7 @@ func (l *Ledger) Reserve(t *c.TaskInstance, id c.RuntimeIdentity) bool {
 	if p == nil || r == nil || r.State != "SCHEDULING" || p.snap.RuntimeIdentity != id {
 		return false
 	}
-	v := l.view(p, timing.Now())
+	v := l.view(p, l.now())
 	if v.State != "READY" || !v.Available.Fits(t.Definition.Resource.Need()) || v.Platform != t.Artifact.Platform {
 		return false
 	}
@@ -162,7 +168,7 @@ func (l *Ledger) Update(x c.DispatchResult) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	r := l.tasks[x.Task.TaskID]
-	if r != nil && r.Merge(x, timing.Now()) && r.Done() {
+	if r != nil && r.Merge(x, l.now()) && r.Done() {
 		l.finish(r, "")
 	}
 }
@@ -185,7 +191,7 @@ func (l *Ledger) Tasks(session, id string) (out []taskstate.Record) {
 func (l *Ledger) Sweep() (unknown []c.TaskInstance) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := timing.Now()
+	now := l.now()
 	for k, p := range l.procs {
 		if now-p.last > 1e9 {
 			p.offline = true

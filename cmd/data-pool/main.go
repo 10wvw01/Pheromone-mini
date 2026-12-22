@@ -6,8 +6,8 @@ import (
 	"os/signal"
 	"syscall"
 	"triggerEngine/internal/app"
-	"triggerEngine/internal/datapool"
 	"triggerEngine/internal/platform/config"
+	"triggerEngine/mock/datapool"
 )
 
 func main() {

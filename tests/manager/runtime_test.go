@@ -1,4 +1,4 @@
-package manager
+package manager_test
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"time"
 	"triggerEngine/internal/platform/timing"
 	"triggerEngine/internal/resource"
+	"triggerEngine/internal/runtime/manager"
 	"triggerEngine/internal/runtime/taskqueue"
 	c "triggerEngine/pkg/contract"
 )
@@ -30,7 +31,7 @@ func (n node) Report(ctx context.Context, s c.Snapshot) error {
 }
 func TestProbeAndQueue(t *testing.T) {
 	n := make(node, 1)
-	r := Runtime{Client: n, Probe: probe{}, Q: make(taskqueue.Queue, 1), Capacity: 1, Workers: 1, Policy: resource.Standard()}
+	r := manager.Runtime{Client: n, Probe: probe{}, Q: make(taskqueue.Queue, 1), Capacity: 1, Workers: 1, Policy: resource.Standard()}
 	go r.Run(t.Context())
 	var s c.Snapshot
 	select {
@@ -87,7 +88,7 @@ func (d drainClient) Retire(ctx context.Context, id c.RuntimeIdentity, exit bool
 }
 func TestActiveDrain(t *testing.T) {
 	d := drainClient{make(node, 10), make(chan bool, 2)}
-	r := Runtime{Client: d, Probe: probe{}, Q: make(taskqueue.Queue, 1), Capacity: 1, Workers: 1, Policy: resource.Standard()}
+	r := manager.Runtime{Client: d, Probe: probe{}, Q: make(taskqueue.Queue, 1), Capacity: 1, Workers: 1, Policy: resource.Standard()}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go r.Run(ctx)

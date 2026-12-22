@@ -1,4 +1,4 @@
-package ipc
+package ipc_test
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 	"triggerEngine/internal/platform/config"
+	"triggerEngine/mock/ipc"
 )
 
 func TestFraming(t *testing.T) {
@@ -27,13 +28,13 @@ func TestFraming(t *testing.T) {
 		}
 	}()
 	for range 2 {
-		if f, e := (Link{b, s}).ReadFrame(); e != nil || f.Type != "DP_HELLO" {
+		if f, e := (ipc.Link{Conn: b, Cfg: s}).ReadFrame(); e != nil || f.Type != "DP_HELLO" {
 			t.Fatal(f, e)
 		}
 	}
 	for _, n := range []uint32{0, uint32(s.Frame + 1)} {
 		go a.Write(binary.BigEndian.AppendUint32(nil, n))
-		if _, e := (Link{b, s}).ReadFrame(); e == nil {
+		if _, e := (ipc.Link{Conn: b, Cfg: s}).ReadFrame(); e == nil {
 			t.Fatal(n)
 		}
 	}
@@ -42,17 +43,17 @@ func TestRPC(t *testing.T) {
 	s := config.Read()
 	p := t.TempDir() + "/sock"
 	ctx := t.Context()
-	f := Request("DP_HELLO", "app", 1)
-	if e := Call(ctx, s, p, f, nil); !errors.Is(e, os.ErrNotExist) {
+	f := ipc.Request("DP_HELLO", "app", 1)
+	if e := ipc.Call(ctx, s, p, f, nil); !errors.Is(e, os.ErrNotExist) {
 		t.Fatal(e)
 	}
-	e := Serve(ctx, s, p, func(l Link, f Frame) (any, error) {
+	e := ipc.Serve(ctx, s, p, func(l ipc.Link, f ipc.Frame) (any, error) {
 		switch f.Type {
 		case "MISMATCH":
 			r := f.Reply(1, nil)
 			r.RequestID = "other"
 			l.WriteFrame(r)
-			return nil, Handled
+			return nil, ipc.Handled
 		case "SLOW":
 			time.Sleep(60 * time.Millisecond)
 		}
@@ -67,7 +68,7 @@ func TestRPC(t *testing.T) {
 	}
 	if os.Geteuid() != 0 {
 		os.Chmod(p, 0)
-		e = Call(ctx, s, p, f, nil)
+		e = ipc.Call(ctx, s, p, f, nil)
 		os.Chmod(p, 0660)
 		if e == nil || !strings.Contains(e.Error(), "PERMISSION_DENIED") {
 			t.Fatal(e)
@@ -75,15 +76,15 @@ func TestRPC(t *testing.T) {
 	}
 	bad := f
 	bad.Version = "ipc-v0"
-	if e = Call(ctx, s, p, bad, nil); e == nil || e.Error() != "UNSUPPORTED_VERSION" {
+	if e = ipc.Call(ctx, s, p, bad, nil); e == nil || e.Error() != "UNSUPPORTED_VERSION" {
 		t.Fatal(e)
 	}
-	if e = Call(ctx, s, p, Request("MISMATCH", "app", nil), nil); e == nil || e.Error() != "INVALID_RESPONSE" {
+	if e = ipc.Call(ctx, s, p, ipc.Request("MISMATCH", "app", nil), nil); e == nil || e.Error() != "INVALID_RESPONSE" {
 		t.Fatal(e)
 	}
 	short, stop := context.WithTimeout(ctx, 10*time.Millisecond)
 	defer stop()
-	if Call(short, s, p, Request("SLOW", "app", nil), nil) == nil {
+	if ipc.Call(short, s, p, ipc.Request("SLOW", "app", nil), nil) == nil {
 		t.Fatal("timeout")
 	}
 	var wg sync.WaitGroup
@@ -94,7 +95,7 @@ func TestRPC(t *testing.T) {
 			for j := range 20 {
 				n := i*20 + j
 				var got int
-				if e := Call(ctx, s, p, Request("ECHO", "test", n), &got); e != nil || got != n {
+				if e := ipc.Call(ctx, s, p, ipc.Request("ECHO", "test", n), &got); e != nil || got != n {
 					t.Error(n, got, e)
 				}
 			}

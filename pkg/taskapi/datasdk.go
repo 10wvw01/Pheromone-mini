@@ -8,7 +8,7 @@ import (
 	"log"
 	"reflect"
 	"time"
-	"triggerEngine/internal/binding"
+	"triggerEngine/mock/datasdk/binding"
 )
 
 type DataSDK struct {
@@ -18,7 +18,7 @@ type DataSDK struct {
 }
 
 func init() {
-	binding.New = func(ctx context.Context, c binding.Client, a, p string) any { return &DataSDK{ctx, c, a, p} }
+	binding.Register(func(ctx context.Context, c binding.Client, a, p string) any { return &DataSDK{ctx, c, a, p} })
 }
 func (e *NotifyError) Error() string { return fmt.Sprintf("NOTIFY_ERROR %s: %v", e.ObjRef.ID, e.Cause) }
 func (e *NotifyError) Unwrap() error { return e.Cause }

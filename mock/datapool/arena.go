@@ -8,12 +8,12 @@ import (
 	"sort"
 	"sync"
 	"time"
-	"triggerEngine/internal/communication/ipc"
+	"triggerEngine/mock/ipc"
 	c "triggerEngine/pkg/contract"
 	a "triggerEngine/pkg/taskapi"
 )
 
-const header = 64
+const HeaderSize = 64
 
 type block struct{ off, n int }
 type meta struct {
@@ -36,7 +36,7 @@ type Arena struct {
 }
 
 func Open(capacity int, ttl time.Duration) (*Arena, error) {
-	if capacity < header+8 {
+	if capacity < HeaderSize+8 {
 		return nil, errors.New("invalid capacity")
 	}
 	fd, e := unix.MemfdCreate("pheromone-arena", unix.MFD_CLOEXEC)
@@ -56,11 +56,11 @@ func Open(capacity int, ttl time.Duration) (*Arena, error) {
 	le := binary.LittleEndian
 	copy(b, "PM150SHM")
 	le.PutUint32(b[8:], 1)
-	le.PutUint32(b[12:], header)
+	le.PutUint32(b[12:], HeaderSize)
 	le.PutUint64(b[16:], uint64(capacity))
 	copy(b[32:], raw)
 	le.PutUint64(b[48:], uint64(time.Now().UnixNano()))
-	return &Arena{data: b, free: []block{{header, capacity - header}}, epoch: epoch, index: map[string]*meta{}, ttl: ttl}, nil
+	return &Arena{data: b, free: []block{{HeaderSize, capacity - HeaderSize}}, epoch: epoch, index: map[string]*meta{}, ttl: ttl}, nil
 }
 func (r *Arena) Close() error {
 	r.mu.Lock()
@@ -75,7 +75,7 @@ func (r *Arena) account(n int) {
 	r.used += n
 	binary.LittleEndian.PutUint64(r.data[24:], uint64(r.used))
 }
-func (r *Arena) store(typ string, b []byte) (a.ObjRef, error) {
+func (r *Arena) Store(typ string, b []byte) (a.ObjRef, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(b) == 0 {
@@ -114,20 +114,20 @@ func (r *Arena) lookup(ref a.ObjRef) (*meta, error) {
 	}
 	return m, nil
 }
-func (r *Arena) read(ref a.ObjRef) ([]byte, error) {
+func (r *Arena) Read(ref a.ObjRef) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	m, e := r.lookup(ref)
 	if e != nil {
 		return nil, e
 	}
-	if m.off < header || m.size > len(r.data)-m.off {
+	if m.off < HeaderSize || m.size > len(r.data)-m.off {
 		return nil, errors.New("INVALID_BOUNDS")
 	}
 	m.until = time.Now().Add(r.ttl)
 	return append([]byte(nil), r.data[m.off:m.off+m.size]...), nil
 }
-func (r *Arena) owner(o ipc.Owner, retain bool) error {
+func (r *Arena) Owner(o ipc.Owner, retain bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	m, e := r.lookup(o.Ref)
@@ -145,7 +145,7 @@ func (r *Arena) owner(o ipc.Owner, retain bool) error {
 	}
 	return nil
 }
-func (r *Arena) reap(now time.Time) (used, count, owners, largest, reclaimed, expired int) {
+func (r *Arena) Reap(now time.Time) (used, count, owners, largest, reclaimed, expired int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for id, m := range r.index {
@@ -177,4 +177,21 @@ func (r *Arena) reap(now time.Time) (used, count, owners, largest, reclaimed, ex
 	}
 	r.free = merged
 	return r.used, len(r.index), owners, largest, r.reclaimed, r.expired
+}
+
+// Header is a copy of the mapped arena metadata. It contains no mmap slices.
+type Header struct {
+	Magic, Epoch   string
+	Version        uint32
+	Capacity, Used uint64
+}
+
+func (r *Arena) Header() Header {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.data) < HeaderSize {
+		return Header{}
+	}
+	b, le := r.data, binary.LittleEndian
+	return Header{Magic: string(b[:8]), Epoch: hex.EncodeToString(b[32:48]), Version: le.Uint32(b[8:]), Capacity: le.Uint64(b[16:]), Used: le.Uint64(b[24:])}
 }

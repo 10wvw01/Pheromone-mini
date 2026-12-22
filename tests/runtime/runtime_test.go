@@ -1,4 +1,4 @@
-package runtime
+package runtime_test
 
 import (
 	"bytes"
@@ -15,12 +15,13 @@ import (
 	"testing"
 	"time"
 	b "triggerEngine/examples/v150/business"
-	"triggerEngine/internal/communication/ipc"
 	"triggerEngine/internal/platform/config"
 	"triggerEngine/internal/platform/timing"
 	"triggerEngine/internal/resource"
+	"triggerEngine/internal/runtime"
 	"triggerEngine/internal/runtime/manager"
 	"triggerEngine/internal/runtime/taskqueue"
+	"triggerEngine/mock/ipc"
 	c "triggerEngine/pkg/contract"
 	a "triggerEngine/pkg/taskapi"
 )
@@ -30,7 +31,7 @@ type handler func(a.Message)
 func (h handler) OnMessage(m a.Message) { h(m) }
 func TestActor(t *testing.T) {
 	var calls atomic.Int32
-	adapter := Adapter{TTL: time.Minute, Handler: func(string) a.Actor {
+	adapter := runtime.Adapter{TTL: time.Minute, Handler: func(string) a.Actor {
 		return handler(func(m a.Message) {
 			calls.Add(1)
 			if m.Msg.(*b.ResultNotify).Code != 0 {
@@ -102,7 +103,7 @@ func TestRealPluginDispatchAndResolve(t *testing.T) {
 	sha := fmt.Sprintf("%x", sha256.Sum256(data))
 	id := c.RuntimeIdentity{ProcessID: "p", SchedulerEpoch: "e", RuntimeID: "r"}
 	i := inputs{id}
-	r := Runtime{S: s, App: "app", Manager: &manager.Runtime{Capacity: 1, Workers: 1, Client: i, Probe: i, Policy: resource.Standard(), Q: make(taskqueue.Queue, 1)}}
+	r := runtime.Runtime{S: s, App: "app", Manager: &manager.Runtime{Capacity: 1, Workers: 1, Client: i, Probe: i, Policy: resource.Standard(), Q: make(taskqueue.Queue, 1)}}
 	r.Loader.Dir = d
 	data[18] = 0
 	data[19] = 0
@@ -120,7 +121,7 @@ func TestRealPluginDispatchAndResolve(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	sock := d + "/rt"
-	if e := ipc.Serve(ctx, s, sock, r.handle); e != nil {
+	if e := ipc.Serve(ctx, s, sock, r.Handle); e != nil {
 		t.Fatal(e)
 	}
 	for _, tc := range []struct{ fn, reason string }{{"Corrupt", "ARTIFACT_CORRUPTED"}, {"Invalid", "INVALID_FUNCTION_ABI"}, {"Missing", "FUNCTION_NOT_FOUND"}, {"Fail", "FUNCTION_ERROR"}, {"Crash", "FUNCTION_PANIC"}, {"Pass", ""}} {
@@ -165,7 +166,7 @@ func TestRealPluginDispatchAndResolve(t *testing.T) {
 				t.Fatal(x, e)
 			}
 			claimed, _ := r.Manager.Claim(ctx, 0)
-			r.execute(ctx, claimed)
+			r.Execute(ctx, claimed)
 			if e = resolve(); e != nil || !x.Done() || x.Reason != tc.reason || (tc.reason == "") != (x.State == "SUCCEEDED") {
 				t.Fatal(x, e)
 			}

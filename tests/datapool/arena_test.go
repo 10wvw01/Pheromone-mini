@@ -1,21 +1,23 @@
-package datapool
+package datapool_test
 
 import (
 	"bytes"
-	"encoding/binary"
+	"triggerEngine/mock/datapool"
+	"triggerEngine/mock/datasdk"
+
 	"errors"
 	"fmt"
 	"sync"
 	"testing"
 	"time"
 	"triggerEngine/internal/app"
-	"triggerEngine/internal/communication/ipc"
 	"triggerEngine/internal/platform/config"
+	"triggerEngine/mock/ipc"
 	a "triggerEngine/pkg/taskapi"
 )
 
-func arena(t *testing.T, n int) *Arena {
-	r, e := Open(n+header, time.Minute)
+func arena(t *testing.T, n int) *datapool.Arena {
+	r, e := datapool.Open(n+datapool.HeaderSize, time.Minute)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -24,56 +26,56 @@ func arena(t *testing.T, n int) *Arena {
 }
 func TestAllocatorOwners(t *testing.T) {
 	r := arena(t, 32)
-	if string(r.data[:8]) != "PM150SHM" || binary.LittleEndian.Uint64(r.data[16:]) != 96 {
-		t.Fatal("header")
+	if h := r.Header(); h.Magic != "PM150SHM" || h.Capacity != 96 || h.Version != 1 || h.Epoch == "" {
+		t.Fatal("HeaderSize")
 	}
 	refs := []a.ObjRef{}
 	for range 4 {
-		ref, e := r.store("T", []byte("abcdef"))
+		ref, e := r.Store("T", []byte("abcdef"))
 		if e != nil {
 			t.Fatal(e)
 		}
 		refs = append(refs, ref)
-		r.owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
+		r.Owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
 	}
-	if _, e := r.store("T", []byte("x")); e == nil || e.Error() != "POOL_FULL" {
+	if _, e := r.Store("T", []byte("x")); e == nil || e.Error() != "POOL_FULL" {
 		t.Fatal(e)
 	}
 	o := ipc.Owner{Kind: "TASK", ID: "t", Ref: refs[0], Until: time.Now().Add(time.Hour).UnixNano()}
 	for range 2 {
-		if e := r.owner(o, true); e != nil {
+		if e := r.Owner(o, true); e != nil {
 			t.Fatal(e)
 		}
 	}
-	u, n, k, l, _, _ := r.reap(time.Now().Add(2 * time.Minute))
+	u, n, k, l, _, _ := r.Reap(time.Now().Add(2 * time.Minute))
 	if u != 8 || n != 1 || k != 1 || l != 24 {
 		t.Fatal(u, n, k, l)
 	}
-	if _, e := arena(t, 32).read(refs[0]); e == nil || e.Error() != "OBJECT_EXPIRED" {
+	if _, e := arena(t, 32).Read(refs[0]); e == nil || e.Error() != "OBJECT_EXPIRED" {
 		t.Fatal(e)
 	}
 	for range 2 {
-		if e := r.owner(o, false); e != nil {
+		if e := r.Owner(o, false); e != nil {
 			t.Fatal(e)
 		}
 	}
-	u, n, k, l, _, _ = r.reap(time.Now().Add(2 * time.Minute))
+	u, n, k, l, _, _ = r.Reap(time.Now().Add(2 * time.Minute))
 	if u != 0 || n != 0 || k != 0 || l != 32 {
 		t.Fatal(u, n, k, l)
 	}
 	for range 1000 {
-		ref, e := r.store("T", make([]byte, 32))
+		ref, e := r.Store("T", make([]byte, 32))
 		if e != nil {
 			t.Fatal(e)
 		}
-		r.owner(ipc.Owner{Ref: ref, ID: ref.ID, Kind: "EVENT"}, false)
-		r.reap(time.Now().Add(time.Hour))
+		r.Owner(ipc.Owner{Ref: ref, ID: ref.ID, Kind: "EVENT"}, false)
+		r.Reap(time.Now().Add(time.Hour))
 	}
 }
 func TestConcurrentLifecycle(t *testing.T) {
 	r := arena(t, 1024)
 	b := []byte("immutable")
-	ref, _ := r.store("T", b)
+	ref, _ := r.Store("T", b)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Add(1)
@@ -81,15 +83,15 @@ func TestConcurrentLifecycle(t *testing.T) {
 			defer wg.Done()
 			o := ipc.Owner{Kind: "TASK", ID: "id", Ref: ref, Until: time.Now().Add(time.Hour).UnixNano()}
 			for range 500 {
-				r.owner(o, true)
-				v, e := r.read(ref)
+				r.Owner(o, true)
+				v, e := r.Read(ref)
 				if e != nil || !bytes.Equal(v, b) {
 					t.Error(e)
 					return
 				}
 				v[0] = 0
-				r.owner(o, false)
-				r.reap(time.Now())
+				r.Owner(o, false)
+				r.Reap(time.Now())
 			}
 		}()
 	}
@@ -104,10 +106,9 @@ func TestSubscriptionAndSDK(t *testing.T) {
 	s.Pool = t.TempDir() + "/dp"
 	s.Event = 120 * time.Millisecond
 	r := arena(t, 512)
-	dp := Server{Arena: r, App: &app.App{Name: "app", SHA: "sha", Objects: []app.Object{{Type: "Sample", Event: app.Trigger{Category: "task", Type: "ready"}}}}, Settings: s}
+	dp := datapool.Server{Arena: r, App: &app.App{Name: "app", SHA: "sha", Objects: []app.Object{{Type: "Sample", Event: app.Trigger{Category: "task", Type: "ready"}}}}, Settings: s}
 	ctx := t.Context()
-	p := ipc.Pool{Service: s}
-	sdk := p.SDK(ctx, "app", "pid")
+	sdk := datasdk.New(ctx, s, "app", "pid")
 	if _, e := sdk.Put(Sample{}); e == nil {
 		t.Fatal("missing socket")
 	}
@@ -115,7 +116,7 @@ func TestSubscriptionAndSDK(t *testing.T) {
 		t.Fatal(e)
 	}
 	for _, obj := range []any{nil, (*Sample)(nil), struct{}{}, map[string]int{}, 1, Other{}} {
-		if ref, e := sdk.Put(obj); e == nil || ref.ID != "" || r.used != 0 {
+		if ref, e := sdk.Put(obj); e == nil || ref.ID != "" || r.Header().Used != 0 {
 			t.Fatal(ref, e)
 		}
 	}
@@ -125,7 +126,7 @@ func TestSubscriptionAndSDK(t *testing.T) {
 		t.Fatal(ref, e)
 	}
 	var out Sample
-	if sdk.Get(&ref, &out) != nil || out.Value != "offline" || sdk.Get(&ref, &Other{}) == nil || sdk.Get(nil, &out) == nil || p.SDK(ctx, "other", "pid").Get(&ref, &out) == nil {
+	if sdk.Get(&ref, &out) != nil || out.Value != "offline" || sdk.Get(&ref, &Other{}) == nil || sdk.Get(nil, &out) == nil || datasdk.New(ctx, s, "other", "pid").Get(&ref, &out) == nil {
 		t.Fatal("Get contract")
 	}
 	sub := func() ipc.Link {
@@ -136,7 +137,7 @@ func TestSubscriptionAndSDK(t *testing.T) {
 		l.SetDeadline(time.Now().Add(2 * time.Second))
 		t.Cleanup(func() { l.Close() })
 		var h ipc.Hello
-		if e = l.Exchange(ipc.Request("SUBSCRIBE_EVENTS", "app", ipc.Hello{SHA: "sha"}), &h); e != nil || h.Epoch != r.epoch {
+		if e = l.Exchange(ipc.Request("SUBSCRIBE_EVENTS", "app", ipc.Hello{SHA: "sha"}), &h); e != nil || h.Epoch != r.Header().Epoch {
 			t.Fatal(h, e)
 		}
 		return l
@@ -179,14 +180,14 @@ func TestSubscriptionAndSDK(t *testing.T) {
 		if sdk.Get(&ev.Objs[0], &out) != nil || out.Value != "online" {
 			t.Fatal(out)
 		}
-		_, _, owners, _, _, _ := r.reap(time.Now())
+		_, _, owners, _, _, _ := r.Reap(time.Now())
 		if owners != 0 {
 			t.Fatal(owners)
 		}
 		l.Close()
 	}
-	if dp.puts.Load() != 4 || dp.pressure.Load() != 1 {
-		t.Fatal(dp.puts.Load())
+	if dp.Stats().Puts != 4 || dp.Stats().Backpressure != 1 {
+		t.Fatal(dp.Stats().Puts)
 	}
 }
 
@@ -194,7 +195,7 @@ func TestConcurrentPutGet(t *testing.T) {
 	s := config.Read()
 	s.Pool = t.TempDir() + "/dp"
 	r := arena(t, 65536)
-	dp := Server{Arena: r, App: &app.App{Name: "app", Objects: []app.Object{{Type: "Sample", Event: app.Trigger{Category: "task", Type: "ready"}}}}, Settings: s}
+	dp := datapool.Server{Arena: r, App: &app.App{Name: "app", Objects: []app.Object{{Type: "Sample", Event: app.Trigger{Category: "task", Type: "ready"}}}}, Settings: s}
 	ctx := t.Context()
 	if e := dp.Run(ctx); e != nil {
 		t.Fatal(e)
@@ -204,7 +205,7 @@ func TestConcurrentPutGet(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sdk := (ipc.Pool{Service: s}).SDK(ctx, "app", "pid")
+			sdk := datasdk.New(ctx, s, "app", "pid")
 			for j := range 10 {
 				v := Sample{Value: fmt.Sprintf("%d/%d", i, j)}
 				for attempt := 0; ; attempt++ {
@@ -229,44 +230,51 @@ func TestConcurrentPutGet(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	u, n, o, _, _, _ := r.reap(time.Now())
+	u, n, o, _, _, _ := r.Reap(time.Now())
 	sum := 0
-	for _, v := range r.index {
-		sum += v.n
+	for i := range 12 {
+		for j := range 10 {
+			size := len(fmt.Sprintf(`{"Value":"%d/%d"}`, i, j))
+			sum += (size + 7) &^ 7
+		}
 	}
-	if sum != u || o != 0 || n != 120 || uint64(sum) != binary.LittleEndian.Uint64(r.data[24:]) {
+	if sum != u || o != 0 || n != 120 || uint64(sum) != r.Header().Used {
 		t.Fatal(u, n, o, sum)
 	}
 }
 
 func TestSlidingRetentionAndLease(t *testing.T) {
 	r := arena(t, 64)
-	ref, e := r.store("Sample", []byte("{}"))
+	ref, e := r.Store("Sample", []byte("{}"))
 	if e != nil {
 		t.Fatal(e)
 	}
-	r.owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
-	m := r.index[ref.ID]
-	m.until = time.Now().Add(-time.Second)
-	if _, e = r.read(ref); e != nil || time.Until(m.until) < time.Second {
-		t.Fatal(m, e)
+	r.Owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
+	// Reap at the original expiry after a successful Get extends retention.
+	expiry := time.Now().Add(time.Minute)
+	time.Sleep(time.Millisecond)
+	if _, e = r.Read(ref); e != nil {
+		t.Fatal(e)
+	}
+	if _, n, _, _, _, _ := r.Reap(expiry); n != 1 {
+		t.Fatal("read did not extend TTL")
 	}
 	wrong := ref
 	wrong.Type = "Other"
-	if _, e = r.read(wrong); e == nil || e.Error() != "OBJECT_TYPE_MISMATCH" {
+	if _, e = r.Read(wrong); e == nil || e.Error() != "OBJECT_TYPE_MISMATCH" {
 		t.Fatal(e)
 	}
 	o := ipc.Owner{Kind: "MESSAGE", ID: "id", Ref: ref, Until: time.Now().Add(2 * time.Minute).UnixNano()}
-	if e = r.owner(o, true); e != nil {
+	if e = r.Owner(o, true); e != nil {
 		t.Fatal(e)
 	}
-	if _, n, _, _, _, _ := r.reap(time.Now().Add(90 * time.Second)); n != 1 {
+	if _, n, _, _, _, _ := r.Reap(time.Now().Add(90 * time.Second)); n != 1 {
 		t.Fatal("early expiry")
 	}
-	if _, n, _, _, _, x := r.reap(time.Now().Add(3 * time.Minute)); n != 0 || x != 1 {
+	if _, n, _, _, _, x := r.Reap(time.Now().Add(3 * time.Minute)); n != 0 || x != 1 {
 		t.Fatal(n, x)
 	}
-	if _, e = r.read(ref); e == nil {
+	if _, e = r.Read(ref); e == nil {
 		t.Fatal("expired object still visible")
 	}
 }

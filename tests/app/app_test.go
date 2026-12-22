@@ -1,9 +1,10 @@
-package app
+package app_test
 
 import (
 	"os"
 	"strings"
 	"testing"
+	"triggerEngine/internal/app"
 )
 
 func TestConfig(t *testing.T) {
@@ -24,7 +25,7 @@ func TestConfig(t *testing.T) {
 			if e := os.WriteFile(path, []byte(s), 0600); e != nil {
 				t.Fatal(e)
 			}
-			a, e := Load(path)
+			a, e := app.Load(path)
 			if tc.name == "valid" {
 				if e != nil || len(a.SHA) != 64 || !a.Functions[0].Matches("task", "data-a-ready") {
 					t.Fatal(a, e)

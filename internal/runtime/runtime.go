@@ -10,13 +10,14 @@ import (
 	"os"
 	"time"
 	"triggerEngine/internal/app"
-	"triggerEngine/internal/communication/ipc"
 	"triggerEngine/internal/platform/config"
 	"triggerEngine/internal/platform/pluginloader"
 	"triggerEngine/internal/platform/resourceprobe"
 	"triggerEngine/internal/resource"
 	"triggerEngine/internal/runtime/manager"
 	"triggerEngine/internal/runtime/taskqueue"
+	"triggerEngine/mock/datasdk"
+	"triggerEngine/mock/ipc"
 	c "triggerEngine/pkg/contract"
 	api "triggerEngine/pkg/taskapi"
 )
@@ -60,7 +61,7 @@ func (r *Runtime) Report(ctx context.Context, s c.Snapshot) error {
 func (r *Runtime) Retire(ctx context.Context, id c.RuntimeIdentity, exit bool) error {
 	return r.call(ctx, "RETIRE_RUNTIME", ipc.Retire{RuntimeIdentity: id, Exit: exit}, nil)
 }
-func (r *Runtime) handle(_ ipc.Link, f ipc.Frame) (any, error) {
+func (r *Runtime) Handle(_ ipc.Link, f ipc.Frame) (any, error) {
 	bad := errors.New("INVALID_ARGUMENT")
 	if f.AppName != r.App {
 		return nil, errors.New("APP_SCOPE_MISMATCH")
@@ -102,9 +103,9 @@ func (r *Runtime) handle(_ ipc.Link, f ipc.Frame) (any, error) {
 	return nil, errors.New("UNKNOWN_MESSAGE_TYPE")
 }
 func (r *Runtime) SDK(ctx context.Context, pid string) *api.DataSDK {
-	return (ipc.Pool{Service: r.S}).SDK(ctx, r.App, pid)
+	return datasdk.New(ctx, r.S, r.App, pid)
 }
-func (r *Runtime) execute(ctx context.Context, t c.TaskInstance) {
+func (r *Runtime) Execute(ctx context.Context, t c.TaskInstance) {
 	start := time.Now()
 	defer func() {
 		if recover() != nil {
@@ -150,7 +151,7 @@ func (r *Runtime) Run(ctx context.Context, onReady func(context.Context, *Runtim
 	}
 	work, stop := context.WithCancel(context.Background())
 	defer stop()
-	if e := ipc.Serve(work, s, s.Runtime, r.handle); e != nil {
+	if e := ipc.Serve(work, s, s.Runtime, r.Handle); e != nil {
 		return e
 	}
 	for i := range s.Workers {
@@ -160,7 +161,7 @@ func (r *Runtime) Run(ctx context.Context, onReady func(context.Context, *Runtim
 				if !ok {
 					return
 				}
-				r.execute(work, t)
+				r.Execute(work, t)
 			}
 		}()
 	}

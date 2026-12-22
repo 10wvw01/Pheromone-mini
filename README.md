@@ -10,6 +10,14 @@
 
 示例的来源 Actor 在 source 创建 SessionDataA。worker 有较高的资源配额，正常时优先执行 TaskA，把载荷转成大写，写入 ResultDataB。Node 在本进程执行 NewResultNotify。Gob 消息和附带引用按来源 ProcessID 返回 source，OnMessage 读取结果并校验会话和计算值。Linux PID 仅用于诊断。
 
+## 目录布局
+
+- `internal/` 只放正式框架代码，包括应用配置、Node、Runtime、资源策略和平台适配。
+- `mock/datapool/`、`mock/ipc/` 和 `mock/datasdk/` 分别放 V1.5.0 的简易数据池、通信协议实现和 SDK 客户端及绑定。样机仍执行 memfd 读写、UDS 收发与序列化。
+- `pkg/taskapi/` 保留用户 ABI 和 Put/Get 入口，`pkg/contract/` 保留调度契约。
+- `tests/` 按模块存放 Go 测试，`tests/runtime/testdata/` 存放插件夹具，`tests/e2e/v150/` 存放跨 Pod、故障、稳定性和归档复核脚本。
+- `scripts/v150/` 存放构建和部署脚本，`test-results/v1.5.0/` 存放验收证据。
+
 ## 构建与部署
 
 需要独立的 Linux amd64 单节点 K3s 主机、cgroup v2、Go 1.24.13、CGO、gcc、glibc、静态 /usr/bin/busybox、Python 3 和 sudo。使用区分大小写的文件系统。构建脚本将三个可执行文件及运行库打包为 containerd 可导入的镜像，SO 单独在宿主机发布。
@@ -46,6 +54,8 @@ SDK 由框架注入，仅提供 `Put(obj any) (ObjRef, error)`、`Get(ref *ObjRe
 
 ## 验证
 
+执行 `go test ./tests/...` 运行模块测试，执行 `make test` 检查全仓库及 race。使用 `python3 tests/e2e/v150/verify.py` 离线复核已归档的 V1.5.0 验收数据。
+
 先确认四个 Pod Ready。以下命令只在本地示例 Actor 写入启动指令，业务数据经真实 SDK、Arena 和插件往返。
 
 ```bash
@@ -57,10 +67,10 @@ make e2e
 `make e2e` 每轮重启 worker 并校验挂载、身份、Socket、冷加载和热样本。默认结果在 build/v150-results。以下故障脚本仅适用于隔离验收集群，会重启组件、暂停进程、临时转发 UDS 并丢弃指定 ACK、改变配额和终止 Worker。请按顺序运行，测试期间避免其他业务流量。
 
 ```bash
-sudo env OUT=build/faults /usr/bin/python3 scripts/v150/faults.py
-sudo env OUT=build/resolve /usr/bin/python3 scripts/v150/resolve.py
-sudo env OUT=build/queue /usr/bin/python3 scripts/v150/queue.py
-OUT=build/soak python3 scripts/v150/soak.py >build/memory.csv
+sudo env OUT=build/faults /usr/bin/python3 tests/e2e/v150/faults.py
+sudo env OUT=build/resolve /usr/bin/python3 tests/e2e/v150/resolve.py
+sudo env OUT=build/queue /usr/bin/python3 tests/e2e/v150/queue.py
+OUT=build/soak python3 tests/e2e/v150/soak.py >build/memory.csv
 ```
 
-[冻结设计](docs/v1.5.0/README.md) · [迁移追踪](docs/v1.5.0/implementation.md) · [本次实测与边界](test-results/v1.5.0/REPORT.md)。历史 HTTP、MinIO 和单 Pod 脚本仅供对应旧版本复核，V1.5.0 入口为 Makefile 和 scripts/v150。
+[冻结设计](docs/v1.5.0/README.md) · [迁移追踪](docs/v1.5.0/implementation.md) · [本次实测与边界](test-results/v1.5.0/REPORT.md)。历史 HTTP、MinIO 和单 Pod 脚本仅供对应旧版本复核，V1.5.0 入口为 Makefile、scripts/v150 和 tests/e2e/v150。

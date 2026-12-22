@@ -118,11 +118,11 @@ type IPCError struct {
 |---|---|
 | IPC Envelope | JSON |
 | 控制 DTO | JSON |
-| Event/Task/Resource/Status | JSON DTO |
-| Put 业务对象 | SDK JSON 序列化后的 []byte |
-| Get 业务对象 | Data Pool 返回的 []byte，由 SDK JSON 反序列化 |
-| Message.Msg | Gob 字节，放入 Message Wire DTO |
-| ObjRef/PID | JSON 逻辑字段 |
+| Event/Task/Resource/Status | JSON DTO；Event/Task 携带 ObjRef 引用，不携带业务对象字节 |
+| Put 业务对象 | SDK JSON 序列化后的 []byte；在 JSON DTO 中作为 Base64 字节串传输 |
+| Get 业务对象 | Data Pool 返回的 []byte；在 JSON DTO 中作为 Base64 字节串传输，由 SDK JSON 反序列化 |
+| Message.Msg | Gob 编码后的消息内容字节，放入 Message Wire DTO；经 JSON DTO 传输时 []byte 编码为 Base64 |
+| ObjRef/PID | JSON 逻辑字段；ObjRef 是 Data Pool 对象的逻辑引用，不包含数据字节、Arena Offset 或进程指针 |
 
 JSON 中的 []byte 按标准 Base64 表示。禁止使用 Gob 传输 Task/Event/Resource 等控制协议；Gob 仅用于 Message.Msg 动态业务类型。
 
@@ -225,7 +225,7 @@ type EventDTO struct {
 }
 ```
 
-EventDTO 是 Wire 结构，不能包含 Go 指针。传输后接收端重建为逻辑 Event。EventKey 由 AppName、PoolEpoch 和当前唯一 ObjRef.ID 组成；EventDTO 中的 AppName、PoolEpoch 与 EventKey 对应字段必须一致，且 EventKey.ObjRefID 必须等于当前唯一 ObjRef.ID。
+EventDTO 是 Wire 结构，不能包含 Go 指针。传输后接收端重建为逻辑 Event。Event 通知只携带事件元数据和 ObjRef，不携带业务对象 Data 字节。EventKey 由 AppName、PoolEpoch 和当前唯一 ObjRef.ID 组成；EventDTO 中的 AppName、PoolEpoch 与 EventKey 对应字段必须一致，且 EventKey.ObjRefID 必须等于当前唯一 ObjRef.ID。
 
 ### 6.4 TaskEnvelope
 

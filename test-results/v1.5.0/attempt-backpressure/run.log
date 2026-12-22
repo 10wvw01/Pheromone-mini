@@ -1,0 +1,16 @@
+Waiting for deployment "worker" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "worker" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "worker" rollout to finish: 0 out of 1 new replicas have been updated...
+Waiting for deployment "worker" rollout to finish: 0 of 1 updated replicas are available...
+deployment "worker" successfully rolled out
+
+cold1 1
+warmup1 50
+Traceback (most recent call last):
+  File "/home/ubuntu/codes/pm150/scripts/v150/e2e.py", line 141, in <module>
+    run(f"{phase}{i}", count, path/phase)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/ubuntu/codes/pm150/scripts/v150/e2e.py", line 88, in run
+    assert list(map(int, sessions)) == list(range(count)), (name, len(sessions))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('hot1', 1)

@@ -1,0 +1,33 @@
+uid=15000 gid=15000 groups=15000
+/proc/1/fd:
+total 0
+lrwx------    1 15000    15000           64 Dec 22 18:48 0 -> /dev/null
+l-wx------    1 15000    15000           64 Dec 22 18:48 1 -> pipe:[27100256]
+l-wx------    1 15000    15000           64 Dec 22 18:48 2 -> pipe:[27100257]
+lrwx------    1 15000    15000           64 Dec 22 18:48 3 -> socket:[27100512]
+lrwx------    1 15000    15000           64 Dec 22 18:48 4 -> anon_inode:[eventpoll]
+lrwx------    1 15000    15000           64 Dec 22 18:48 5 -> anon_inode:[eventfd]
+lrwx------    1 15000    15000           64 Dec 22 18:48 6 -> socket:[27100520]
+
+/run/pheromone/ipc:
+total 0
+srw-rw----    1 15000    15000            0 Dec 22 18:48 datapool.sock
+srw-rw----    1 15000    15000            0 Dec 22 18:48 node.sock
+drwxrwx---    2 15000    15000           80 Dec 22 18:49 runtime
+
+/run/pheromone/ipc/runtime:
+total 0
+srw-rw----    1 15000    15000            0 Dec 22 18:48 source.sock
+srw-rw----    1 15000    15000            0 Dec 22 18:49 worker.sock
+tmpfs /run/pheromone/ipc tmpfs rw,relatime,size=374776k,mode=755,inode64 0 0
+/dev/vda2 /opt/pheromone/so ext4 ro,relatime 0 0
+/dev/vda2 /opt/pheromone/config/app.json ext4 ro,relatime 0 0
+Num       RefCount Protocol Flags    Type St Inode Path
+0000000000000000: 00000002 00000000 00010000 0001 01 27100512 /run/pheromone/ipc/node.sock
+0000000000000000: 00000003 00000000 00000000 0001 03 27100521 /run/pheromone/ipc/datapool.sock
+0000000000000000: 00000003 00000000 00000000 0001 03 27100520
+9383936
+  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode                                                     
+  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+5f1ee228dd2859c2827ad36d0f76a5f0f15566a80acd619ade143625ef20e5f0  /opt/pheromone/config/app.json
+a0d81a93587923af43af430fd9b16cce6580f27208b93b0e032e45dc1de5b315  /opt/pheromone/so/libvoicetask.so

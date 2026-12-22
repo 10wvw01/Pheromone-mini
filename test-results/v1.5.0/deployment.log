@@ -1,0 +1,24 @@
+bash scripts/v150/build.sh
+build/pheromone-mini.tar bebfd9f17d099c7c96985d88481198ccbba9830721a11c338ae6c29e7bc5c81a
+bash scripts/v150/deploy.sh
+docker.io/library/pheromone mini:v1.5.0 	saved	
+application/vnd.docker.distribution.manifest.v2+json sha256:00d26b2655ded6faf65a9378cb0aaaae3d5a2c25668eefa6c512464f82040f81
+Importing	elapsed: 0.4 s	total:   0.0 B	(0.0 B/s)	
+namespace/pheromone-v150 configured
+deployment.apps "node" deleted
+deployment.apps "pool" deleted
+deployment.apps "source" deleted
+deployment.apps "worker" deleted
+deployment.apps/pool created
+deployment.apps/node created
+deployment.apps/source created
+deployment.apps/worker created
+deployment.apps/node condition met
+deployment.apps/pool condition met
+deployment.apps/source condition met
+deployment.apps/worker condition met
+NAME                      READY   STATUS    RESTARTS   AGE   IP           NODE    NOMINATED NODE   READINESS GATES
+node-7998cdff9c-rbnvb     1/1     Running   0          2s    10.42.0.12   pm150   <none>           <none>
+pool-85f7488d96-k8hdr     1/1     Running   0          2s    10.42.0.11   pm150   <none>           <none>
+source-8489d596b5-6pbpw   1/1     Running   0          2s    10.42.0.13   pm150   <none>           <none>
+worker-5497448fcd-pvhzh   1/1     Running   0          1s    10.42.0.14   pm150   <none>           <none>

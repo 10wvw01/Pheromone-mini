@@ -159,6 +159,11 @@ func TestRealPluginDispatchAndResolve(t *testing.T) {
 			if e = ipc.Call(ctx, s, sock, ipc.Request("TASK_DISPATCH", r.App, ipc.Task(conflict)), &x); e != nil || x.Reason != "TASK_ID_CONFLICT" {
 				t.Fatal(x, e)
 			}
+			overflow := task
+			overflow.TaskID = c.ID()
+			if e = ipc.Call(ctx, s, sock, ipc.Request("TASK_DISPATCH", r.App, ipc.Task(overflow)), &x); e != nil || x.Accepted || x.Reason != "QUEUE_FULL" {
+				t.Fatal(x, e)
+			}
 			claimed, _ := r.Manager.Claim(ctx, 0)
 			r.execute(ctx, claimed)
 			if e = resolve(); e != nil || !x.Done() || x.Reason != tc.reason || (tc.reason == "") != (x.State == "SUCCEEDED") {

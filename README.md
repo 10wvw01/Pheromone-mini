@@ -1,35 +1,66 @@
-# Pheromone-mini · Node Scheduler V1.4.1
+# Pheromone-mini V1.5.0
 
-单节点 Go 样机。数据提交后向固定主题 `data.written` 发布通知。Scheduler 按 Bucket 和 Key 精确匹配 BY_NAME，未命中才按 Bucket 匹配 IMMEDIATE。每个目标独立准入、调度、入队、执行和结算。末端写入也会发布，请把 IMMEDIATE 的输出放在无触发规则的独立桶。
+单节点 Linux 数据驱动调度样机。一次 `Put` 生成一个 ObjRef 和一个 Event。Node 先核对 App，再逐条比较 Category 和 Type，构建 Task 或 Message。所有 Pod 间业务和控制通信均走 HostPath 上的 UDS Stream。
 
-|进程入口|职责|
-|---|---|
-|cmd/node-scheduler|App 和制品注册、恢复、统一订阅、触发、资源账本、评分、下发和状态|
-|cmd/business-runtime|资源采集、控制池、队列、执行池、真实 Go 插件和 Data SDK|
-|cmd/mock-data-pool|提交、读取、发布和会话清理|
-|cmd/mock-event-bus|有界分发和订阅握手|
+|部署|职责|只读输入|
+|---|---|---|
+|pool|独占 memfd + MAP_SHARED Arena、First Fit 分配、对象索引、单槽通知、Owner 和 TTL|app.json|
+|node|装载配置、校验插件、构建消息、调度 Task、结算和路由|app.json、so/|
+|source、worker|两个独立 Business Runtime，均含 Worker 和进程内 Actor Adapter|so/|
 
-核心代码在 internal/node、runtime、mock 和 resource，通信在 internal/communication 和 adapter，基础设施在 internal/platform，协议与 ABI 在 pkg/contract 和 pkg/taskapi。Go 1.24.13、Linux amd64、CGO、gcc。插件与 Runtime 须同工具链、源码和构建参数。
+示例的来源 Actor 在 source 创建 SessionDataA。worker 有较高的资源配额，正常时优先执行 TaskA，把载荷转成大写，写入 ResultDataB。Node 在本进程执行 NewResultNotify。Gob 消息和附带引用按来源 ProcessID 返回 source，OnMessage 读取结果并校验会话和计算值。Linux PID 仅用于诊断。
 
-## 本机实测入口
+## 构建与部署
 
-在独立 Linux systemd 主机设置 MINIO_BIN 和 MC_BIN 为可执行文件绝对路径，需要 cgroup v2 与 systemd-run 权限。
+需要独立的 Linux amd64 单节点 K3s 主机、cgroup v2、Go 1.24.13、CGO、gcc、glibc、静态 /usr/bin/busybox、Python 3 和 sudo。使用区分大小写的文件系统。构建脚本将三个可执行文件及运行库打包为 containerd 可导入的镜像，SO 单独在宿主机发布。
 
 ```bash
-export NS_HOME="$(mktemp -d)"
-make check-env build verify
-scripts/local.sh start
-make register
-make e2e
-scripts/local.sh stop
+go version
+sudo k3s kubectl get nodes
+make test
+make deploy
+sudo k3s kubectl -n pheromone-v150 get pods -o wide
 ```
 
-register.sh 先向 POST /v1/artifacts 上传 task-abi-v2、v1.4.1 的 SO，再将 examples/{single_test,dual_test,long}/app.json 提交到 POST /v1/apps。GET /v1/apps 和 GET /v1/apps/{app} 查询。long 用于小规模准入检查。
+`make deploy` 在本机导入 pheromone-mini:v1.5.0，停止 pheromone-v150 中带 app=pheromone-mini 标签的旧 Deployment，再安装配置和 SO 并重建四个 Pod。每次重部署会丢弃内存状态。默认选取单节点集群的首个 hostname，可用 NODE_NAME 显式指定本机标签。集群需已有可用的 Pod sandbox 镜像。部署无业务 Service、PVC、MinIO、hostIPC、hostNetwork 或特权容器。
 
-## Kubernetes 和复核
+- 宿主机配置为 `/srv/pheromone-mini/v1.5.0/app.json`，插件目录为同级 `so/`。
+- `/run/pheromone-mini/v1.5.0/ipc` 映射为 `/run/pheromone/ipc`，UID/GID 15000，目录 0770，Socket 0660。仅允许互信的进程使用此目录。
+- 固定配置见 [Kubernetes 清单](deploy/kubernetes/v150.yaml)。Runtime 必须有 CPU 与内存上限才能采样。部署默认 2 Worker、32 个队列位置、100 ms 上报、200 ms 新鲜度，调度预留 100m CPU 和 128 MiB。
+- [启动参数](internal/platform/config/service.go)使用字节数和 Go duration。Arena 默认 512 MiB，单对象 16 MiB，控制帧 1 MiB，总帧上限 24 MiB。默认保留 5 分钟，验收清单缩短为 30 秒。Get 刷新保留期。节点或进程退出可能丢失未完成工作，数据池重启后旧引用失效。
+- 摘要不匹配时 Node 不就绪。变更配置或 SO 后整批重建、重启。仅加载受信任的 Go 插件，插件与宿主进程共享权限。
 
-沿用[单 Pod 部署步骤](docs/v1.4/deployment-guide.md)，使用独立 pheromone-v141、owner=pheromone-mini-v141、pheromone-mini:v1.4.1 和全新存储。四进程和插件整批构建，IPC 为 snake_case。轮询按 App、SO、函数隔离。事件默认上限 128、Worker 8，下发并发 4，HTTP Dispatch 100ms，接收截止 500ms，队列 32。见[参数和限制](docs/v1.4.1/implementation-decisions.md)。
+## 用户开发
 
-运行 `OUT=/tmp/new-run scripts/k8s-samples.sh hot`，TC-01 和 TC-02 各三轮，每轮 50 次预热和 500 次正式采样。使用 `scripts/verify-v141.sh` 离线核验[归档](test-results/v1.4.1)，包含独立功能测试和逐轮时钟证据。原版 `scripts/verify-v14.sh` 从 Git 读取基线工具复算历史数据。
+以 [app.json](examples/v150/app.json)、[公共类型](examples/v150/business/types.go)、[插件](examples/v150/plugin/main.go) 和 [Actor](examples/v150/business/actor.go) 为例。使用同一模块的 `triggerEngine/pkg/taskapi`。在 objects 登记具名结构体和触发事件，在 functions 声明 task 触发器及资源需求，在 messages 声明 actor 触发器和 attach_objs。SO 只用文件名。业务函数与消息构造器必须导出且名称全局唯一。
 
-[设计入口](docs/V1.4.1/index.html) · [源码复核](docs/v1.4.1/code-review.md) · [架构](docs/v1.4.1/architecture-review.md) · [追踪](docs/v1.4.1/implementation-traceability.md) · [验收](docs/v1.4.1/acceptance-report.md) · [性能](docs/v1.4.1/performance-report.md)。检出需区分路径大小写。
+```go
+func TaskA(t taskapi.Task, sdk *taskapi.DataSDK) error
+func NewResultNotify(ev taskapi.Event, sdk *taskapi.DataSDK) (any, error)
+func (a *Actor) OnMessage(m taskapi.Message)
+```
+
+SDK 由框架注入，仅提供 `Put(obj any) (ObjRef, error)`、`Get(ref *ObjRef, dst any) error`。Put 接收具名结构体或它的非空指针。Get 需要同名结构体的非空指针。对象为 JSON，Gob 仅用于动态消息值。消息类型在两端导入的公共包 init 中注册。替换示例 Actor 时，在 cmd/business-runtime 中绑定相应业务处理器并同步编译。插件与主程序须使用相同工具链、依赖、CGO 和构建参数。
+
+若 errors.As 匹配 *taskapi.NotifyError，引用有效，通知结果未知，禁止重投。只有收到明确的 EVENT_BACKPRESSURE 且引用为空时，示例才有限退避后再次请求。Event ACK 表示工作项已完成构建、Retain 和暂存。Task 最终状态独立结算，Dispatch 结果未知时向原目标 Resolve。Message 允许按同一 MessageID 重试。系统不承诺 exactly-once。
+
+## 验证
+
+先确认四个 Pod Ready。以下命令只在本地示例 Actor 写入启动指令，业务数据经真实 SDK、Arena 和插件往返。
+
+```bash
+sudo k3s kubectl -n pheromone-v150 exec deploy/source -- /bin/busybox sh -c 'echo smoke 1 >/tmp/run'
+sudo k3s kubectl -n pheromone-v150 logs deploy/source --tail=10
+make e2e
+```
+
+`make e2e` 每轮重启 worker 并校验挂载、身份、Socket、冷加载和热样本。默认结果在 build/v150-results。以下故障脚本仅适用于隔离验收集群，会重启组件、暂停进程、临时转发 UDS 并丢弃指定 ACK、改变配额和终止 Worker。请按顺序运行，测试期间避免其他业务流量。
+
+```bash
+sudo env OUT=build/faults /usr/bin/python3 scripts/v150/faults.py
+sudo env OUT=build/resolve /usr/bin/python3 scripts/v150/resolve.py
+sudo env OUT=build/queue /usr/bin/python3 scripts/v150/queue.py
+OUT=build/soak python3 scripts/v150/soak.py >build/memory.csv
+```
+
+[冻结设计](docs/v1.5.0/README.md) · [迁移追踪](docs/v1.5.0/implementation.md) · [本次实测与边界](test-results/v1.5.0/REPORT.md)。历史 HTTP、MinIO 和单 Pod 脚本仅供对应旧版本复核，V1.5.0 入口为 Makefile 和 scripts/v150。

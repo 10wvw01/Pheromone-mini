@@ -1,0 +1,945 @@
+?   	triggerEngine/cmd/business-runtime	[no test files]
+?   	triggerEngine/cmd/data-pool	[no test files]
+?   	triggerEngine/cmd/node-scheduler	[no test files]
+?   	triggerEngine/examples/v150/business	[no test files]
+?   	triggerEngine/examples/v150/plugin	[no test files]
+=== RUN   TestConfig
+=== RUN   TestConfig/valid
+=== RUN   TestConfig/unknown
+=== RUN   TestConfig/trailing
+=== RUN   TestConfig/duplicate
+=== RUN   TestConfig/category
+=== RUN   TestConfig/wrongTask
+=== RUN   TestConfig/wrongMessage
+=== RUN   TestConfig/unexported
+=== RUN   TestConfig/escape
+=== RUN   TestConfig/resource
+=== RUN   TestConfig/attach
+=== RUN   TestConfig/conflict
+--- PASS: TestConfig (0.03s)
+    --- PASS: TestConfig/valid (0.00s)
+    --- PASS: TestConfig/unknown (0.00s)
+    --- PASS: TestConfig/trailing (0.00s)
+    --- PASS: TestConfig/duplicate (0.00s)
+    --- PASS: TestConfig/category (0.00s)
+    --- PASS: TestConfig/wrongTask (0.00s)
+    --- PASS: TestConfig/wrongMessage (0.00s)
+    --- PASS: TestConfig/unexported (0.00s)
+    --- PASS: TestConfig/escape (0.00s)
+    --- PASS: TestConfig/resource (0.00s)
+    --- PASS: TestConfig/attach (0.00s)
+    --- PASS: TestConfig/conflict (0.00s)
+PASS
+ok  	triggerEngine/internal/app	1.044s
+?   	triggerEngine/internal/binding	[no test files]
+=== RUN   TestFraming
+2026/12/23 02:52:34 v1.5.0 commit=dev go1.24.13 linux/amd64 {Limits:{MaxInflightEvents:1 WorkerCount:1 MaxInflightDispatch:4 QueueCapacity:32 DispatchTimeout:100ms AcceptDeadline:500ms} App:/opt/pheromone/config/app.json SO:/opt/pheromone/so Dir:/run/pheromone/ipc Pool:/run/pheromone/ipc/datapool.sock Node:/run/pheromone/ipc/node.sock Runtime:/run/pheromone/ipc/runtime/runtime-001.sock ID:runtime-001 Control:1048576 Frame:25165824 Object:16777216 Capacity:536870912 Workers:2 Tasks:128 Messages:128 Retries:3 Connections:64 RPC:3s Event:500ms Message:1s TTL:5m0s Reap:1s SDK:3s Dedup:10m0s}
+--- PASS: TestFraming (0.00s)
+=== RUN   TestRPC
+2026/12/23 02:52:34 v1.5.0 commit=dev go1.24.13 linux/amd64 {Limits:{MaxInflightEvents:1 WorkerCount:1 MaxInflightDispatch:4 QueueCapacity:32 DispatchTimeout:100ms AcceptDeadline:500ms} App:/opt/pheromone/config/app.json SO:/opt/pheromone/so Dir:/run/pheromone/ipc Pool:/run/pheromone/ipc/datapool.sock Node:/run/pheromone/ipc/node.sock Runtime:/run/pheromone/ipc/runtime/runtime-001.sock ID:runtime-001 Control:1048576 Frame:25165824 Object:16777216 Capacity:536870912 Workers:2 Tasks:128 Messages:128 Retries:3 Connections:64 RPC:3s Event:500ms Message:1s TTL:5m0s Reap:1s SDK:3s Dedup:10m0s}
+2026/12/23 02:52:34 listen=/tmp/TestRPC771149426/001/sock mode=0660
+2026/12/23 02:52:34 UNSUPPORTED_VERSION
+2026/12/23 02:52:34 write unix /tmp/TestRPC771149426/001/sock->@: write: broken pipe
+--- PASS: TestRPC (0.10s)
+PASS
+ok  	triggerEngine/internal/communication/ipc	1.126s
+=== RUN   TestAllocatorOwners
+--- PASS: TestAllocatorOwners (0.01s)
+=== RUN   TestConcurrentLifecycle
+--- PASS: TestConcurrentLifecycle (0.05s)
+=== RUN   TestSubscriptionAndSDK
+2026/12/23 02:52:35 v1.5.0 commit=dev go1.24.13 linux/amd64 {Limits:{MaxInflightEvents:1 WorkerCount:1 MaxInflightDispatch:4 QueueCapacity:32 DispatchTimeout:100ms AcceptDeadline:500ms} App:/opt/pheromone/config/app.json SO:/opt/pheromone/so Dir:/run/pheromone/ipc Pool:/run/pheromone/ipc/datapool.sock Node:/run/pheromone/ipc/node.sock Runtime:/run/pheromone/ipc/runtime/runtime-001.sock ID:runtime-001 Control:1048576 Frame:25165824 Object:16777216 Capacity:536870912 Workers:2 Tasks:128 Messages:128 Retries:3 Connections:64 RPC:3s Event:500ms Message:1s TTL:5m0s Reap:1s SDK:3s Dedup:10m0s}
+2026/12/23 02:52:35 pool_epoch=a3569de5b83b626269bef6c5c5d464de config_sha256=sha
+2026/12/23 02:52:35 listen=/tmp/TestSubscriptionAndSDK91192027/001/dp mode=0660
+2026/12/23 02:52:35 type=PUT_OBJECT err=OBJECT_TYPE_NOT_REGISTERED
+2026/12/23 02:52:35 metric=store ns=17146 ref=a3569de5b83b626269bef6c5c5d464dead5d7f4b56acb64946cdcd15a9a86843
+metric=build ns=541 ref=a3569de5b83b626269bef6c5c5d464dead5d7f4b56acb64946cdcd15a9a86843
+metric=notify ns=2579 ref=a3569de5b83b626269bef6c5c5d464dead5d7f4b56acb64946cdcd15a9a86843 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=588700 ref=a3569de5b83b626269bef6c5c5d464dead5d7f4b56acb64946cdcd15a9a86843
+2026/12/23 02:52:35 metric=get ns=504959 ref=a3569de5b83b626269bef6c5c5d464dead5d7f4b56acb64946cdcd15a9a86843
+2026/12/23 02:52:35 type=GET_OBJECT err=APP_SCOPE_MISMATCH
+2026/12/23 02:52:35 type=SUBSCRIBE_EVENTS err=APP_CONFIG_MISMATCH
+2026/12/23 02:52:35 type=PUT_OBJECT err=EVENT_BACKPRESSURE
+2026/12/23 02:52:35 metric=store ns=9669 ref=a3569de5b83b626269bef6c5c5d464de057e684a131e3ace99eacff3206d790c
+metric=build ns=421 ref=a3569de5b83b626269bef6c5c5d464de057e684a131e3ace99eacff3206d790c
+metric=notify ns=121142420 ref=a3569de5b83b626269bef6c5c5d464de057e684a131e3ace99eacff3206d790c ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=122016721 ref=a3569de5b83b626269bef6c5c5d464de057e684a131e3ace99eacff3206d790c
+2026/12/23 02:52:35 metric=get ns=577481 ref=a3569de5b83b626269bef6c5c5d464de057e684a131e3ace99eacff3206d790c
+2026/12/23 02:52:35 metric=store ns=11739 ref=a3569de5b83b626269bef6c5c5d464de4292615ef7840306e947daaeecc45a7e
+metric=build ns=610 ref=a3569de5b83b626269bef6c5c5d464de4292615ef7840306e947daaeecc45a7e
+metric=notify ns=450614 ref=a3569de5b83b626269bef6c5c5d464de4292615ef7840306e947daaeecc45a7e ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=1287678 ref=a3569de5b83b626269bef6c5c5d464de4292615ef7840306e947daaeecc45a7e
+2026/12/23 02:52:35 metric=get ns=612437 ref=a3569de5b83b626269bef6c5c5d464de4292615ef7840306e947daaeecc45a7e
+2026/12/23 02:52:35 metric=store ns=10149 ref=a3569de5b83b626269bef6c5c5d464de8369793c4a5bf6cbc5f4b80e620c6157
+metric=build ns=520 ref=a3569de5b83b626269bef6c5c5d464de8369793c4a5bf6cbc5f4b80e620c6157
+metric=notify ns=420937 ref=a3569de5b83b626269bef6c5c5d464de8369793c4a5bf6cbc5f4b80e620c6157 ack=true
+2026/12/23 02:52:35 metric=put ns=1122205 ref=a3569de5b83b626269bef6c5c5d464de8369793c4a5bf6cbc5f4b80e620c6157
+2026/12/23 02:52:35 metric=get ns=600179 ref=a3569de5b83b626269bef6c5c5d464de8369793c4a5bf6cbc5f4b80e620c6157
+--- PASS: TestSubscriptionAndSDK (0.13s)
+=== RUN   TestConcurrentPutGet
+2026/12/23 02:52:35 v1.5.0 commit=dev go1.24.13 linux/amd64 {Limits:{MaxInflightEvents:1 WorkerCount:1 MaxInflightDispatch:4 QueueCapacity:32 DispatchTimeout:100ms AcceptDeadline:500ms} App:/opt/pheromone/config/app.json SO:/opt/pheromone/so Dir:/run/pheromone/ipc Pool:/run/pheromone/ipc/datapool.sock Node:/run/pheromone/ipc/node.sock Runtime:/run/pheromone/ipc/runtime/runtime-001.sock ID:runtime-001 Control:1048576 Frame:25165824 Object:16777216 Capacity:536870912 Workers:2 Tasks:128 Messages:128 Retries:3 Connections:64 RPC:3s Event:500ms Message:1s TTL:5m0s Reap:1s SDK:3s Dedup:10m0s}
+2026/12/23 02:52:35 pool_epoch=59b1b2bf5231eab9bc313c14bc8f8137 config_sha256=
+2026/12/23 02:52:35 listen=/tmp/TestConcurrentPutGet2971405325/001/dp mode=0660
+2026/12/23 02:52:35 metric=store ns=16217 ref=59b1b2bf5231eab9bc313c14bc8f813772da73e4371b3ac3976f1a11a8ec574d
+metric=build ns=589 ref=59b1b2bf5231eab9bc313c14bc8f813772da73e4371b3ac3976f1a11a8ec574d
+metric=notify ns=1259 ref=59b1b2bf5231eab9bc313c14bc8f813772da73e4371b3ac3976f1a11a8ec574d ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=11809 ref=59b1b2bf5231eab9bc313c14bc8f81371178434de3277d0cc6b2e6589864fbc8
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f81371178434de3277d0cc6b2e6589864fbc8
+metric=notify ns=989 ref=59b1b2bf5231eab9bc313c14bc8f81371178434de3277d0cc6b2e6589864fbc8 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=14199 ref=59b1b2bf5231eab9bc313c14bc8f8137d74fee7b8f0c8626f7738af5bd81d1bd
+metric=build ns=470 ref=59b1b2bf5231eab9bc313c14bc8f8137d74fee7b8f0c8626f7738af5bd81d1bd
+metric=notify ns=960 ref=59b1b2bf5231eab9bc313c14bc8f8137d74fee7b8f0c8626f7738af5bd81d1bd ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=11839 ref=59b1b2bf5231eab9bc313c14bc8f8137244ae518c2ae7b42608a2cb53f318b7a
+metric=build ns=480 ref=59b1b2bf5231eab9bc313c14bc8f8137244ae518c2ae7b42608a2cb53f318b7a
+metric=notify ns=1040 ref=59b1b2bf5231eab9bc313c14bc8f8137244ae518c2ae7b42608a2cb53f318b7a ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6593793 ref=59b1b2bf5231eab9bc313c14bc8f813772da73e4371b3ac3976f1a11a8ec574d
+2026/12/23 02:52:35 metric=put ns=9424042 ref=59b1b2bf5231eab9bc313c14bc8f81371178434de3277d0cc6b2e6589864fbc8
+2026/12/23 02:52:35 metric=store ns=12340 ref=59b1b2bf5231eab9bc313c14bc8f81376a3706ea311cbea512f1abca03dcd682
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f81376a3706ea311cbea512f1abca03dcd682
+metric=notify ns=1099 ref=59b1b2bf5231eab9bc313c14bc8f81376a3706ea311cbea512f1abca03dcd682 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=13938 ref=59b1b2bf5231eab9bc313c14bc8f8137a5b4949b478b5cdc6c3a5d6e469d289a
+metric=build ns=420 ref=59b1b2bf5231eab9bc313c14bc8f8137a5b4949b478b5cdc6c3a5d6e469d289a
+metric=notify ns=900 ref=59b1b2bf5231eab9bc313c14bc8f8137a5b4949b478b5cdc6c3a5d6e469d289a ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=10625330 ref=59b1b2bf5231eab9bc313c14bc8f8137a5b4949b478b5cdc6c3a5d6e469d289a
+2026/12/23 02:52:35 metric=get ns=3493671 ref=59b1b2bf5231eab9bc313c14bc8f813772da73e4371b3ac3976f1a11a8ec574d
+2026/12/23 02:52:35 metric=put ns=13243492 ref=59b1b2bf5231eab9bc313c14bc8f81376a3706ea311cbea512f1abca03dcd682
+2026/12/23 02:52:35 metric=store ns=13189 ref=59b1b2bf5231eab9bc313c14bc8f8137be495c75379f23cfed21dab1b6e720cb
+metric=build ns=420 ref=59b1b2bf5231eab9bc313c14bc8f8137be495c75379f23cfed21dab1b6e720cb
+metric=notify ns=979 ref=59b1b2bf5231eab9bc313c14bc8f8137be495c75379f23cfed21dab1b6e720cb ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=13569 ref=59b1b2bf5231eab9bc313c14bc8f813797a09a45b27f1e866214e63df4909a51
+metric=build ns=420 ref=59b1b2bf5231eab9bc313c14bc8f813797a09a45b27f1e866214e63df4909a51
+metric=notify ns=1000 ref=59b1b2bf5231eab9bc313c14bc8f813797a09a45b27f1e866214e63df4909a51 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=11008 ref=59b1b2bf5231eab9bc313c14bc8f813796ab2d010cf173efa7bb27ba0d38d0db
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f813796ab2d010cf173efa7bb27ba0d38d0db
+metric=notify ns=929 ref=59b1b2bf5231eab9bc313c14bc8f813796ab2d010cf173efa7bb27ba0d38d0db ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=13146411 ref=59b1b2bf5231eab9bc313c14bc8f8137244ae518c2ae7b42608a2cb53f318b7a
+2026/12/23 02:52:35 metric=put ns=11157485 ref=59b1b2bf5231eab9bc313c14bc8f8137d74fee7b8f0c8626f7738af5bd81d1bd
+2026/12/23 02:52:35 metric=store ns=15198 ref=59b1b2bf5231eab9bc313c14bc8f81375b71d7e3bc7a375317c44364ffa19382
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f81375b71d7e3bc7a375317c44364ffa19382
+metric=notify ns=1070 ref=59b1b2bf5231eab9bc313c14bc8f81375b71d7e3bc7a375317c44364ffa19382 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=8772740 ref=59b1b2bf5231eab9bc313c14bc8f813796ab2d010cf173efa7bb27ba0d38d0db
+2026/12/23 02:52:35 metric=store ns=14669 ref=59b1b2bf5231eab9bc313c14bc8f81374fefdb3a15284024273047aac30bb7b5
+metric=build ns=410 ref=59b1b2bf5231eab9bc313c14bc8f81374fefdb3a15284024273047aac30bb7b5
+metric=notify ns=920 ref=59b1b2bf5231eab9bc313c14bc8f81374fefdb3a15284024273047aac30bb7b5 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=11599 ref=59b1b2bf5231eab9bc313c14bc8f8137a0c791abd641a9976ab7a33911b30746
+metric=build ns=440 ref=59b1b2bf5231eab9bc313c14bc8f8137a0c791abd641a9976ab7a33911b30746
+metric=notify ns=910 ref=59b1b2bf5231eab9bc313c14bc8f8137a0c791abd641a9976ab7a33911b30746 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=9067819 ref=59b1b2bf5231eab9bc313c14bc8f8137a0c791abd641a9976ab7a33911b30746
+2026/12/23 02:52:35 metric=put ns=11781441 ref=59b1b2bf5231eab9bc313c14bc8f813797a09a45b27f1e866214e63df4909a51
+2026/12/23 02:52:35 metric=put ns=10171597 ref=59b1b2bf5231eab9bc313c14bc8f81374fefdb3a15284024273047aac30bb7b5
+2026/12/23 02:52:35 metric=put ns=14171996 ref=59b1b2bf5231eab9bc313c14bc8f81375b71d7e3bc7a375317c44364ffa19382
+2026/12/23 02:52:35 metric=put ns=13843710 ref=59b1b2bf5231eab9bc313c14bc8f8137be495c75379f23cfed21dab1b6e720cb
+2026/12/23 02:52:35 metric=get ns=1334322 ref=59b1b2bf5231eab9bc313c14bc8f81375b71d7e3bc7a375317c44364ffa19382
+2026/12/23 02:52:35 metric=get ns=2237170 ref=59b1b2bf5231eab9bc313c14bc8f81374fefdb3a15284024273047aac30bb7b5
+2026/12/23 02:52:35 metric=store ns=14918 ref=59b1b2bf5231eab9bc313c14bc8f8137b2de865fd359b4b8f5457de9d2d26cea
+metric=build ns=560 ref=59b1b2bf5231eab9bc313c14bc8f8137b2de865fd359b4b8f5457de9d2d26cea
+metric=notify ns=1100 ref=59b1b2bf5231eab9bc313c14bc8f8137b2de865fd359b4b8f5457de9d2d26cea ack=false
+2026/12/23 02:52:35 metric=get ns=10745726 ref=59b1b2bf5231eab9bc313c14bc8f81371178434de3277d0cc6b2e6589864fbc8
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=11818 ref=59b1b2bf5231eab9bc313c14bc8f81370cc1f2d2a45f4aff627dd843b87c84ba
+metric=build ns=510 ref=59b1b2bf5231eab9bc313c14bc8f81370cc1f2d2a45f4aff627dd843b87c84ba
+metric=notify ns=1009 ref=59b1b2bf5231eab9bc313c14bc8f81370cc1f2d2a45f4aff627dd843b87c84ba ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=15188 ref=59b1b2bf5231eab9bc313c14bc8f813742bb45771cdab5d403714e2800937958
+metric=build ns=440 ref=59b1b2bf5231eab9bc313c14bc8f813742bb45771cdab5d403714e2800937958
+metric=notify ns=940 ref=59b1b2bf5231eab9bc313c14bc8f813742bb45771cdab5d403714e2800937958 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=12999 ref=59b1b2bf5231eab9bc313c14bc8f8137492ee18a92c954f489f945b82f04fc5f
+metric=build ns=391 ref=59b1b2bf5231eab9bc313c14bc8f8137492ee18a92c954f489f945b82f04fc5f
+metric=notify ns=830 ref=59b1b2bf5231eab9bc313c14bc8f8137492ee18a92c954f489f945b82f04fc5f ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=5912944 ref=59b1b2bf5231eab9bc313c14bc8f8137be495c75379f23cfed21dab1b6e720cb
+2026/12/23 02:52:35 metric=put ns=5193007 ref=59b1b2bf5231eab9bc313c14bc8f8137492ee18a92c954f489f945b82f04fc5f
+2026/12/23 02:52:35 metric=get ns=7941166 ref=59b1b2bf5231eab9bc313c14bc8f813797a09a45b27f1e866214e63df4909a51
+2026/12/23 02:52:35 metric=get ns=10491063 ref=59b1b2bf5231eab9bc313c14bc8f8137244ae518c2ae7b42608a2cb53f318b7a
+2026/12/23 02:52:35 metric=get ns=9301076 ref=59b1b2bf5231eab9bc313c14bc8f8137a0c791abd641a9976ab7a33911b30746
+2026/12/23 02:52:35 metric=get ns=10545518 ref=59b1b2bf5231eab9bc313c14bc8f813796ab2d010cf173efa7bb27ba0d38d0db
+2026/12/23 02:52:35 metric=store ns=11169 ref=59b1b2bf5231eab9bc313c14bc8f8137825821ab3fddf2769c76b3f419b28b70
+metric=build ns=690 ref=59b1b2bf5231eab9bc313c14bc8f8137825821ab3fddf2769c76b3f419b28b70
+metric=notify ns=1190 ref=59b1b2bf5231eab9bc313c14bc8f8137825821ab3fddf2769c76b3f419b28b70 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=14448278 ref=59b1b2bf5231eab9bc313c14bc8f8137a5b4949b478b5cdc6c3a5d6e469d289a
+2026/12/23 02:52:35 metric=get ns=12224557 ref=59b1b2bf5231eab9bc313c14bc8f8137d74fee7b8f0c8626f7738af5bd81d1bd
+2026/12/23 02:52:35 metric=get ns=14321121 ref=59b1b2bf5231eab9bc313c14bc8f81376a3706ea311cbea512f1abca03dcd682
+2026/12/23 02:52:35 metric=put ns=7293621 ref=59b1b2bf5231eab9bc313c14bc8f813742bb45771cdab5d403714e2800937958
+2026/12/23 02:52:35 metric=put ns=15359914 ref=59b1b2bf5231eab9bc313c14bc8f8137b2de865fd359b4b8f5457de9d2d26cea
+2026/12/23 02:52:35 metric=store ns=12919 ref=59b1b2bf5231eab9bc313c14bc8f81371700f0dabee6a97935e9264e6124570d
+metric=build ns=509 ref=59b1b2bf5231eab9bc313c14bc8f81371700f0dabee6a97935e9264e6124570d
+metric=notify ns=941 ref=59b1b2bf5231eab9bc313c14bc8f81371700f0dabee6a97935e9264e6124570d ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=10169 ref=59b1b2bf5231eab9bc313c14bc8f81377d391617d90ff937935c933b3a3b4a3a
+metric=build ns=350 ref=59b1b2bf5231eab9bc313c14bc8f81377d391617d90ff937935c933b3a3b4a3a
+metric=notify ns=850 ref=59b1b2bf5231eab9bc313c14bc8f81377d391617d90ff937935c933b3a3b4a3a ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9139 ref=59b1b2bf5231eab9bc313c14bc8f813728654ec2c817f62a7e78063a5e4edac7
+metric=build ns=330 ref=59b1b2bf5231eab9bc313c14bc8f813728654ec2c817f62a7e78063a5e4edac7
+metric=notify ns=810 ref=59b1b2bf5231eab9bc313c14bc8f813728654ec2c817f62a7e78063a5e4edac7 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=14649 ref=59b1b2bf5231eab9bc313c14bc8f81371a36ca7a4dae1814aa7ae5f037f7967c
+metric=build ns=420 ref=59b1b2bf5231eab9bc313c14bc8f81371a36ca7a4dae1814aa7ae5f037f7967c
+metric=notify ns=800 ref=59b1b2bf5231eab9bc313c14bc8f81371a36ca7a4dae1814aa7ae5f037f7967c ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=9044082 ref=59b1b2bf5231eab9bc313c14bc8f81370cc1f2d2a45f4aff627dd843b87c84ba
+2026/12/23 02:52:35 metric=put ns=4542603 ref=59b1b2bf5231eab9bc313c14bc8f813728654ec2c817f62a7e78063a5e4edac7
+2026/12/23 02:52:35 metric=put ns=4831076 ref=59b1b2bf5231eab9bc313c14bc8f8137825821ab3fddf2769c76b3f419b28b70
+2026/12/23 02:52:35 metric=put ns=5904474 ref=59b1b2bf5231eab9bc313c14bc8f81377d391617d90ff937935c933b3a3b4a3a
+2026/12/23 02:52:35 metric=put ns=6816661 ref=59b1b2bf5231eab9bc313c14bc8f81371a36ca7a4dae1814aa7ae5f037f7967c
+2026/12/23 02:52:35 metric=get ns=1787297 ref=59b1b2bf5231eab9bc313c14bc8f813728654ec2c817f62a7e78063a5e4edac7
+2026/12/23 02:52:35 metric=store ns=12369 ref=59b1b2bf5231eab9bc313c14bc8f8137f57ae5123e58e27316ff40972402d2ec
+metric=build ns=430 ref=59b1b2bf5231eab9bc313c14bc8f8137f57ae5123e58e27316ff40972402d2ec
+metric=notify ns=1110 ref=59b1b2bf5231eab9bc313c14bc8f8137f57ae5123e58e27316ff40972402d2ec ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=21318 ref=59b1b2bf5231eab9bc313c14bc8f8137ae033ae5ee3cea0dce6b9ec242e494bf
+metric=build ns=390 ref=59b1b2bf5231eab9bc313c14bc8f8137ae033ae5ee3cea0dce6b9ec242e494bf
+metric=notify ns=719 ref=59b1b2bf5231eab9bc313c14bc8f8137ae033ae5ee3cea0dce6b9ec242e494bf ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=8889928 ref=59b1b2bf5231eab9bc313c14bc8f81371700f0dabee6a97935e9264e6124570d
+2026/12/23 02:52:35 metric=store ns=9679 ref=59b1b2bf5231eab9bc313c14bc8f8137d20fcceb679b9b5054d2a087405b1802
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f8137d20fcceb679b9b5054d2a087405b1802
+metric=notify ns=880 ref=59b1b2bf5231eab9bc313c14bc8f8137d20fcceb679b9b5054d2a087405b1802 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=14128 ref=59b1b2bf5231eab9bc313c14bc8f8137a6816b200ccf08cc8b37d22806abab05
+metric=build ns=2300 ref=59b1b2bf5231eab9bc313c14bc8f8137a6816b200ccf08cc8b37d22806abab05
+metric=notify ns=809 ref=59b1b2bf5231eab9bc313c14bc8f8137a6816b200ccf08cc8b37d22806abab05 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=5300247 ref=59b1b2bf5231eab9bc313c14bc8f81370cc1f2d2a45f4aff627dd843b87c84ba
+2026/12/23 02:52:35 metric=store ns=18148 ref=59b1b2bf5231eab9bc313c14bc8f8137e3b12dc50391d6761430be49929eedea
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f8137e3b12dc50391d6761430be49929eedea
+metric=notify ns=980 ref=59b1b2bf5231eab9bc313c14bc8f8137e3b12dc50391d6761430be49929eedea ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=1135813 ref=59b1b2bf5231eab9bc313c14bc8f8137e3b12dc50391d6761430be49929eedea
+2026/12/23 02:52:35 metric=get ns=2783254 ref=59b1b2bf5231eab9bc313c14bc8f81371700f0dabee6a97935e9264e6124570d
+2026/12/23 02:52:35 metric=store ns=9399 ref=59b1b2bf5231eab9bc313c14bc8f81379b4606fcb60d2144ab52217524ddce2d
+metric=build ns=370 ref=59b1b2bf5231eab9bc313c14bc8f81379b4606fcb60d2144ab52217524ddce2d
+metric=notify ns=790 ref=59b1b2bf5231eab9bc313c14bc8f81379b4606fcb60d2144ab52217524ddce2d ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=1224536 ref=59b1b2bf5231eab9bc313c14bc8f8137e3b12dc50391d6761430be49929eedea
+2026/12/23 02:52:35 metric=put ns=1198687 ref=59b1b2bf5231eab9bc313c14bc8f81379b4606fcb60d2144ab52217524ddce2d
+2026/12/23 02:52:35 metric=put ns=11732567 ref=59b1b2bf5231eab9bc313c14bc8f8137d20fcceb679b9b5054d2a087405b1802
+2026/12/23 02:52:35 metric=get ns=7081663 ref=59b1b2bf5231eab9bc313c14bc8f81371a36ca7a4dae1814aa7ae5f037f7967c
+2026/12/23 02:52:35 metric=get ns=10997172 ref=59b1b2bf5231eab9bc313c14bc8f8137b2de865fd359b4b8f5457de9d2d26cea
+2026/12/23 02:52:35 metric=get ns=8503948 ref=59b1b2bf5231eab9bc313c14bc8f8137825821ab3fddf2769c76b3f419b28b70
+2026/12/23 02:52:35 metric=get ns=13139122 ref=59b1b2bf5231eab9bc313c14bc8f8137492ee18a92c954f489f945b82f04fc5f
+2026/12/23 02:52:35 metric=put ns=12634903 ref=59b1b2bf5231eab9bc313c14bc8f8137a6816b200ccf08cc8b37d22806abab05
+2026/12/23 02:52:35 metric=put ns=13212745 ref=59b1b2bf5231eab9bc313c14bc8f8137ae033ae5ee3cea0dce6b9ec242e494bf
+2026/12/23 02:52:35 metric=get ns=12882788 ref=59b1b2bf5231eab9bc313c14bc8f813742bb45771cdab5d403714e2800937958
+2026/12/23 02:52:35 metric=store ns=2603823 ref=59b1b2bf5231eab9bc313c14bc8f813713c6a5466a1cf786587b7eb42f2e540c
+metric=build ns=1190 ref=59b1b2bf5231eab9bc313c14bc8f813713c6a5466a1cf786587b7eb42f2e540c
+metric=notify ns=1860 ref=59b1b2bf5231eab9bc313c14bc8f813713c6a5466a1cf786587b7eb42f2e540c ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=3735786 ref=59b1b2bf5231eab9bc313c14bc8f81379b4606fcb60d2144ab52217524ddce2d
+2026/12/23 02:52:35 metric=store ns=20357 ref=59b1b2bf5231eab9bc313c14bc8f8137b75417de22b76da63f5c57d6302e538c
+metric=build ns=419 ref=59b1b2bf5231eab9bc313c14bc8f8137b75417de22b76da63f5c57d6302e538c
+metric=notify ns=869 ref=59b1b2bf5231eab9bc313c14bc8f8137b75417de22b76da63f5c57d6302e538c ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=11333256 ref=59b1b2bf5231eab9bc313c14bc8f81377d391617d90ff937935c933b3a3b4a3a
+2026/12/23 02:52:35 metric=put ns=10790193 ref=59b1b2bf5231eab9bc313c14bc8f8137f57ae5123e58e27316ff40972402d2ec
+2026/12/23 02:52:35 metric=put ns=4285132 ref=59b1b2bf5231eab9bc313c14bc8f8137b75417de22b76da63f5c57d6302e538c
+2026/12/23 02:52:35 metric=store ns=10149 ref=59b1b2bf5231eab9bc313c14bc8f813705adf2f44916afe28c3af8b1c44581ff
+metric=build ns=320 ref=59b1b2bf5231eab9bc313c14bc8f813705adf2f44916afe28c3af8b1c44581ff
+metric=notify ns=760 ref=59b1b2bf5231eab9bc313c14bc8f813705adf2f44916afe28c3af8b1c44581ff ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=13688 ref=59b1b2bf5231eab9bc313c14bc8f8137e66794f800b9e1bf31af2400676dd78c
+metric=build ns=461 ref=59b1b2bf5231eab9bc313c14bc8f8137e66794f800b9e1bf31af2400676dd78c
+metric=notify ns=1290 ref=59b1b2bf5231eab9bc313c14bc8f8137e66794f800b9e1bf31af2400676dd78c ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=11928 ref=59b1b2bf5231eab9bc313c14bc8f8137d1a61f07ebc3af30c17763d4fbcc180a
+metric=build ns=449 ref=59b1b2bf5231eab9bc313c14bc8f8137d1a61f07ebc3af30c17763d4fbcc180a
+metric=notify ns=939 ref=59b1b2bf5231eab9bc313c14bc8f8137d1a61f07ebc3af30c17763d4fbcc180a ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8950 ref=59b1b2bf5231eab9bc313c14bc8f8137a7d52a2b2948285f559332ff71cca0d5
+metric=build ns=410 ref=59b1b2bf5231eab9bc313c14bc8f8137a7d52a2b2948285f559332ff71cca0d5
+metric=notify ns=890 ref=59b1b2bf5231eab9bc313c14bc8f8137a7d52a2b2948285f559332ff71cca0d5 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=9730690 ref=59b1b2bf5231eab9bc313c14bc8f813713c6a5466a1cf786587b7eb42f2e540c
+2026/12/23 02:52:35 metric=get ns=9120844 ref=59b1b2bf5231eab9bc313c14bc8f8137d20fcceb679b9b5054d2a087405b1802
+2026/12/23 02:52:35 metric=get ns=7584453 ref=59b1b2bf5231eab9bc313c14bc8f8137ae033ae5ee3cea0dce6b9ec242e494bf
+2026/12/23 02:52:35 metric=store ns=9329 ref=59b1b2bf5231eab9bc313c14bc8f8137aea8b8d8f616fb17605262c4d78ebb8d
+metric=build ns=451 ref=59b1b2bf5231eab9bc313c14bc8f8137aea8b8d8f616fb17605262c4d78ebb8d
+metric=notify ns=820 ref=59b1b2bf5231eab9bc313c14bc8f8137aea8b8d8f616fb17605262c4d78ebb8d ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9888 ref=59b1b2bf5231eab9bc313c14bc8f8137b67e8c7f5b051472e181059bc33f8307
+metric=build ns=470 ref=59b1b2bf5231eab9bc313c14bc8f8137b67e8c7f5b051472e181059bc33f8307
+metric=notify ns=940 ref=59b1b2bf5231eab9bc313c14bc8f8137b67e8c7f5b051472e181059bc33f8307 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=8154362 ref=59b1b2bf5231eab9bc313c14bc8f8137a7d52a2b2948285f559332ff71cca0d5
+2026/12/23 02:52:35 metric=put ns=9920111 ref=59b1b2bf5231eab9bc313c14bc8f8137e66794f800b9e1bf31af2400676dd78c
+2026/12/23 02:52:35 metric=put ns=9823122 ref=59b1b2bf5231eab9bc313c14bc8f813705adf2f44916afe28c3af8b1c44581ff
+2026/12/23 02:52:35 metric=put ns=9657210 ref=59b1b2bf5231eab9bc313c14bc8f8137d1a61f07ebc3af30c17763d4fbcc180a
+2026/12/23 02:52:35 metric=store ns=9940 ref=59b1b2bf5231eab9bc313c14bc8f8137e23ff70a75e11eda97636ee66c570d4b
+metric=build ns=499 ref=59b1b2bf5231eab9bc313c14bc8f8137e23ff70a75e11eda97636ee66c570d4b
+metric=notify ns=889 ref=59b1b2bf5231eab9bc313c14bc8f8137e23ff70a75e11eda97636ee66c570d4b ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=11732057 ref=59b1b2bf5231eab9bc313c14bc8f8137a6816b200ccf08cc8b37d22806abab05
+2026/12/23 02:52:35 metric=get ns=9501726 ref=59b1b2bf5231eab9bc313c14bc8f8137b75417de22b76da63f5c57d6302e538c
+2026/12/23 02:52:35 metric=store ns=9119 ref=59b1b2bf5231eab9bc313c14bc8f8137188a630dac1b34a160110fd911caebfd
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f8137188a630dac1b34a160110fd911caebfd
+metric=notify ns=849 ref=59b1b2bf5231eab9bc313c14bc8f8137188a630dac1b34a160110fd911caebfd ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=12086139 ref=59b1b2bf5231eab9bc313c14bc8f8137b67e8c7f5b051472e181059bc33f8307
+2026/12/23 02:52:35 metric=store ns=9578 ref=59b1b2bf5231eab9bc313c14bc8f8137335117132028a12d00af68eef5df8588
+metric=build ns=520 ref=59b1b2bf5231eab9bc313c14bc8f8137335117132028a12d00af68eef5df8588
+metric=notify ns=889 ref=59b1b2bf5231eab9bc313c14bc8f8137335117132028a12d00af68eef5df8588 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=13039032 ref=59b1b2bf5231eab9bc313c14bc8f8137aea8b8d8f616fb17605262c4d78ebb8d
+2026/12/23 02:52:35 metric=get ns=9907805 ref=59b1b2bf5231eab9bc313c14bc8f8137f57ae5123e58e27316ff40972402d2ec
+2026/12/23 02:52:35 metric=get ns=4105618 ref=59b1b2bf5231eab9bc313c14bc8f8137e66794f800b9e1bf31af2400676dd78c
+2026/12/23 02:52:35 metric=get ns=7620569 ref=59b1b2bf5231eab9bc313c14bc8f813713c6a5466a1cf786587b7eb42f2e540c
+2026/12/23 02:52:35 metric=get ns=4493229 ref=59b1b2bf5231eab9bc313c14bc8f8137a7d52a2b2948285f559332ff71cca0d5
+2026/12/23 02:52:35 metric=put ns=7246746 ref=59b1b2bf5231eab9bc313c14bc8f8137e23ff70a75e11eda97636ee66c570d4b
+2026/12/23 02:52:35 metric=get ns=4370971 ref=59b1b2bf5231eab9bc313c14bc8f8137d1a61f07ebc3af30c17763d4fbcc180a
+2026/12/23 02:52:35 metric=get ns=4876460 ref=59b1b2bf5231eab9bc313c14bc8f813705adf2f44916afe28c3af8b1c44581ff
+2026/12/23 02:52:35 metric=store ns=10929 ref=59b1b2bf5231eab9bc313c14bc8f8137c2cc112ab9a4a42a25a63f48e9762d62
+metric=build ns=349 ref=59b1b2bf5231eab9bc313c14bc8f8137c2cc112ab9a4a42a25a63f48e9762d62
+metric=notify ns=1000 ref=59b1b2bf5231eab9bc313c14bc8f8137c2cc112ab9a4a42a25a63f48e9762d62 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=4248695 ref=59b1b2bf5231eab9bc313c14bc8f8137188a630dac1b34a160110fd911caebfd
+2026/12/23 02:52:35 metric=put ns=4761642 ref=59b1b2bf5231eab9bc313c14bc8f8137c2cc112ab9a4a42a25a63f48e9762d62
+2026/12/23 02:52:35 metric=put ns=11035168 ref=59b1b2bf5231eab9bc313c14bc8f8137335117132028a12d00af68eef5df8588
+2026/12/23 02:52:35 metric=store ns=15869 ref=59b1b2bf5231eab9bc313c14bc8f8137e7853c8c4121e7d5961170255879cdeb
+metric=build ns=360 ref=59b1b2bf5231eab9bc313c14bc8f8137e7853c8c4121e7d5961170255879cdeb
+metric=notify ns=940 ref=59b1b2bf5231eab9bc313c14bc8f8137e7853c8c4121e7d5961170255879cdeb ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=3069205 ref=59b1b2bf5231eab9bc313c14bc8f8137e7853c8c4121e7d5961170255879cdeb
+2026/12/23 02:52:35 metric=get ns=3792891 ref=59b1b2bf5231eab9bc313c14bc8f8137b67e8c7f5b051472e181059bc33f8307
+2026/12/23 02:52:35 metric=get ns=2235371 ref=59b1b2bf5231eab9bc313c14bc8f8137c2cc112ab9a4a42a25a63f48e9762d62
+2026/12/23 02:52:35 metric=store ns=12248 ref=59b1b2bf5231eab9bc313c14bc8f8137a2ed8b856e84c3f156ecf92a6e57e337
+metric=build ns=421 ref=59b1b2bf5231eab9bc313c14bc8f8137a2ed8b856e84c3f156ecf92a6e57e337
+metric=notify ns=909 ref=59b1b2bf5231eab9bc313c14bc8f8137a2ed8b856e84c3f156ecf92a6e57e337 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9709 ref=59b1b2bf5231eab9bc313c14bc8f8137db36e48073be2dfa16b8bbdd5c34e60c
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f8137db36e48073be2dfa16b8bbdd5c34e60c
+metric=notify ns=840 ref=59b1b2bf5231eab9bc313c14bc8f8137db36e48073be2dfa16b8bbdd5c34e60c ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9520 ref=59b1b2bf5231eab9bc313c14bc8f81372b1d98ec09ea98a18b9519d4c66a9d61
+metric=build ns=359 ref=59b1b2bf5231eab9bc313c14bc8f81372b1d98ec09ea98a18b9519d4c66a9d61
+metric=notify ns=1050 ref=59b1b2bf5231eab9bc313c14bc8f81372b1d98ec09ea98a18b9519d4c66a9d61 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8748 ref=59b1b2bf5231eab9bc313c14bc8f81376d7590f83f63702f9ec18847dcf2ec87
+metric=build ns=360 ref=59b1b2bf5231eab9bc313c14bc8f81376d7590f83f63702f9ec18847dcf2ec87
+metric=notify ns=830 ref=59b1b2bf5231eab9bc313c14bc8f81376d7590f83f63702f9ec18847dcf2ec87 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=14508 ref=59b1b2bf5231eab9bc313c14bc8f813715f5eeff4871795eeac8c57c5839de04
+metric=build ns=340 ref=59b1b2bf5231eab9bc313c14bc8f813715f5eeff4871795eeac8c57c5839de04
+metric=notify ns=800 ref=59b1b2bf5231eab9bc313c14bc8f813715f5eeff4871795eeac8c57c5839de04 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=12968 ref=59b1b2bf5231eab9bc313c14bc8f8137cb24ea5351fbff7bbfe42502407e6bca
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f8137cb24ea5351fbff7bbfe42502407e6bca
+metric=notify ns=951 ref=59b1b2bf5231eab9bc313c14bc8f8137cb24ea5351fbff7bbfe42502407e6bca ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8690 ref=59b1b2bf5231eab9bc313c14bc8f81378096135b81d3eb65e804e1deff05bf90
+metric=build ns=389 ref=59b1b2bf5231eab9bc313c14bc8f81378096135b81d3eb65e804e1deff05bf90
+metric=notify ns=771 ref=59b1b2bf5231eab9bc313c14bc8f81378096135b81d3eb65e804e1deff05bf90 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=5016575 ref=59b1b2bf5231eab9bc313c14bc8f8137335117132028a12d00af68eef5df8588
+2026/12/23 02:52:35 metric=put ns=7224120 ref=59b1b2bf5231eab9bc313c14bc8f813715f5eeff4871795eeac8c57c5839de04
+2026/12/23 02:52:35 metric=get ns=6917631 ref=59b1b2bf5231eab9bc313c14bc8f8137e23ff70a75e11eda97636ee66c570d4b
+2026/12/23 02:52:35 metric=put ns=6940069 ref=59b1b2bf5231eab9bc313c14bc8f81376d7590f83f63702f9ec18847dcf2ec87
+2026/12/23 02:52:35 metric=put ns=5794956 ref=59b1b2bf5231eab9bc313c14bc8f81378096135b81d3eb65e804e1deff05bf90
+2026/12/23 02:52:35 metric=put ns=8707837 ref=59b1b2bf5231eab9bc313c14bc8f8137cb24ea5351fbff7bbfe42502407e6bca
+2026/12/23 02:52:35 metric=put ns=9221624 ref=59b1b2bf5231eab9bc313c14bc8f81372b1d98ec09ea98a18b9519d4c66a9d61
+2026/12/23 02:52:35 metric=get ns=8688979 ref=59b1b2bf5231eab9bc313c14bc8f8137188a630dac1b34a160110fd911caebfd
+2026/12/23 02:52:35 metric=get ns=10196224 ref=59b1b2bf5231eab9bc313c14bc8f8137aea8b8d8f616fb17605262c4d78ebb8d
+2026/12/23 02:52:35 metric=put ns=9949170 ref=59b1b2bf5231eab9bc313c14bc8f8137db36e48073be2dfa16b8bbdd5c34e60c
+2026/12/23 02:52:35 metric=store ns=11057 ref=59b1b2bf5231eab9bc313c14bc8f81377713f9eec54c350eeb40a103746497d8
+metric=build ns=539 ref=59b1b2bf5231eab9bc313c14bc8f81377713f9eec54c350eeb40a103746497d8
+metric=notify ns=1239 ref=59b1b2bf5231eab9bc313c14bc8f81377713f9eec54c350eeb40a103746497d8 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=10178 ref=59b1b2bf5231eab9bc313c14bc8f81372d9ad8afe01a0796e08ef8d211719539
+metric=build ns=421 ref=59b1b2bf5231eab9bc313c14bc8f81372d9ad8afe01a0796e08ef8d211719539
+metric=notify ns=800 ref=59b1b2bf5231eab9bc313c14bc8f81372d9ad8afe01a0796e08ef8d211719539 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6685334 ref=59b1b2bf5231eab9bc313c14bc8f8137a2ed8b856e84c3f156ecf92a6e57e337
+2026/12/23 02:52:35 metric=get ns=7476892 ref=59b1b2bf5231eab9bc313c14bc8f8137e7853c8c4121e7d5961170255879cdeb
+2026/12/23 02:52:35 metric=get ns=2880794 ref=59b1b2bf5231eab9bc313c14bc8f81376d7590f83f63702f9ec18847dcf2ec87
+2026/12/23 02:52:35 metric=get ns=3237268 ref=59b1b2bf5231eab9bc313c14bc8f81378096135b81d3eb65e804e1deff05bf90
+2026/12/23 02:52:35 metric=store ns=7759 ref=59b1b2bf5231eab9bc313c14bc8f8137a8f7236346b390fb64ed080f18c9d146
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f8137a8f7236346b390fb64ed080f18c9d146
+metric=notify ns=760 ref=59b1b2bf5231eab9bc313c14bc8f8137a8f7236346b390fb64ed080f18c9d146 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8259 ref=59b1b2bf5231eab9bc313c14bc8f8137665c8c9091f9255269e217165a5118e4
+metric=build ns=340 ref=59b1b2bf5231eab9bc313c14bc8f8137665c8c9091f9255269e217165a5118e4
+metric=notify ns=810 ref=59b1b2bf5231eab9bc313c14bc8f8137665c8c9091f9255269e217165a5118e4 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=6360228 ref=59b1b2bf5231eab9bc313c14bc8f813715f5eeff4871795eeac8c57c5839de04
+2026/12/23 02:52:35 metric=put ns=6375646 ref=59b1b2bf5231eab9bc313c14bc8f81372d9ad8afe01a0796e08ef8d211719539
+2026/12/23 02:52:35 metric=put ns=7600971 ref=59b1b2bf5231eab9bc313c14bc8f81377713f9eec54c350eeb40a103746497d8
+2026/12/23 02:52:35 metric=get ns=3801750 ref=59b1b2bf5231eab9bc313c14bc8f8137db36e48073be2dfa16b8bbdd5c34e60c
+2026/12/23 02:52:35 metric=get ns=4445994 ref=59b1b2bf5231eab9bc313c14bc8f81372b1d98ec09ea98a18b9519d4c66a9d61
+2026/12/23 02:52:35 metric=store ns=14189 ref=59b1b2bf5231eab9bc313c14bc8f81370fb1341b6eb757c6b5bff467c220ebae
+metric=build ns=570 ref=59b1b2bf5231eab9bc313c14bc8f81370fb1341b6eb757c6b5bff467c220ebae
+metric=notify ns=1050 ref=59b1b2bf5231eab9bc313c14bc8f81370fb1341b6eb757c6b5bff467c220ebae ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6198454 ref=59b1b2bf5231eab9bc313c14bc8f8137665c8c9091f9255269e217165a5118e4
+2026/12/23 02:52:35 metric=store ns=9578 ref=59b1b2bf5231eab9bc313c14bc8f8137d62bf036a6e33eec5fda6858da7bf4a3
+metric=build ns=511 ref=59b1b2bf5231eab9bc313c14bc8f8137d62bf036a6e33eec5fda6858da7bf4a3
+metric=notify ns=929 ref=59b1b2bf5231eab9bc313c14bc8f8137d62bf036a6e33eec5fda6858da7bf4a3 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=7509 ref=59b1b2bf5231eab9bc313c14bc8f813757782d1e9068d5d531dbb1dba48acacd
+metric=build ns=390 ref=59b1b2bf5231eab9bc313c14bc8f813757782d1e9068d5d531dbb1dba48acacd
+metric=notify ns=790 ref=59b1b2bf5231eab9bc313c14bc8f813757782d1e9068d5d531dbb1dba48acacd ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6923710 ref=59b1b2bf5231eab9bc313c14bc8f8137a8f7236346b390fb64ed080f18c9d146
+2026/12/23 02:52:35 metric=put ns=3289133 ref=59b1b2bf5231eab9bc313c14bc8f81370fb1341b6eb757c6b5bff467c220ebae
+2026/12/23 02:52:35 metric=get ns=7591970 ref=59b1b2bf5231eab9bc313c14bc8f8137cb24ea5351fbff7bbfe42502407e6bca
+2026/12/23 02:52:35 metric=get ns=4717197 ref=59b1b2bf5231eab9bc313c14bc8f8137a2ed8b856e84c3f156ecf92a6e57e337
+2026/12/23 02:52:35 metric=store ns=8160 ref=59b1b2bf5231eab9bc313c14bc8f81378118916e2b7d0548756c1097a8ccd6ce
+metric=build ns=379 ref=59b1b2bf5231eab9bc313c14bc8f81378118916e2b7d0548756c1097a8ccd6ce
+metric=notify ns=830 ref=59b1b2bf5231eab9bc313c14bc8f81378118916e2b7d0548756c1097a8ccd6ce ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9870 ref=59b1b2bf5231eab9bc313c14bc8f8137decd72b21b944f995e1c5d8a2384c204
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f8137decd72b21b944f995e1c5d8a2384c204
+metric=notify ns=960 ref=59b1b2bf5231eab9bc313c14bc8f8137decd72b21b944f995e1c5d8a2384c204 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=27757 ref=59b1b2bf5231eab9bc313c14bc8f8137f55cc814a4c7352eeaa1966a21d9658f
+metric=build ns=430 ref=59b1b2bf5231eab9bc313c14bc8f8137f55cc814a4c7352eeaa1966a21d9658f
+metric=notify ns=809 ref=59b1b2bf5231eab9bc313c14bc8f8137f55cc814a4c7352eeaa1966a21d9658f ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=4630445 ref=59b1b2bf5231eab9bc313c14bc8f81372d9ad8afe01a0796e08ef8d211719539
+2026/12/23 02:52:35 metric=put ns=5190577 ref=59b1b2bf5231eab9bc313c14bc8f8137f55cc814a4c7352eeaa1966a21d9658f
+2026/12/23 02:52:35 metric=store ns=9698 ref=59b1b2bf5231eab9bc313c14bc8f81375493368159d9c9af8bea5141cd29f7a1
+metric=build ns=350 ref=59b1b2bf5231eab9bc313c14bc8f81375493368159d9c9af8bea5141cd29f7a1
+metric=notify ns=901 ref=59b1b2bf5231eab9bc313c14bc8f81375493368159d9c9af8bea5141cd29f7a1 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=7832356 ref=59b1b2bf5231eab9bc313c14bc8f8137d62bf036a6e33eec5fda6858da7bf4a3
+2026/12/23 02:52:35 metric=put ns=5889645 ref=59b1b2bf5231eab9bc313c14bc8f81378118916e2b7d0548756c1097a8ccd6ce
+2026/12/23 02:52:35 metric=put ns=8001600 ref=59b1b2bf5231eab9bc313c14bc8f8137decd72b21b944f995e1c5d8a2384c204
+2026/12/23 02:52:35 metric=store ns=89882 ref=59b1b2bf5231eab9bc313c14bc8f81373acf263c0f6b8fdd9cf30350358314d3
+metric=build ns=541 ref=59b1b2bf5231eab9bc313c14bc8f81373acf263c0f6b8fdd9cf30350358314d3
+metric=notify ns=1010 ref=59b1b2bf5231eab9bc313c14bc8f81373acf263c0f6b8fdd9cf30350358314d3 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=6158179 ref=59b1b2bf5231eab9bc313c14bc8f81377713f9eec54c350eeb40a103746497d8
+2026/12/23 02:52:35 metric=put ns=9013105 ref=59b1b2bf5231eab9bc313c14bc8f813757782d1e9068d5d531dbb1dba48acacd
+2026/12/23 02:52:35 metric=store ns=9129 ref=59b1b2bf5231eab9bc313c14bc8f81376d0e755e2c57bcebb3d0f7f2e18368bb
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f81376d0e755e2c57bcebb3d0f7f2e18368bb
+metric=notify ns=840 ref=59b1b2bf5231eab9bc313c14bc8f81376d0e755e2c57bcebb3d0f7f2e18368bb ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=3851255 ref=59b1b2bf5231eab9bc313c14bc8f81373acf263c0f6b8fdd9cf30350358314d3
+2026/12/23 02:52:35 metric=put ns=7647644 ref=59b1b2bf5231eab9bc313c14bc8f81376d0e755e2c57bcebb3d0f7f2e18368bb
+2026/12/23 02:52:35 metric=get ns=6807702 ref=59b1b2bf5231eab9bc313c14bc8f8137a8f7236346b390fb64ed080f18c9d146
+2026/12/23 02:52:35 metric=get ns=7408818 ref=59b1b2bf5231eab9bc313c14bc8f8137665c8c9091f9255269e217165a5118e4
+2026/12/23 02:52:35 metric=get ns=6773845 ref=59b1b2bf5231eab9bc313c14bc8f81370fb1341b6eb757c6b5bff467c220ebae
+2026/12/23 02:52:35 metric=store ns=9659 ref=59b1b2bf5231eab9bc313c14bc8f8137ce0d8f7a06987d6b5e5545a7a60d9081
+metric=build ns=381 ref=59b1b2bf5231eab9bc313c14bc8f8137ce0d8f7a06987d6b5e5545a7a60d9081
+metric=notify ns=791 ref=59b1b2bf5231eab9bc313c14bc8f8137ce0d8f7a06987d6b5e5545a7a60d9081 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6159787 ref=59b1b2bf5231eab9bc313c14bc8f81375493368159d9c9af8bea5141cd29f7a1
+2026/12/23 02:52:35 metric=get ns=2433661 ref=59b1b2bf5231eab9bc313c14bc8f813757782d1e9068d5d531dbb1dba48acacd
+2026/12/23 02:52:35 metric=get ns=5204666 ref=59b1b2bf5231eab9bc313c14bc8f81378118916e2b7d0548756c1097a8ccd6ce
+2026/12/23 02:52:35 metric=get ns=5588446 ref=59b1b2bf5231eab9bc313c14bc8f8137decd72b21b944f995e1c5d8a2384c204
+2026/12/23 02:52:35 metric=get ns=6489873 ref=59b1b2bf5231eab9bc313c14bc8f8137d62bf036a6e33eec5fda6858da7bf4a3
+2026/12/23 02:52:35 metric=get ns=9242422 ref=59b1b2bf5231eab9bc313c14bc8f8137f55cc814a4c7352eeaa1966a21d9658f
+2026/12/23 02:52:35 metric=store ns=18609 ref=59b1b2bf5231eab9bc313c14bc8f8137318fab9655a9881cad4a21009ab8c2e3
+metric=build ns=430 ref=59b1b2bf5231eab9bc313c14bc8f8137318fab9655a9881cad4a21009ab8c2e3
+metric=notify ns=1400 ref=59b1b2bf5231eab9bc313c14bc8f8137318fab9655a9881cad4a21009ab8c2e3 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=10166087 ref=59b1b2bf5231eab9bc313c14bc8f8137ce0d8f7a06987d6b5e5545a7a60d9081
+2026/12/23 02:52:35 metric=store ns=9119 ref=59b1b2bf5231eab9bc313c14bc8f81375afdfd1f67672cfb3b7c0f59bfb1a580
+metric=build ns=419 ref=59b1b2bf5231eab9bc313c14bc8f81375afdfd1f67672cfb3b7c0f59bfb1a580
+metric=notify ns=880 ref=59b1b2bf5231eab9bc313c14bc8f81375afdfd1f67672cfb3b7c0f59bfb1a580 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9669 ref=59b1b2bf5231eab9bc313c14bc8f8137f0c5e9cf7263fed0652909df2947ec26
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f8137f0c5e9cf7263fed0652909df2947ec26
+metric=notify ns=760 ref=59b1b2bf5231eab9bc313c14bc8f8137f0c5e9cf7263fed0652909df2947ec26 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8680 ref=59b1b2bf5231eab9bc313c14bc8f81374408bf9f7cf01a0785e8e069f8388c96
+metric=build ns=330 ref=59b1b2bf5231eab9bc313c14bc8f81374408bf9f7cf01a0785e8e069f8388c96
+metric=notify ns=771 ref=59b1b2bf5231eab9bc313c14bc8f81374408bf9f7cf01a0785e8e069f8388c96 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=11159 ref=59b1b2bf5231eab9bc313c14bc8f81370d66de69eadd638b30bc25e05b0d9be3
+metric=build ns=630 ref=59b1b2bf5231eab9bc313c14bc8f81370d66de69eadd638b30bc25e05b0d9be3
+metric=notify ns=870 ref=59b1b2bf5231eab9bc313c14bc8f81370d66de69eadd638b30bc25e05b0d9be3 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=2823081 ref=59b1b2bf5231eab9bc313c14bc8f8137ce0d8f7a06987d6b5e5545a7a60d9081
+2026/12/23 02:52:35 metric=put ns=8144264 ref=59b1b2bf5231eab9bc313c14bc8f81375afdfd1f67672cfb3b7c0f59bfb1a580
+2026/12/23 02:52:35 metric=get ns=9985195 ref=59b1b2bf5231eab9bc313c14bc8f81376d0e755e2c57bcebb3d0f7f2e18368bb
+2026/12/23 02:52:35 metric=get ns=9778926 ref=59b1b2bf5231eab9bc313c14bc8f81375493368159d9c9af8bea5141cd29f7a1
+2026/12/23 02:52:35 metric=put ns=10204193 ref=59b1b2bf5231eab9bc313c14bc8f81374408bf9f7cf01a0785e8e069f8388c96
+2026/12/23 02:52:35 metric=put ns=10499424 ref=59b1b2bf5231eab9bc313c14bc8f8137f0c5e9cf7263fed0652909df2947ec26
+2026/12/23 02:52:35 metric=get ns=8857441 ref=59b1b2bf5231eab9bc313c14bc8f81373acf263c0f6b8fdd9cf30350358314d3
+2026/12/23 02:52:35 metric=put ns=11366824 ref=59b1b2bf5231eab9bc313c14bc8f81370d66de69eadd638b30bc25e05b0d9be3
+2026/12/23 02:52:35 metric=put ns=8015338 ref=59b1b2bf5231eab9bc313c14bc8f8137318fab9655a9881cad4a21009ab8c2e3
+2026/12/23 02:52:35 metric=store ns=10499 ref=59b1b2bf5231eab9bc313c14bc8f81374ef69c605e3a45a183c879f590b9dbd0
+metric=build ns=370 ref=59b1b2bf5231eab9bc313c14bc8f81374ef69c605e3a45a183c879f590b9dbd0
+metric=notify ns=830 ref=59b1b2bf5231eab9bc313c14bc8f81374ef69c605e3a45a183c879f590b9dbd0 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=19018 ref=59b1b2bf5231eab9bc313c14bc8f813765c52a656ef77045f992b17a064e8e2d
+metric=build ns=370 ref=59b1b2bf5231eab9bc313c14bc8f813765c52a656ef77045f992b17a064e8e2d
+metric=notify ns=880 ref=59b1b2bf5231eab9bc313c14bc8f813765c52a656ef77045f992b17a064e8e2d ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=7659 ref=59b1b2bf5231eab9bc313c14bc8f81379b643080e2f9829ddf37789f8170a4b9
+metric=build ns=310 ref=59b1b2bf5231eab9bc313c14bc8f81379b643080e2f9829ddf37789f8170a4b9
+metric=notify ns=750 ref=59b1b2bf5231eab9bc313c14bc8f81379b643080e2f9829ddf37789f8170a4b9 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=11794329 ref=59b1b2bf5231eab9bc313c14bc8f81379b643080e2f9829ddf37789f8170a4b9
+2026/12/23 02:52:35 metric=put ns=9581656 ref=59b1b2bf5231eab9bc313c14bc8f81374ef69c605e3a45a183c879f590b9dbd0
+2026/12/23 02:52:35 metric=put ns=13807553 ref=59b1b2bf5231eab9bc313c14bc8f813765c52a656ef77045f992b17a064e8e2d
+2026/12/23 02:52:35 metric=get ns=2984544 ref=59b1b2bf5231eab9bc313c14bc8f8137f0c5e9cf7263fed0652909df2947ec26
+2026/12/23 02:52:35 metric=store ns=10139 ref=59b1b2bf5231eab9bc313c14bc8f8137c5f38929341594980160c5607a298195
+metric=build ns=440 ref=59b1b2bf5231eab9bc313c14bc8f8137c5f38929341594980160c5607a298195
+metric=notify ns=830 ref=59b1b2bf5231eab9bc313c14bc8f8137c5f38929341594980160c5607a298195 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8230 ref=59b1b2bf5231eab9bc313c14bc8f81374a34eb04b2039f34de407d2a32929316
+metric=build ns=320 ref=59b1b2bf5231eab9bc313c14bc8f81374a34eb04b2039f34de407d2a32929316
+metric=notify ns=711 ref=59b1b2bf5231eab9bc313c14bc8f81374a34eb04b2039f34de407d2a32929316 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=103110 ref=59b1b2bf5231eab9bc313c14bc8f81377d89029c35886839ea7994e1ccbde57d
+metric=build ns=699 ref=59b1b2bf5231eab9bc313c14bc8f81377d89029c35886839ea7994e1ccbde57d
+metric=notify ns=1309 ref=59b1b2bf5231eab9bc313c14bc8f81377d89029c35886839ea7994e1ccbde57d ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8519 ref=59b1b2bf5231eab9bc313c14bc8f8137d3ff93207cec83180a3ad409b66c7c1c
+metric=build ns=500 ref=59b1b2bf5231eab9bc313c14bc8f8137d3ff93207cec83180a3ad409b66c7c1c
+metric=notify ns=720 ref=59b1b2bf5231eab9bc313c14bc8f8137d3ff93207cec83180a3ad409b66c7c1c ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=4417817 ref=59b1b2bf5231eab9bc313c14bc8f8137d3ff93207cec83180a3ad409b66c7c1c
+2026/12/23 02:52:35 metric=put ns=6706262 ref=59b1b2bf5231eab9bc313c14bc8f8137c5f38929341594980160c5607a298195
+2026/12/23 02:52:35 metric=get ns=3899380 ref=59b1b2bf5231eab9bc313c14bc8f81374ef69c605e3a45a183c879f590b9dbd0
+2026/12/23 02:52:35 metric=get ns=4804306 ref=59b1b2bf5231eab9bc313c14bc8f81379b643080e2f9829ddf37789f8170a4b9
+2026/12/23 02:52:35 metric=get ns=5660239 ref=59b1b2bf5231eab9bc313c14bc8f8137318fab9655a9881cad4a21009ab8c2e3
+2026/12/23 02:52:35 metric=put ns=7929277 ref=59b1b2bf5231eab9bc313c14bc8f81374a34eb04b2039f34de407d2a32929316
+2026/12/23 02:52:35 metric=get ns=8178460 ref=59b1b2bf5231eab9bc313c14bc8f81375afdfd1f67672cfb3b7c0f59bfb1a580
+2026/12/23 02:52:35 metric=get ns=8183870 ref=59b1b2bf5231eab9bc313c14bc8f81374408bf9f7cf01a0785e8e069f8388c96
+2026/12/23 02:52:35 metric=store ns=14999 ref=59b1b2bf5231eab9bc313c14bc8f81371614715b5259d9e9d7516d34dc7d5038
+metric=build ns=600 ref=59b1b2bf5231eab9bc313c14bc8f81371614715b5259d9e9d7516d34dc7d5038
+metric=notify ns=1220 ref=59b1b2bf5231eab9bc313c14bc8f81371614715b5259d9e9d7516d34dc7d5038 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=8259703 ref=59b1b2bf5231eab9bc313c14bc8f81370d66de69eadd638b30bc25e05b0d9be3
+2026/12/23 02:52:35 metric=put ns=9734961 ref=59b1b2bf5231eab9bc313c14bc8f81377d89029c35886839ea7994e1ccbde57d
+2026/12/23 02:52:35 metric=store ns=11609 ref=59b1b2bf5231eab9bc313c14bc8f81379cc62504ab859333dc749748748f6b01
+metric=build ns=580 ref=59b1b2bf5231eab9bc313c14bc8f81379cc62504ab859333dc749748748f6b01
+metric=notify ns=760 ref=59b1b2bf5231eab9bc313c14bc8f81379cc62504ab859333dc749748748f6b01 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9099 ref=59b1b2bf5231eab9bc313c14bc8f8137cbd3816ec151094212bd15fb0fc99aaf
+metric=build ns=470 ref=59b1b2bf5231eab9bc313c14bc8f8137cbd3816ec151094212bd15fb0fc99aaf
+metric=notify ns=970 ref=59b1b2bf5231eab9bc313c14bc8f8137cbd3816ec151094212bd15fb0fc99aaf ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=7820 ref=59b1b2bf5231eab9bc313c14bc8f8137b8b3036f40ca0d8411c9248b6d48dada
+metric=build ns=360 ref=59b1b2bf5231eab9bc313c14bc8f8137b8b3036f40ca0d8411c9248b6d48dada
+metric=notify ns=840 ref=59b1b2bf5231eab9bc313c14bc8f8137b8b3036f40ca0d8411c9248b6d48dada ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9199 ref=59b1b2bf5231eab9bc313c14bc8f813744757862fcf97369399a2b737401c87f
+metric=build ns=320 ref=59b1b2bf5231eab9bc313c14bc8f813744757862fcf97369399a2b737401c87f
+metric=notify ns=829 ref=59b1b2bf5231eab9bc313c14bc8f813744757862fcf97369399a2b737401c87f ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=3893510 ref=59b1b2bf5231eab9bc313c14bc8f81371614715b5259d9e9d7516d34dc7d5038
+2026/12/23 02:52:35 metric=put ns=5088508 ref=59b1b2bf5231eab9bc313c14bc8f813744757862fcf97369399a2b737401c87f
+2026/12/23 02:52:35 metric=get ns=6171736 ref=59b1b2bf5231eab9bc313c14bc8f8137c5f38929341594980160c5607a298195
+2026/12/23 02:52:35 metric=store ns=8979 ref=59b1b2bf5231eab9bc313c14bc8f8137da5aeb58b4ba7d4766be5b2b2a40ae00
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f8137da5aeb58b4ba7d4766be5b2b2a40ae00
+metric=notify ns=900 ref=59b1b2bf5231eab9bc313c14bc8f8137da5aeb58b4ba7d4766be5b2b2a40ae00 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8069 ref=59b1b2bf5231eab9bc313c14bc8f8137b1204fc2184181da0a962a60c77002b6
+metric=build ns=349 ref=59b1b2bf5231eab9bc313c14bc8f8137b1204fc2184181da0a962a60c77002b6
+metric=notify ns=810 ref=59b1b2bf5231eab9bc313c14bc8f8137b1204fc2184181da0a962a60c77002b6 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=5369550 ref=59b1b2bf5231eab9bc313c14bc8f8137b1204fc2184181da0a962a60c77002b6
+2026/12/23 02:52:35 metric=put ns=10595073 ref=59b1b2bf5231eab9bc313c14bc8f8137cbd3816ec151094212bd15fb0fc99aaf
+2026/12/23 02:52:35 metric=put ns=4887878 ref=59b1b2bf5231eab9bc313c14bc8f81379cc62504ab859333dc749748748f6b01
+2026/12/23 02:52:35 metric=put ns=8411618 ref=59b1b2bf5231eab9bc313c14bc8f8137b8b3036f40ca0d8411c9248b6d48dada
+2026/12/23 02:52:35 metric=put ns=7981041 ref=59b1b2bf5231eab9bc313c14bc8f8137da5aeb58b4ba7d4766be5b2b2a40ae00
+2026/12/23 02:52:35 metric=get ns=10335751 ref=59b1b2bf5231eab9bc313c14bc8f8137d3ff93207cec83180a3ad409b66c7c1c
+2026/12/23 02:52:35 metric=get ns=12745772 ref=59b1b2bf5231eab9bc313c14bc8f813765c52a656ef77045f992b17a064e8e2d
+2026/12/23 02:52:35 metric=store ns=10609 ref=59b1b2bf5231eab9bc313c14bc8f81379e104bcb41add299f57bad5d802622bc
+metric=build ns=749 ref=59b1b2bf5231eab9bc313c14bc8f81379e104bcb41add299f57bad5d802622bc
+metric=notify ns=1370 ref=59b1b2bf5231eab9bc313c14bc8f81379e104bcb41add299f57bad5d802622bc ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=9290496 ref=59b1b2bf5231eab9bc313c14bc8f81374a34eb04b2039f34de407d2a32929316
+2026/12/23 02:52:35 metric=put ns=5042772 ref=59b1b2bf5231eab9bc313c14bc8f81379e104bcb41add299f57bad5d802622bc
+2026/12/23 02:52:35 metric=get ns=3703040 ref=59b1b2bf5231eab9bc313c14bc8f8137cbd3816ec151094212bd15fb0fc99aaf
+2026/12/23 02:52:35 metric=store ns=11088 ref=59b1b2bf5231eab9bc313c14bc8f81377fd15f1a7c21493f32adb6be014ffd42
+metric=build ns=470 ref=59b1b2bf5231eab9bc313c14bc8f81377fd15f1a7c21493f32adb6be014ffd42
+metric=notify ns=1051 ref=59b1b2bf5231eab9bc313c14bc8f81377fd15f1a7c21493f32adb6be014ffd42 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=8169312 ref=59b1b2bf5231eab9bc313c14bc8f813744757862fcf97369399a2b737401c87f
+2026/12/23 02:52:35 metric=get ns=11387752 ref=59b1b2bf5231eab9bc313c14bc8f81377d89029c35886839ea7994e1ccbde57d
+2026/12/23 02:52:35 metric=store ns=117628 ref=59b1b2bf5231eab9bc313c14bc8f81375fc5fcefeee7b150e687a3ad890bf127
+metric=build ns=640 ref=59b1b2bf5231eab9bc313c14bc8f81375fc5fcefeee7b150e687a3ad890bf127
+metric=notify ns=1430 ref=59b1b2bf5231eab9bc313c14bc8f81375fc5fcefeee7b150e687a3ad890bf127 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=10096294 ref=59b1b2bf5231eab9bc313c14bc8f81371614715b5259d9e9d7516d34dc7d5038
+2026/12/23 02:52:35 metric=get ns=6879645 ref=59b1b2bf5231eab9bc313c14bc8f8137b8b3036f40ca0d8411c9248b6d48dada
+2026/12/23 02:52:35 metric=store ns=10180 ref=59b1b2bf5231eab9bc313c14bc8f8137960f723e9b0551a0655eb08c91fafa11
+metric=build ns=410 ref=59b1b2bf5231eab9bc313c14bc8f8137960f723e9b0551a0655eb08c91fafa11
+metric=notify ns=1131 ref=59b1b2bf5231eab9bc313c14bc8f8137960f723e9b0551a0655eb08c91fafa11 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 type=PUT_OBJECT err=EVENT_BACKPRESSURE
+2026/12/23 02:52:35 metric=get ns=8586069 ref=59b1b2bf5231eab9bc313c14bc8f81379cc62504ab859333dc749748748f6b01
+2026/12/23 02:52:35 metric=put ns=5593505 ref=59b1b2bf5231eab9bc313c14bc8f81377fd15f1a7c21493f32adb6be014ffd42
+2026/12/23 02:52:35 metric=store ns=530345 ref=59b1b2bf5231eab9bc313c14bc8f8137bf19ff20695c077005d8ce8d6e44e8ca
+metric=build ns=500 ref=59b1b2bf5231eab9bc313c14bc8f8137bf19ff20695c077005d8ce8d6e44e8ca
+metric=notify ns=951 ref=59b1b2bf5231eab9bc313c14bc8f8137bf19ff20695c077005d8ce8d6e44e8ca ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=10427220 ref=59b1b2bf5231eab9bc313c14bc8f8137b1204fc2184181da0a962a60c77002b6
+2026/12/23 02:52:35 metric=get ns=9061580 ref=59b1b2bf5231eab9bc313c14bc8f8137da5aeb58b4ba7d4766be5b2b2a40ae00
+2026/12/23 02:52:35 metric=store ns=9919 ref=59b1b2bf5231eab9bc313c14bc8f8137d882f9c93ee1d58c067d5e047621ff59
+metric=build ns=390 ref=59b1b2bf5231eab9bc313c14bc8f8137d882f9c93ee1d58c067d5e047621ff59
+metric=notify ns=880 ref=59b1b2bf5231eab9bc313c14bc8f8137d882f9c93ee1d58c067d5e047621ff59 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=7009 ref=59b1b2bf5231eab9bc313c14bc8f81371a322c6f9f8a08bdd8681c7c5f9357c4
+metric=build ns=300 ref=59b1b2bf5231eab9bc313c14bc8f81371a322c6f9f8a08bdd8681c7c5f9357c4
+metric=notify ns=660 ref=59b1b2bf5231eab9bc313c14bc8f81371a322c6f9f8a08bdd8681c7c5f9357c4 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=5979 ref=59b1b2bf5231eab9bc313c14bc8f813791140e4afa496ee52915df712ca5cee5
+metric=build ns=480 ref=59b1b2bf5231eab9bc313c14bc8f813791140e4afa496ee52915df712ca5cee5
+metric=notify ns=730 ref=59b1b2bf5231eab9bc313c14bc8f813791140e4afa496ee52915df712ca5cee5 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=4944603 ref=59b1b2bf5231eab9bc313c14bc8f813791140e4afa496ee52915df712ca5cee5
+2026/12/23 02:52:35 metric=get ns=8794567 ref=59b1b2bf5231eab9bc313c14bc8f81379e104bcb41add299f57bad5d802622bc
+2026/12/23 02:52:35 metric=store ns=13049 ref=59b1b2bf5231eab9bc313c14bc8f8137667e34d26ea1563a4283593c2d2fd5ae
+metric=build ns=390 ref=59b1b2bf5231eab9bc313c14bc8f8137667e34d26ea1563a4283593c2d2fd5ae
+metric=notify ns=900 ref=59b1b2bf5231eab9bc313c14bc8f8137667e34d26ea1563a4283593c2d2fd5ae ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=9653031 ref=59b1b2bf5231eab9bc313c14bc8f8137960f723e9b0551a0655eb08c91fafa11
+2026/12/23 02:52:35 metric=put ns=10372826 ref=59b1b2bf5231eab9bc313c14bc8f81375fc5fcefeee7b150e687a3ad890bf127
+2026/12/23 02:52:35 metric=store ns=10729 ref=59b1b2bf5231eab9bc313c14bc8f813750ade93f517082d6836416320d21d054
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f813750ade93f517082d6836416320d21d054
+metric=notify ns=1000 ref=59b1b2bf5231eab9bc313c14bc8f813750ade93f517082d6836416320d21d054 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=8343605 ref=59b1b2bf5231eab9bc313c14bc8f8137d882f9c93ee1d58c067d5e047621ff59
+2026/12/23 02:52:35 metric=put ns=7000242 ref=59b1b2bf5231eab9bc313c14bc8f8137bf19ff20695c077005d8ce8d6e44e8ca
+2026/12/23 02:52:35 metric=store ns=127196 ref=59b1b2bf5231eab9bc313c14bc8f81373860e7a17955c5a5d48a63c6770a4965
+metric=build ns=510 ref=59b1b2bf5231eab9bc313c14bc8f81373860e7a17955c5a5d48a63c6770a4965
+metric=notify ns=1150 ref=59b1b2bf5231eab9bc313c14bc8f81373860e7a17955c5a5d48a63c6770a4965 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=5286867 ref=59b1b2bf5231eab9bc313c14bc8f81377fd15f1a7c21493f32adb6be014ffd42
+2026/12/23 02:52:35 metric=put ns=8509457 ref=59b1b2bf5231eab9bc313c14bc8f81371a322c6f9f8a08bdd8681c7c5f9357c4
+2026/12/23 02:52:35 metric=put ns=5785776 ref=59b1b2bf5231eab9bc313c14bc8f8137667e34d26ea1563a4283593c2d2fd5ae
+2026/12/23 02:52:35 metric=put ns=6115842 ref=59b1b2bf5231eab9bc313c14bc8f81373860e7a17955c5a5d48a63c6770a4965
+2026/12/23 02:52:35 metric=put ns=9136643 ref=59b1b2bf5231eab9bc313c14bc8f813750ade93f517082d6836416320d21d054
+2026/12/23 02:52:35 metric=get ns=1348512 ref=59b1b2bf5231eab9bc313c14bc8f81373860e7a17955c5a5d48a63c6770a4965
+2026/12/23 02:52:35 metric=get ns=2332321 ref=59b1b2bf5231eab9bc313c14bc8f8137667e34d26ea1563a4283593c2d2fd5ae
+2026/12/23 02:52:35 metric=store ns=11719 ref=59b1b2bf5231eab9bc313c14bc8f81377727db58a6e0c7aa97ccb214b876904f
+metric=build ns=470 ref=59b1b2bf5231eab9bc313c14bc8f81377727db58a6e0c7aa97ccb214b876904f
+metric=notify ns=1120 ref=59b1b2bf5231eab9bc313c14bc8f81377727db58a6e0c7aa97ccb214b876904f ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=1003946 ref=59b1b2bf5231eab9bc313c14bc8f813750ade93f517082d6836416320d21d054
+2026/12/23 02:52:35 metric=store ns=8969 ref=59b1b2bf5231eab9bc313c14bc8f81372c30dd504fd35130ddf541a490247336
+metric=build ns=380 ref=59b1b2bf5231eab9bc313c14bc8f81372c30dd504fd35130ddf541a490247336
+metric=notify ns=800 ref=59b1b2bf5231eab9bc313c14bc8f81372c30dd504fd35130ddf541a490247336 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=10618 ref=59b1b2bf5231eab9bc313c14bc8f8137a7dfabde1d3c53b0bfea9eababd39959
+metric=build ns=410 ref=59b1b2bf5231eab9bc313c14bc8f8137a7dfabde1d3c53b0bfea9eababd39959
+metric=notify ns=870 ref=59b1b2bf5231eab9bc313c14bc8f8137a7dfabde1d3c53b0bfea9eababd39959 ack=false
+2026/12/23 02:52:35 metric=get ns=10109922 ref=59b1b2bf5231eab9bc313c14bc8f8137960f723e9b0551a0655eb08c91fafa11
+2026/12/23 02:52:35 metric=put ns=11598310 ref=59b1b2bf5231eab9bc313c14bc8f81377727db58a6e0c7aa97ccb214b876904f
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=8636864 ref=59b1b2bf5231eab9bc313c14bc8f813791140e4afa496ee52915df712ca5cee5
+2026/12/23 02:52:35 metric=store ns=8529 ref=59b1b2bf5231eab9bc313c14bc8f813746079393f1d4d49056a9b513b1776fbe
+metric=build ns=520 ref=59b1b2bf5231eab9bc313c14bc8f813746079393f1d4d49056a9b513b1776fbe
+metric=notify ns=720 ref=59b1b2bf5231eab9bc313c14bc8f813746079393f1d4d49056a9b513b1776fbe ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=10119 ref=59b1b2bf5231eab9bc313c14bc8f813738247f6e292e73eeda97f47a9baeda98
+metric=build ns=390 ref=59b1b2bf5231eab9bc313c14bc8f813738247f6e292e73eeda97f47a9baeda98
+metric=notify ns=870 ref=59b1b2bf5231eab9bc313c14bc8f813738247f6e292e73eeda97f47a9baeda98 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=11279 ref=59b1b2bf5231eab9bc313c14bc8f81379d69a9f05af7a7281572196109ee8fe4
+metric=build ns=480 ref=59b1b2bf5231eab9bc313c14bc8f81379d69a9f05af7a7281572196109ee8fe4
+metric=notify ns=1110 ref=59b1b2bf5231eab9bc313c14bc8f81379d69a9f05af7a7281572196109ee8fe4 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6921070 ref=59b1b2bf5231eab9bc313c14bc8f81379d69a9f05af7a7281572196109ee8fe4
+2026/12/23 02:52:35 metric=get ns=8409167 ref=59b1b2bf5231eab9bc313c14bc8f8137bf19ff20695c077005d8ce8d6e44e8ca
+2026/12/23 02:52:35 metric=get ns=10207534 ref=59b1b2bf5231eab9bc313c14bc8f81375fc5fcefeee7b150e687a3ad890bf127
+2026/12/23 02:52:35 metric=get ns=9538252 ref=59b1b2bf5231eab9bc313c14bc8f8137d882f9c93ee1d58c067d5e047621ff59
+2026/12/23 02:52:35 metric=put ns=7948834 ref=59b1b2bf5231eab9bc313c14bc8f81372c30dd504fd35130ddf541a490247336
+2026/12/23 02:52:35 metric=get ns=7786141 ref=59b1b2bf5231eab9bc313c14bc8f81371a322c6f9f8a08bdd8681c7c5f9357c4
+2026/12/23 02:52:35 metric=store ns=13479 ref=59b1b2bf5231eab9bc313c14bc8f8137caa5b2e4d426481852227484af76ec55
+metric=build ns=560 ref=59b1b2bf5231eab9bc313c14bc8f8137caa5b2e4d426481852227484af76ec55
+metric=notify ns=1070 ref=59b1b2bf5231eab9bc313c14bc8f8137caa5b2e4d426481852227484af76ec55 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6895213 ref=59b1b2bf5231eab9bc313c14bc8f8137caa5b2e4d426481852227484af76ec55
+2026/12/23 02:52:35 metric=put ns=10914910 ref=59b1b2bf5231eab9bc313c14bc8f8137a7dfabde1d3c53b0bfea9eababd39959
+2026/12/23 02:52:35 metric=put ns=16294627 ref=59b1b2bf5231eab9bc313c14bc8f813746079393f1d4d49056a9b513b1776fbe
+2026/12/23 02:52:35 metric=put ns=13835430 ref=59b1b2bf5231eab9bc313c14bc8f813738247f6e292e73eeda97f47a9baeda98
+2026/12/23 02:52:35 metric=store ns=12618 ref=59b1b2bf5231eab9bc313c14bc8f8137db27cdd9e34d555be09a98458d8406b6
+metric=build ns=501 ref=59b1b2bf5231eab9bc313c14bc8f8137db27cdd9e34d555be09a98458d8406b6
+metric=notify ns=880 ref=59b1b2bf5231eab9bc313c14bc8f8137db27cdd9e34d555be09a98458d8406b6 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=10919 ref=59b1b2bf5231eab9bc313c14bc8f813742e92c5a03ef88638dead9f053277c89
+metric=build ns=530 ref=59b1b2bf5231eab9bc313c14bc8f813742e92c5a03ef88638dead9f053277c89
+metric=notify ns=920 ref=59b1b2bf5231eab9bc313c14bc8f813742e92c5a03ef88638dead9f053277c89 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=16479 ref=59b1b2bf5231eab9bc313c14bc8f8137f41aae193a0c3b10367f43b56100708e
+metric=build ns=540 ref=59b1b2bf5231eab9bc313c14bc8f8137f41aae193a0c3b10367f43b56100708e
+metric=notify ns=1350 ref=59b1b2bf5231eab9bc313c14bc8f8137f41aae193a0c3b10367f43b56100708e ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=7228759 ref=59b1b2bf5231eab9bc313c14bc8f813746079393f1d4d49056a9b513b1776fbe
+2026/12/23 02:52:35 metric=get ns=6969855 ref=59b1b2bf5231eab9bc313c14bc8f81377727db58a6e0c7aa97ccb214b876904f
+2026/12/23 02:52:35 metric=get ns=5084179 ref=59b1b2bf5231eab9bc313c14bc8f813738247f6e292e73eeda97f47a9baeda98
+2026/12/23 02:52:35 metric=store ns=11649 ref=59b1b2bf5231eab9bc313c14bc8f8137b65a4b29abc07596d02937802b63fa53
+metric=build ns=739 ref=59b1b2bf5231eab9bc313c14bc8f8137b65a4b29abc07596d02937802b63fa53
+metric=notify ns=1000 ref=59b1b2bf5231eab9bc313c14bc8f8137b65a4b29abc07596d02937802b63fa53 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=2699663 ref=59b1b2bf5231eab9bc313c14bc8f81379d69a9f05af7a7281572196109ee8fe4
+2026/12/23 02:52:35 metric=put ns=14378854 ref=59b1b2bf5231eab9bc313c14bc8f8137b65a4b29abc07596d02937802b63fa53
+2026/12/23 02:52:35 metric=get ns=10240350 ref=59b1b2bf5231eab9bc313c14bc8f8137caa5b2e4d426481852227484af76ec55
+2026/12/23 02:52:35 metric=put ns=12697637 ref=59b1b2bf5231eab9bc313c14bc8f8137db27cdd9e34d555be09a98458d8406b6
+2026/12/23 02:52:35 metric=store ns=11660 ref=59b1b2bf5231eab9bc313c14bc8f81374135242c13ea7d1e9d2bc7d6aca3ac37
+metric=build ns=611 ref=59b1b2bf5231eab9bc313c14bc8f81374135242c13ea7d1e9d2bc7d6aca3ac37
+metric=notify ns=900 ref=59b1b2bf5231eab9bc313c14bc8f81374135242c13ea7d1e9d2bc7d6aca3ac37 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=12863331 ref=59b1b2bf5231eab9bc313c14bc8f81372c30dd504fd35130ddf541a490247336
+2026/12/23 02:52:35 metric=put ns=13443989 ref=59b1b2bf5231eab9bc313c14bc8f8137f41aae193a0c3b10367f43b56100708e
+2026/12/23 02:52:35 metric=put ns=13641880 ref=59b1b2bf5231eab9bc313c14bc8f813742e92c5a03ef88638dead9f053277c89
+2026/12/23 02:52:35 metric=store ns=11449 ref=59b1b2bf5231eab9bc313c14bc8f8137fe29de3140e846befb261f23f81ed5da
+metric=build ns=379 ref=59b1b2bf5231eab9bc313c14bc8f8137fe29de3140e846befb261f23f81ed5da
+metric=notify ns=760 ref=59b1b2bf5231eab9bc313c14bc8f8137fe29de3140e846befb261f23f81ed5da ack=false
+2026/12/23 02:52:35 metric=get ns=11376922 ref=59b1b2bf5231eab9bc313c14bc8f8137a7dfabde1d3c53b0bfea9eababd39959
+2026/12/23 02:52:35 metric=store ns=10450 ref=59b1b2bf5231eab9bc313c14bc8f813729eafdc016b10c73270cfc251f87c029
+metric=build ns=690 ref=59b1b2bf5231eab9bc313c14bc8f813729eafdc016b10c73270cfc251f87c029
+metric=notify ns=899 ref=59b1b2bf5231eab9bc313c14bc8f813729eafdc016b10c73270cfc251f87c029 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=10279 ref=59b1b2bf5231eab9bc313c14bc8f813796f85c10da09e3cfeabde6ecd1971156
+metric=build ns=590 ref=59b1b2bf5231eab9bc313c14bc8f813796f85c10da09e3cfeabde6ecd1971156
+metric=notify ns=909 ref=59b1b2bf5231eab9bc313c14bc8f813796f85c10da09e3cfeabde6ecd1971156 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=10019 ref=59b1b2bf5231eab9bc313c14bc8f81373b52e8a67ad868952d6b3b9ce1d608b1
+metric=build ns=440 ref=59b1b2bf5231eab9bc313c14bc8f81373b52e8a67ad868952d6b3b9ce1d608b1
+metric=notify ns=830 ref=59b1b2bf5231eab9bc313c14bc8f81373b52e8a67ad868952d6b3b9ce1d608b1 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=24138 ref=59b1b2bf5231eab9bc313c14bc8f8137a409657163f965df26831c4ac4a0e5b8
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f8137a409657163f965df26831c4ac4a0e5b8
+metric=notify ns=880 ref=59b1b2bf5231eab9bc313c14bc8f8137a409657163f965df26831c4ac4a0e5b8 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=15224658 ref=59b1b2bf5231eab9bc313c14bc8f8137fe29de3140e846befb261f23f81ed5da
+2026/12/23 02:52:35 metric=get ns=3403032 ref=59b1b2bf5231eab9bc313c14bc8f8137db27cdd9e34d555be09a98458d8406b6
+2026/12/23 02:52:35 metric=put ns=3954303 ref=59b1b2bf5231eab9bc313c14bc8f8137a409657163f965df26831c4ac4a0e5b8
+2026/12/23 02:52:35 metric=put ns=5490406 ref=59b1b2bf5231eab9bc313c14bc8f813796f85c10da09e3cfeabde6ecd1971156
+2026/12/23 02:52:35 metric=put ns=5641170 ref=59b1b2bf5231eab9bc313c14bc8f81373b52e8a67ad868952d6b3b9ce1d608b1
+2026/12/23 02:52:35 metric=put ns=5669807 ref=59b1b2bf5231eab9bc313c14bc8f81374135242c13ea7d1e9d2bc7d6aca3ac37
+2026/12/23 02:52:35 metric=get ns=5472249 ref=59b1b2bf5231eab9bc313c14bc8f8137b65a4b29abc07596d02937802b63fa53
+2026/12/23 02:52:35 metric=put ns=6721660 ref=59b1b2bf5231eab9bc313c14bc8f813729eafdc016b10c73270cfc251f87c029
+2026/12/23 02:52:35 metric=store ns=9669 ref=59b1b2bf5231eab9bc313c14bc8f8137c5a701d61ae9237a001a273e5d92a95a
+metric=build ns=510 ref=59b1b2bf5231eab9bc313c14bc8f8137c5a701d61ae9237a001a273e5d92a95a
+metric=notify ns=1100 ref=59b1b2bf5231eab9bc313c14bc8f8137c5a701d61ae9237a001a273e5d92a95a ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=1334953 ref=59b1b2bf5231eab9bc313c14bc8f81373b52e8a67ad868952d6b3b9ce1d608b1
+2026/12/23 02:52:35 metric=get ns=991358 ref=59b1b2bf5231eab9bc313c14bc8f813729eafdc016b10c73270cfc251f87c029
+2026/12/23 02:52:35 metric=get ns=5677387 ref=59b1b2bf5231eab9bc313c14bc8f8137f41aae193a0c3b10367f43b56100708e
+2026/12/23 02:52:35 metric=store ns=8479 ref=59b1b2bf5231eab9bc313c14bc8f81375a0100c62419a6c2334d9b2c82c32ec8
+metric=build ns=499 ref=59b1b2bf5231eab9bc313c14bc8f81375a0100c62419a6c2334d9b2c82c32ec8
+metric=notify ns=969 ref=59b1b2bf5231eab9bc313c14bc8f81375a0100c62419a6c2334d9b2c82c32ec8 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6316121 ref=59b1b2bf5231eab9bc313c14bc8f8137c5a701d61ae9237a001a273e5d92a95a
+2026/12/23 02:52:35 metric=store ns=21729 ref=59b1b2bf5231eab9bc313c14bc8f81372fbf28c766d30a8d6d09cd98346918bc
+metric=build ns=539 ref=59b1b2bf5231eab9bc313c14bc8f81372fbf28c766d30a8d6d09cd98346918bc
+metric=notify ns=870 ref=59b1b2bf5231eab9bc313c14bc8f81372fbf28c766d30a8d6d09cd98346918bc ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=9498 ref=59b1b2bf5231eab9bc313c14bc8f8137e6705426a48da5eba14ceab33419af48
+metric=build ns=450 ref=59b1b2bf5231eab9bc313c14bc8f8137e6705426a48da5eba14ceab33419af48
+metric=notify ns=980 ref=59b1b2bf5231eab9bc313c14bc8f8137e6705426a48da5eba14ceab33419af48 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=3267175 ref=59b1b2bf5231eab9bc313c14bc8f8137e6705426a48da5eba14ceab33419af48
+2026/12/23 02:52:35 metric=get ns=6232051 ref=59b1b2bf5231eab9bc313c14bc8f813742e92c5a03ef88638dead9f053277c89
+2026/12/23 02:52:35 metric=get ns=5497487 ref=59b1b2bf5231eab9bc313c14bc8f8137fe29de3140e846befb261f23f81ed5da
+2026/12/23 02:52:35 metric=store ns=39616 ref=59b1b2bf5231eab9bc313c14bc8f8137cc5211c95984e262b4daf80249f345c1
+metric=build ns=530 ref=59b1b2bf5231eab9bc313c14bc8f8137cc5211c95984e262b4daf80249f345c1
+metric=notify ns=860 ref=59b1b2bf5231eab9bc313c14bc8f8137cc5211c95984e262b4daf80249f345c1 ack=false
+2026/12/23 02:52:35 metric=put ns=7690630 ref=59b1b2bf5231eab9bc313c14bc8f81372fbf28c766d30a8d6d09cd98346918bc
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=5122764 ref=59b1b2bf5231eab9bc313c14bc8f813796f85c10da09e3cfeabde6ecd1971156
+2026/12/23 02:52:35 metric=get ns=4811346 ref=59b1b2bf5231eab9bc313c14bc8f81374135242c13ea7d1e9d2bc7d6aca3ac37
+2026/12/23 02:52:35 metric=get ns=5890136 ref=59b1b2bf5231eab9bc313c14bc8f8137a409657163f965df26831c4ac4a0e5b8
+2026/12/23 02:52:35 metric=put ns=3534767 ref=59b1b2bf5231eab9bc313c14bc8f8137cc5211c95984e262b4daf80249f345c1
+2026/12/23 02:52:35 metric=store ns=8329 ref=59b1b2bf5231eab9bc313c14bc8f8137dc83f8aa654806931d232827f387136e
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f8137dc83f8aa654806931d232827f387136e
+metric=notify ns=790 ref=59b1b2bf5231eab9bc313c14bc8f8137dc83f8aa654806931d232827f387136e ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=6960385 ref=59b1b2bf5231eab9bc313c14bc8f81375a0100c62419a6c2334d9b2c82c32ec8
+2026/12/23 02:52:35 metric=store ns=8420 ref=59b1b2bf5231eab9bc313c14bc8f8137d919ccbe98af74ecf6440de87da6c837
+metric=build ns=440 ref=59b1b2bf5231eab9bc313c14bc8f8137d919ccbe98af74ecf6440de87da6c837
+metric=notify ns=860 ref=59b1b2bf5231eab9bc313c14bc8f8137d919ccbe98af74ecf6440de87da6c837 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8069 ref=59b1b2bf5231eab9bc313c14bc8f8137a92c00c99ff02c693b93141b193676e7
+metric=build ns=440 ref=59b1b2bf5231eab9bc313c14bc8f8137a92c00c99ff02c693b93141b193676e7
+metric=notify ns=770 ref=59b1b2bf5231eab9bc313c14bc8f8137a92c00c99ff02c693b93141b193676e7 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=7368 ref=59b1b2bf5231eab9bc313c14bc8f8137e400fb573395e8a87325c4d87c339a2b
+metric=build ns=309 ref=59b1b2bf5231eab9bc313c14bc8f8137e400fb573395e8a87325c4d87c339a2b
+metric=notify ns=739 ref=59b1b2bf5231eab9bc313c14bc8f8137e400fb573395e8a87325c4d87c339a2b ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=store ns=8379 ref=59b1b2bf5231eab9bc313c14bc8f813732df9288c6c25dd8d4a440a928ccfbee
+metric=build ns=470 ref=59b1b2bf5231eab9bc313c14bc8f813732df9288c6c25dd8d4a440a928ccfbee
+metric=notify ns=760 ref=59b1b2bf5231eab9bc313c14bc8f813732df9288c6c25dd8d4a440a928ccfbee ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=get ns=1688107 ref=59b1b2bf5231eab9bc313c14bc8f8137cc5211c95984e262b4daf80249f345c1
+2026/12/23 02:52:35 metric=put ns=2126992 ref=59b1b2bf5231eab9bc313c14bc8f8137dc83f8aa654806931d232827f387136e
+2026/12/23 02:52:35 metric=put ns=3524798 ref=59b1b2bf5231eab9bc313c14bc8f8137e400fb573395e8a87325c4d87c339a2b
+2026/12/23 02:52:35 metric=get ns=4421546 ref=59b1b2bf5231eab9bc313c14bc8f8137e6705426a48da5eba14ceab33419af48
+2026/12/23 02:52:35 metric=put ns=4720476 ref=59b1b2bf5231eab9bc313c14bc8f8137d919ccbe98af74ecf6440de87da6c837
+2026/12/23 02:52:35 metric=get ns=4683289 ref=59b1b2bf5231eab9bc313c14bc8f81372fbf28c766d30a8d6d09cd98346918bc
+2026/12/23 02:52:35 metric=put ns=7092291 ref=59b1b2bf5231eab9bc313c14bc8f8137a92c00c99ff02c693b93141b193676e7
+2026/12/23 02:52:35 metric=get ns=6917841 ref=59b1b2bf5231eab9bc313c14bc8f8137c5a701d61ae9237a001a273e5d92a95a
+2026/12/23 02:52:35 metric=put ns=4744383 ref=59b1b2bf5231eab9bc313c14bc8f813732df9288c6c25dd8d4a440a928ccfbee
+2026/12/23 02:52:35 metric=get ns=1031755 ref=59b1b2bf5231eab9bc313c14bc8f8137d919ccbe98af74ecf6440de87da6c837
+2026/12/23 02:52:35 metric=get ns=4322256 ref=59b1b2bf5231eab9bc313c14bc8f81375a0100c62419a6c2334d9b2c82c32ec8
+2026/12/23 02:52:35 metric=get ns=2899683 ref=59b1b2bf5231eab9bc313c14bc8f8137dc83f8aa654806931d232827f387136e
+2026/12/23 02:52:35 metric=get ns=2939688 ref=59b1b2bf5231eab9bc313c14bc8f8137e400fb573395e8a87325c4d87c339a2b
+2026/12/23 02:52:35 metric=store ns=10300 ref=59b1b2bf5231eab9bc313c14bc8f8137fa7df47244a0892776ddf5fa50aeceec
+metric=build ns=430 ref=59b1b2bf5231eab9bc313c14bc8f8137fa7df47244a0892776ddf5fa50aeceec
+metric=notify ns=1030 ref=59b1b2bf5231eab9bc313c14bc8f8137fa7df47244a0892776ddf5fa50aeceec ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=4550662 ref=59b1b2bf5231eab9bc313c14bc8f8137fa7df47244a0892776ddf5fa50aeceec
+2026/12/23 02:52:35 metric=store ns=9248 ref=59b1b2bf5231eab9bc313c14bc8f8137d0c34c9619f331f90760227e39108b92
+metric=build ns=400 ref=59b1b2bf5231eab9bc313c14bc8f8137d0c34c9619f331f90760227e39108b92
+metric=notify ns=810 ref=59b1b2bf5231eab9bc313c14bc8f8137d0c34c9619f331f90760227e39108b92 ack=false
+2026/12/23 02:52:35 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:35 metric=put ns=1594506 ref=59b1b2bf5231eab9bc313c14bc8f8137d0c34c9619f331f90760227e39108b92
+2026/12/23 02:52:35 metric=get ns=2253399 ref=59b1b2bf5231eab9bc313c14bc8f8137a92c00c99ff02c693b93141b193676e7
+2026/12/23 02:52:35 metric=get ns=1598396 ref=59b1b2bf5231eab9bc313c14bc8f8137fa7df47244a0892776ddf5fa50aeceec
+2026/12/23 02:52:35 metric=get ns=2409823 ref=59b1b2bf5231eab9bc313c14bc8f813732df9288c6c25dd8d4a440a928ccfbee
+2026/12/23 02:52:35 metric=get ns=940733 ref=59b1b2bf5231eab9bc313c14bc8f8137d0c34c9619f331f90760227e39108b92
+--- PASS: TestConcurrentPutGet (0.18s)
+=== RUN   TestSlidingRetentionAndLease
+--- PASS: TestSlidingRetentionAndLease (0.00s)
+PASS
+ok  	triggerEngine/internal/datapool	1.384s
+=== RUN   TestStaging
+2026/12/23 02:52:36 v1.5.0 commit=dev go1.24.13 linux/amd64 {Limits:{MaxInflightEvents:1 WorkerCount:1 MaxInflightDispatch:4 QueueCapacity:32 DispatchTimeout:100ms AcceptDeadline:500ms} App:/opt/pheromone/config/app.json SO:/opt/pheromone/so Dir:/run/pheromone/ipc Pool:/run/pheromone/ipc/datapool.sock Node:/run/pheromone/ipc/node.sock Runtime:/run/pheromone/ipc/runtime/runtime-001.sock ID:runtime-001 Control:1048576 Frame:25165824 Object:16777216 Capacity:536870912 Workers:2 Tasks:128 Messages:128 Retries:3 Connections:64 RPC:3s Event:500ms Message:1s TTL:5m0s Reap:1s SDK:3s Dedup:10m0s}
+2026/12/23 02:52:36 pool_epoch=0ce07028d8c27ff24bf59f8f5ccc4257 config_sha256=
+2026/12/23 02:52:36 listen=/tmp/TestStaging3788402822/001/pool mode=0660
+2026/12/23 02:52:36 metric=store ns=18117 ref=0ce07028d8c27ff24bf59f8f5ccc42575bee1ecaf607f0b5d85a035836f13c92
+metric=build ns=649 ref=0ce07028d8c27ff24bf59f8f5ccc42575bee1ecaf607f0b5d85a035836f13c92
+metric=notify ns=3069 ref=0ce07028d8c27ff24bf59f8f5ccc42575bee1ecaf607f0b5d85a035836f13c92 ack=false
+2026/12/23 02:52:36 type=PUT_OBJECT err=NOTIFY_ERROR
+2026/12/23 02:52:36 metric=put ns=1756100 ref=0ce07028d8c27ff24bf59f8f5ccc42575bee1ecaf607f0b5d85a035836f13c92
+2026/12/23 02:52:36 listen=/tmp/TestStaging3788402822/001/fault mode=0660
+2026/12/23 02:52:36 OBJECT_RETAIN owner=2ca3de399d434faeccda8d55ba618b3c err=EOF
+--- PASS: TestStaging (0.02s)
+=== RUN   TestMissingSO
+2026/12/23 02:52:36 v1.5.0 commit=dev go1.24.13 linux/amd64 {Limits:{MaxInflightEvents:1 WorkerCount:1 MaxInflightDispatch:4 QueueCapacity:32 DispatchTimeout:100ms AcceptDeadline:500ms} App:/opt/pheromone/config/app.json SO:/opt/pheromone/so Dir:/run/pheromone/ipc Pool:/run/pheromone/ipc/datapool.sock Node:/run/pheromone/ipc/node.sock Runtime:/run/pheromone/ipc/runtime/runtime-001.sock ID:runtime-001 Control:1048576 Frame:25165824 Object:16777216 Capacity:536870912 Workers:2 Tasks:128 Messages:128 Retries:3 Connections:64 RPC:3s Event:500ms Message:1s TTL:5m0s Reap:1s SDK:3s Dedup:10m0s}
+--- PASS: TestMissingSO (0.00s)
+PASS
+ok  	triggerEngine/internal/node	1.038s
+=== RUN   TestEpochPolicyHistory
+--- PASS: TestEpochPolicyHistory (0.00s)
+=== RUN   TestFreshnessDrainAndOffline
+--- PASS: TestFreshnessDrainAndOffline (0.00s)
+PASS
+ok  	triggerEngine/internal/node/noderesource	1.010s
+=== RUN   TestIndependent
+--- PASS: TestIndependent (0.00s)
+=== RUN   TestFailedSelection
+--- PASS: TestFailedSelection (0.00s)
+=== RUN   TestUnknownCursor
+--- PASS: TestUnknownCursor (0.20s)
+=== RUN   TestDispatchBound
+    hardening_test.go:194: peak 2 completed 10
+--- PASS: TestDispatchBound (0.00s)
+=== RUN   TestConcurrentCursor
+--- PASS: TestConcurrentCursor (0.00s)
+=== RUN   TestCancelReleases
+--- PASS: TestCancelReleases (0.00s)
+=== RUN   TestSingleSlotReuse
+--- PASS: TestSingleSlotReuse (0.00s)
+=== RUN   TestReportBeforeResolve
+--- PASS: TestReportBeforeResolve (0.00s)
+=== RUN   TestScoringReplacement
+--- PASS: TestScoringReplacement (0.00s)
+=== RUN   TestConcurrentReservation
+--- PASS: TestConcurrentReservation (0.02s)
+=== RUN   TestUnknownAndReconciliation
+--- PASS: TestUnknownAndReconciliation (0.00s)
+=== RUN   TestTieAndExit
+--- PASS: TestTieAndExit (0.00s)
+=== RUN   TestPlatformRejection
+--- PASS: TestPlatformRejection (0.00s)
+PASS
+ok  	triggerEngine/internal/node/scheduler	1.254s
+?   	triggerEngine/internal/node/scheduler/scoring	[no test files]
+?   	triggerEngine/internal/node/taskstate	[no test files]
+=== RUN   TestLimits
+=== RUN   TestLimits/MAX_INFLIGHT_EVENTS
+=== RUN   TestLimits/CONSUMER_WORKERS
+=== RUN   TestLimits/MAX_INFLIGHT_DISPATCH
+=== RUN   TestLimits/TASK_QUEUE_CAPACITY
+=== RUN   TestLimits/DISPATCH_TIMEOUT
+=== RUN   TestLimits/TASK_ACCEPT_DEADLINE
+--- PASS: TestLimits (0.00s)
+    --- PASS: TestLimits/MAX_INFLIGHT_EVENTS (0.00s)
+    --- PASS: TestLimits/CONSUMER_WORKERS (0.00s)
+    --- PASS: TestLimits/MAX_INFLIGHT_DISPATCH (0.00s)
+    --- PASS: TestLimits/TASK_QUEUE_CAPACITY (0.00s)
+    --- PASS: TestLimits/DISPATCH_TIMEOUT (0.00s)
+    --- PASS: TestLimits/TASK_ACCEPT_DEADLINE (0.00s)
+PASS
+ok  	triggerEngine/internal/platform/config	1.016s
+?   	triggerEngine/internal/platform/logging	[no test files]
+?   	triggerEngine/internal/platform/pluginloader	[no test files]
+?   	triggerEngine/internal/platform/resourceprobe	[no test files]
+?   	triggerEngine/internal/platform/timing	[no test files]
+=== RUN   TestBudget
+--- PASS: TestBudget (0.00s)
+PASS
+ok  	triggerEngine/internal/resource	1.022s
+=== RUN   TestActor
+--- PASS: TestActor (0.00s)
+=== RUN   TestRealPluginDispatchAndResolve
+2026/12/23 02:52:40 v1.5.0 commit=dev go1.24.13 linux/amd64 {Limits:{MaxInflightEvents:1 WorkerCount:1 MaxInflightDispatch:4 QueueCapacity:32 DispatchTimeout:100ms AcceptDeadline:500ms} App:/opt/pheromone/config/app.json SO:/opt/pheromone/so Dir:/run/pheromone/ipc Pool:/run/pheromone/ipc/datapool.sock Node:/run/pheromone/ipc/node.sock Runtime:/run/pheromone/ipc/runtime/runtime-001.sock ID:runtime-001 Control:1048576 Frame:25165824 Object:16777216 Capacity:536870912 Workers:2 Tasks:128 Messages:128 Retries:3 Connections:64 RPC:3s Event:500ms Message:1s TTL:5m0s Reap:1s SDK:3s Dedup:10m0s}
+2026/12/23 02:52:41 listen=/tmp/TestRealPluginDispatchAndResolve3425716713/001/rt mode=0660
+=== RUN   TestRealPluginDispatchAndResolve/Corrupt
+2026/12/23 02:52:41 type=TASK_RESOLVE err=TASK_NOT_FOUND
+2026/12/23 02:52:41 write unix /tmp/TestRealPluginDispatchAndResolve3425716713/001/rt->@: write: broken pipe
+2026/12/23 02:52:41 metric=load ns=13001906 cold=true task=a5f1c08b347163c2d0965d72baed56d6 source=other target=p
+2026/12/23 02:52:41 metric=execution ns=13064880 task=a5f1c08b347163c2d0965d72baed56d6
+=== RUN   TestRealPluginDispatchAndResolve/Invalid
+2026/12/23 02:52:41 write unix /tmp/TestRealPluginDispatchAndResolve3425716713/001/rt->@: write: broken pipe
+2026/12/23 02:52:41 so=test.so sha256=58a96c272ea5db7871a62aba48295d922c9ec35650c6f9198d610617fba93a76
+2026/12/23 02:52:41 metric=load ns=21995682 cold=true task=08e872c16353872aa057b54254343956 source=other target=p
+2026/12/23 02:52:41 metric=execution ns=22138489 task=08e872c16353872aa057b54254343956
+=== RUN   TestRealPluginDispatchAndResolve/Missing
+2026/12/23 02:52:41 type=TASK_RESOLVE err=TASK_NOT_FOUND
+2026/12/23 02:52:41 write unix /tmp/TestRealPluginDispatchAndResolve3425716713/001/rt->@: write: broken pipe
+2026/12/23 02:52:41 metric=load ns=7049 cold=false task=515ccebca4d701d5599b9e6096757615 source=other target=p
+2026/12/23 02:52:41 metric=execution ns=141155 task=515ccebca4d701d5599b9e6096757615
+=== RUN   TestRealPluginDispatchAndResolve/Fail
+2026/12/23 02:52:41 type=TASK_RESOLVE err=TASK_NOT_FOUND
+2026/12/23 02:52:41 write unix /tmp/TestRealPluginDispatchAndResolve3425716713/001/rt->@: write: broken pipe
+2026/12/23 02:52:41 metric=load ns=5787 cold=false task=ef02615aa04c806e09f0b8fa8f9b82ff source=other target=p
+2026/12/23 02:52:41 metric=execution ns=177110 task=ef02615aa04c806e09f0b8fa8f9b82ff
+=== RUN   TestRealPluginDispatchAndResolve/Crash
+2026/12/23 02:52:41 write unix /tmp/TestRealPluginDispatchAndResolve3425716713/001/rt->@: write: broken pipe
+2026/12/23 02:52:41 metric=load ns=6060 cold=false task=35e153de6a1fd4e042b8e43b11e13e46 source=other target=p
+2026/12/23 02:52:41 metric=execution ns=126558 task=35e153de6a1fd4e042b8e43b11e13e46
+=== RUN   TestRealPluginDispatchAndResolve/Pass
+2026/12/23 02:52:41 type=TASK_RESOLVE err=TASK_NOT_FOUND
+2026/12/23 02:52:41 type=TASK_RESOLVE err=TASK_NOT_FOUND
+2026/12/23 02:52:41 write unix /tmp/TestRealPluginDispatchAndResolve3425716713/001/rt->@: write: broken pipe
+2026/12/23 02:52:41 metric=load ns=5569 cold=false task=33b1b2c0b3b347d48417f897f19ab26c source=other target=p
+2026/12/23 02:52:41 metric=execution ns=286661 task=33b1b2c0b3b347d48417f897f19ab26c
+--- PASS: TestRealPluginDispatchAndResolve (1.26s)
+    --- PASS: TestRealPluginDispatchAndResolve/Corrupt (0.03s)
+    --- PASS: TestRealPluginDispatchAndResolve/Invalid (0.03s)
+    --- PASS: TestRealPluginDispatchAndResolve/Missing (0.01s)
+    --- PASS: TestRealPluginDispatchAndResolve/Fail (0.01s)
+    --- PASS: TestRealPluginDispatchAndResolve/Crash (0.01s)
+    --- PASS: TestRealPluginDispatchAndResolve/Pass (0.02s)
+PASS
+ok  	triggerEngine/internal/runtime	2.290s
+=== RUN   TestProbeAndQueue
+--- PASS: TestProbeAndQueue (0.10s)
+=== RUN   TestActiveDrain
+--- PASS: TestActiveDrain (0.20s)
+PASS
+ok  	triggerEngine/internal/runtime/manager	1.316s
+?   	triggerEngine/internal/runtime/taskqueue	[no test files]
+?   	triggerEngine/pkg/contract	[no test files]
+=== RUN   TestFrozenABI
+--- PASS: TestFrozenABI (0.00s)
+PASS
+ok  	triggerEngine/pkg/taskapi	1.016s

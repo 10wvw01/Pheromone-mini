@@ -75,3 +75,53 @@ func TestProbeAndQueue(t *testing.T) {
 		t.Fatal(y)
 	}
 }
+
+type drainClient struct {
+	node
+	events chan bool
+}
+
+func (d drainClient) Retire(ctx context.Context, id c.RuntimeIdentity, exit bool) error {
+	d.events <- exit
+	return nil
+}
+func TestActiveDrain(t *testing.T) {
+	d := drainClient{make(node, 10), make(chan bool, 2)}
+	r := Runtime{Client: d, Probe: probe{}, Q: make(taskqueue.Queue, 1), Capacity: 1, Workers: 1, Policy: resource.Standard()}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go r.Run(ctx)
+	s := <-d.node
+	for !r.Ready() {
+		time.Sleep(time.Millisecond)
+	}
+	task := c.TaskInstance{TaskID: "one", Target: s.RuntimeIdentity, Deadline: timing.Now() + 1e9, Artifact: c.Artifact{Platform: c.Local()}, Definition: c.FunctionDefinition{Resource: c.Demand{Cores: .1, MB: 1}}}
+	if !r.Receive(task, false).Accepted {
+		t.Fatal("admission")
+	}
+	claimed, _ := r.Claim(ctx, 1)
+	cancel()
+	if <-d.events || r.Ready() {
+		t.Fatal("not draining")
+	}
+	task.TaskID = "new"
+	if r.Receive(task, false).Accepted {
+		t.Fatal("admission during drain")
+	}
+	r.Change(claimed, "SUCCEEDED", "")
+	select {
+	case exit := <-d.events:
+		if !exit {
+			t.Fatal("not retired")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("not retired")
+	}
+	var last c.Snapshot
+	for len(d.node) > 0 {
+		last = <-d.node
+	}
+	if len(last.Active) != 1 || last.Active[0].State != "SUCCEEDED" {
+		t.Fatal(last)
+	}
+}

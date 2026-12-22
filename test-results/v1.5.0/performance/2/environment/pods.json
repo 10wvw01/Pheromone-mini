@@ -1,0 +1,945 @@
+[
+ {
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+   "creationTimestamp": "2026-12-22T18:48:46Z",
+   "generateName": "node-7998cdff9c-",
+   "labels": {
+    "app": "pheromone-mini",
+    "pod-template-hash": "7998cdff9c",
+    "role": "node"
+   },
+   "name": "node-7998cdff9c-rbnvb",
+   "namespace": "pheromone-v150",
+   "ownerReferences": [
+    {
+     "apiVersion": "apps/v1",
+     "blockOwnerDeletion": true,
+     "controller": true,
+     "kind": "ReplicaSet",
+     "name": "node-7998cdff9c",
+     "uid": "837abb41-16fd-4738-a6ce-62398fc2c7a3"
+    }
+   ],
+   "resourceVersion": "922",
+   "uid": "1e5ad6f0-0105-441a-bcb9-685e3f2992af"
+  },
+  "spec": {
+   "automountServiceAccountToken": false,
+   "containers": [
+    {
+     "command": [
+      "/opt/pheromone/node-scheduler"
+     ],
+     "image": "pheromone-mini:v1.5.0",
+     "imagePullPolicy": "Never",
+     "livenessProbe": {
+      "exec": {
+       "command": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "test -f /tmp/live && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox stat -c %Y /tmp/live) )) -lt 5 ]"
+       ]
+      },
+      "failureThreshold": 3,
+      "periodSeconds": 2,
+      "successThreshold": 1,
+      "timeoutSeconds": 1
+     },
+     "name": "node",
+     "readinessProbe": {
+      "exec": {
+       "command": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "test -f /tmp/ready && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox stat -c %Y /tmp/ready) )) -lt 5 ]"
+       ]
+      },
+      "failureThreshold": 3,
+      "periodSeconds": 2,
+      "successThreshold": 1,
+      "timeoutSeconds": 1
+     },
+     "resources": {
+      "limits": {
+       "cpu": "1",
+       "memory": "384Mi"
+      },
+      "requests": {
+       "cpu": "100m",
+       "memory": "96Mi"
+      }
+     },
+     "securityContext": {
+      "allowPrivilegeEscalation": false,
+      "capabilities": {
+       "drop": [
+        "ALL"
+       ]
+      }
+     },
+     "terminationMessagePath": "/dev/termination-log",
+     "terminationMessagePolicy": "File",
+     "volumeMounts": [
+      {
+       "mountPath": "/run/pheromone/ipc",
+       "name": "ipc"
+      },
+      {
+       "mountPath": "/opt/pheromone/config/app.json",
+       "name": "config",
+       "readOnly": true
+      },
+      {
+       "mountPath": "/opt/pheromone/so",
+       "name": "so",
+       "readOnly": true
+      }
+     ]
+    }
+   ],
+   "dnsPolicy": "ClusterFirst",
+   "enableServiceLinks": true,
+   "nodeName": "pm150",
+   "nodeSelector": {
+    "kubernetes.io/hostname": "pm150"
+   },
+   "preemptionPolicy": "PreemptLowerPriority",
+   "priority": 0,
+   "restartPolicy": "Always",
+   "schedulerName": "default-scheduler",
+   "securityContext": {
+    "fsGroup": 15000,
+    "runAsGroup": 15000,
+    "runAsNonRoot": true,
+    "runAsUser": 15000
+   },
+   "serviceAccount": "default",
+   "serviceAccountName": "default",
+   "terminationGracePeriodSeconds": 30,
+   "tolerations": [
+    {
+     "effect": "NoExecute",
+     "key": "node.kubernetes.io/not-ready",
+     "operator": "Exists",
+     "tolerationSeconds": 300
+    },
+    {
+     "effect": "NoExecute",
+     "key": "node.kubernetes.io/unreachable",
+     "operator": "Exists",
+     "tolerationSeconds": 300
+    }
+   ],
+   "volumes": [
+    {
+     "hostPath": {
+      "path": "/run/pheromone-mini/v1.5.0/ipc",
+      "type": "Directory"
+     },
+     "name": "ipc"
+    },
+    {
+     "hostPath": {
+      "path": "/srv/pheromone-mini/v1.5.0/app.json",
+      "type": "File"
+     },
+     "name": "config"
+    },
+    {
+     "hostPath": {
+      "path": "/srv/pheromone-mini/v1.5.0/so",
+      "type": "Directory"
+     },
+     "name": "so"
+    }
+   ]
+  },
+  "status": {
+   "conditions": [
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "PodReadyToStartContainers"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:46Z",
+     "status": "True",
+     "type": "Initialized"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "Ready"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "ContainersReady"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:46Z",
+     "status": "True",
+     "type": "PodScheduled"
+    }
+   ],
+   "containerStatuses": [
+    {
+     "containerID": "containerd://844d2a1c5fd2ba3fee2445ae421f303fb38339aa072b9b51c4a9200a50ea509e",
+     "image": "docker.io/library/pheromone-mini:v1.5.0",
+     "imageID": "sha256:bebfd9f17d099c7c96985d88481198ccbba9830721a11c338ae6c29e7bc5c81a",
+     "lastState": {},
+     "name": "node",
+     "ready": true,
+     "restartCount": 0,
+     "started": true,
+     "state": {
+      "running": {
+       "startedAt": "2026-12-22T18:48:47Z"
+      }
+     },
+     "volumeMounts": [
+      {
+       "mountPath": "/run/pheromone/ipc",
+       "name": "ipc"
+      },
+      {
+       "mountPath": "/opt/pheromone/config/app.json",
+       "name": "config",
+       "readOnly": true,
+       "recursiveReadOnly": "Disabled"
+      },
+      {
+       "mountPath": "/opt/pheromone/so",
+       "name": "so",
+       "readOnly": true,
+       "recursiveReadOnly": "Disabled"
+      }
+     ]
+    }
+   ],
+   "hostIP": "10.3.0.8",
+   "hostIPs": [
+    {
+     "ip": "10.3.0.8"
+    }
+   ],
+   "phase": "Running",
+   "podIP": "10.42.0.12",
+   "podIPs": [
+    {
+     "ip": "10.42.0.12"
+    }
+   ],
+   "qosClass": "Burstable",
+   "startTime": "2026-12-22T18:48:46Z"
+  }
+ },
+ {
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+   "creationTimestamp": "2026-12-22T18:48:46Z",
+   "generateName": "pool-85f7488d96-",
+   "labels": {
+    "app": "pheromone-mini",
+    "pod-template-hash": "85f7488d96",
+    "role": "pool"
+   },
+   "name": "pool-85f7488d96-k8hdr",
+   "namespace": "pheromone-v150",
+   "ownerReferences": [
+    {
+     "apiVersion": "apps/v1",
+     "blockOwnerDeletion": true,
+     "controller": true,
+     "kind": "ReplicaSet",
+     "name": "pool-85f7488d96",
+     "uid": "d3fb3f37-067b-4117-b70f-571f22923490"
+    }
+   ],
+   "resourceVersion": "920",
+   "uid": "db0baa6d-9384-456a-9053-c679c00cdc94"
+  },
+  "spec": {
+   "automountServiceAccountToken": false,
+   "containers": [
+    {
+     "command": [
+      "/opt/pheromone/data-pool"
+     ],
+     "env": [
+      {
+       "name": "OBJECT_RETENTION_TTL",
+       "value": "30s"
+      }
+     ],
+     "image": "pheromone-mini:v1.5.0",
+     "imagePullPolicy": "Never",
+     "livenessProbe": {
+      "exec": {
+       "command": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "test -f /tmp/live && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox stat -c %Y /tmp/live) )) -lt 5 ]"
+       ]
+      },
+      "failureThreshold": 3,
+      "periodSeconds": 2,
+      "successThreshold": 1,
+      "timeoutSeconds": 1
+     },
+     "name": "pool",
+     "readinessProbe": {
+      "exec": {
+       "command": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "test -f /tmp/ready && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox stat -c %Y /tmp/ready) )) -lt 5 ]"
+       ]
+      },
+      "failureThreshold": 3,
+      "periodSeconds": 2,
+      "successThreshold": 1,
+      "timeoutSeconds": 1
+     },
+     "resources": {
+      "limits": {
+       "cpu": "1",
+       "memory": "896Mi"
+      },
+      "requests": {
+       "cpu": "100m",
+       "memory": "96Mi"
+      }
+     },
+     "securityContext": {
+      "allowPrivilegeEscalation": false,
+      "capabilities": {
+       "drop": [
+        "ALL"
+       ]
+      }
+     },
+     "terminationMessagePath": "/dev/termination-log",
+     "terminationMessagePolicy": "File",
+     "volumeMounts": [
+      {
+       "mountPath": "/run/pheromone/ipc",
+       "name": "ipc"
+      },
+      {
+       "mountPath": "/opt/pheromone/config/app.json",
+       "name": "config",
+       "readOnly": true
+      }
+     ]
+    }
+   ],
+   "dnsPolicy": "ClusterFirst",
+   "enableServiceLinks": true,
+   "nodeName": "pm150",
+   "nodeSelector": {
+    "kubernetes.io/hostname": "pm150"
+   },
+   "preemptionPolicy": "PreemptLowerPriority",
+   "priority": 0,
+   "restartPolicy": "Always",
+   "schedulerName": "default-scheduler",
+   "securityContext": {
+    "fsGroup": 15000,
+    "runAsGroup": 15000,
+    "runAsNonRoot": true,
+    "runAsUser": 15000
+   },
+   "serviceAccount": "default",
+   "serviceAccountName": "default",
+   "terminationGracePeriodSeconds": 30,
+   "tolerations": [
+    {
+     "effect": "NoExecute",
+     "key": "node.kubernetes.io/not-ready",
+     "operator": "Exists",
+     "tolerationSeconds": 300
+    },
+    {
+     "effect": "NoExecute",
+     "key": "node.kubernetes.io/unreachable",
+     "operator": "Exists",
+     "tolerationSeconds": 300
+    }
+   ],
+   "volumes": [
+    {
+     "hostPath": {
+      "path": "/run/pheromone-mini/v1.5.0/ipc",
+      "type": "Directory"
+     },
+     "name": "ipc"
+    },
+    {
+     "hostPath": {
+      "path": "/srv/pheromone-mini/v1.5.0/app.json",
+      "type": "File"
+     },
+     "name": "config"
+    }
+   ]
+  },
+  "status": {
+   "conditions": [
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "PodReadyToStartContainers"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:46Z",
+     "status": "True",
+     "type": "Initialized"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "Ready"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "ContainersReady"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:46Z",
+     "status": "True",
+     "type": "PodScheduled"
+    }
+   ],
+   "containerStatuses": [
+    {
+     "containerID": "containerd://bf2598e39518e1bd353b22ac8421e551b9d6f29603cb7bbf7ddd2d5dcd99e926",
+     "image": "docker.io/library/pheromone-mini:v1.5.0",
+     "imageID": "sha256:bebfd9f17d099c7c96985d88481198ccbba9830721a11c338ae6c29e7bc5c81a",
+     "lastState": {},
+     "name": "pool",
+     "ready": true,
+     "restartCount": 0,
+     "started": true,
+     "state": {
+      "running": {
+       "startedAt": "2026-12-22T18:48:47Z"
+      }
+     },
+     "volumeMounts": [
+      {
+       "mountPath": "/run/pheromone/ipc",
+       "name": "ipc"
+      },
+      {
+       "mountPath": "/opt/pheromone/config/app.json",
+       "name": "config",
+       "readOnly": true,
+       "recursiveReadOnly": "Disabled"
+      }
+     ]
+    }
+   ],
+   "hostIP": "10.3.0.8",
+   "hostIPs": [
+    {
+     "ip": "10.3.0.8"
+    }
+   ],
+   "phase": "Running",
+   "podIP": "10.42.0.11",
+   "podIPs": [
+    {
+     "ip": "10.42.0.11"
+    }
+   ],
+   "qosClass": "Burstable",
+   "startTime": "2026-12-22T18:48:46Z"
+  }
+ },
+ {
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+   "creationTimestamp": "2026-12-22T18:48:46Z",
+   "generateName": "source-8489d596b5-",
+   "labels": {
+    "app": "pheromone-mini",
+    "pod-template-hash": "8489d596b5",
+    "role": "source"
+   },
+   "name": "source-8489d596b5-6pbpw",
+   "namespace": "pheromone-v150",
+   "ownerReferences": [
+    {
+     "apiVersion": "apps/v1",
+     "blockOwnerDeletion": true,
+     "controller": true,
+     "kind": "ReplicaSet",
+     "name": "source-8489d596b5",
+     "uid": "d0e5c7fb-5cb3-49d2-a3b7-e54ca89a5d1d"
+    }
+   ],
+   "resourceVersion": "925",
+   "uid": "1373c7ab-983b-414c-9f0a-63cb0a5e8242"
+  },
+  "spec": {
+   "automountServiceAccountToken": false,
+   "containers": [
+    {
+     "command": [
+      "/opt/pheromone/business-runtime"
+     ],
+     "env": [
+      {
+       "name": "RUNTIME_ID",
+       "value": "source"
+      }
+     ],
+     "image": "pheromone-mini:v1.5.0",
+     "imagePullPolicy": "Never",
+     "livenessProbe": {
+      "exec": {
+       "command": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "test -f /tmp/live && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox stat -c %Y /tmp/live) )) -lt 5 ]"
+       ]
+      },
+      "failureThreshold": 3,
+      "periodSeconds": 2,
+      "successThreshold": 1,
+      "timeoutSeconds": 1
+     },
+     "name": "source",
+     "readinessProbe": {
+      "exec": {
+       "command": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "test -f /tmp/ready && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox stat -c %Y /tmp/ready) )) -lt 5 ]"
+       ]
+      },
+      "failureThreshold": 3,
+      "periodSeconds": 2,
+      "successThreshold": 1,
+      "timeoutSeconds": 1
+     },
+     "resources": {
+      "limits": {
+       "cpu": "800m",
+       "memory": "384Mi"
+      },
+      "requests": {
+       "cpu": "100m",
+       "memory": "96Mi"
+      }
+     },
+     "securityContext": {
+      "allowPrivilegeEscalation": false,
+      "capabilities": {
+       "drop": [
+        "ALL"
+       ]
+      }
+     },
+     "terminationMessagePath": "/dev/termination-log",
+     "terminationMessagePolicy": "File",
+     "volumeMounts": [
+      {
+       "mountPath": "/run/pheromone/ipc",
+       "name": "ipc"
+      },
+      {
+       "mountPath": "/opt/pheromone/so",
+       "name": "so",
+       "readOnly": true
+      }
+     ]
+    }
+   ],
+   "dnsPolicy": "ClusterFirst",
+   "enableServiceLinks": true,
+   "nodeName": "pm150",
+   "nodeSelector": {
+    "kubernetes.io/hostname": "pm150"
+   },
+   "preemptionPolicy": "PreemptLowerPriority",
+   "priority": 0,
+   "restartPolicy": "Always",
+   "schedulerName": "default-scheduler",
+   "securityContext": {
+    "fsGroup": 15000,
+    "runAsGroup": 15000,
+    "runAsNonRoot": true,
+    "runAsUser": 15000
+   },
+   "serviceAccount": "default",
+   "serviceAccountName": "default",
+   "terminationGracePeriodSeconds": 30,
+   "tolerations": [
+    {
+     "effect": "NoExecute",
+     "key": "node.kubernetes.io/not-ready",
+     "operator": "Exists",
+     "tolerationSeconds": 300
+    },
+    {
+     "effect": "NoExecute",
+     "key": "node.kubernetes.io/unreachable",
+     "operator": "Exists",
+     "tolerationSeconds": 300
+    }
+   ],
+   "volumes": [
+    {
+     "hostPath": {
+      "path": "/run/pheromone-mini/v1.5.0/ipc",
+      "type": "Directory"
+     },
+     "name": "ipc"
+    },
+    {
+     "hostPath": {
+      "path": "/srv/pheromone-mini/v1.5.0/so",
+      "type": "Directory"
+     },
+     "name": "so"
+    }
+   ]
+  },
+  "status": {
+   "conditions": [
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "PodReadyToStartContainers"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:47Z",
+     "status": "True",
+     "type": "Initialized"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "Ready"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:48Z",
+     "status": "True",
+     "type": "ContainersReady"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:48:46Z",
+     "status": "True",
+     "type": "PodScheduled"
+    }
+   ],
+   "containerStatuses": [
+    {
+     "containerID": "containerd://e9cc62e132987bac8541bae23478ff1ad9bdc9373ddbc6e23a0628379e0bf0cb",
+     "image": "docker.io/library/pheromone-mini:v1.5.0",
+     "imageID": "sha256:bebfd9f17d099c7c96985d88481198ccbba9830721a11c338ae6c29e7bc5c81a",
+     "lastState": {},
+     "name": "source",
+     "ready": true,
+     "restartCount": 0,
+     "started": true,
+     "state": {
+      "running": {
+       "startedAt": "2026-12-22T18:48:47Z"
+      }
+     },
+     "volumeMounts": [
+      {
+       "mountPath": "/run/pheromone/ipc",
+       "name": "ipc"
+      },
+      {
+       "mountPath": "/opt/pheromone/so",
+       "name": "so",
+       "readOnly": true,
+       "recursiveReadOnly": "Disabled"
+      }
+     ]
+    }
+   ],
+   "hostIP": "10.3.0.8",
+   "hostIPs": [
+    {
+     "ip": "10.3.0.8"
+    }
+   ],
+   "phase": "Running",
+   "podIP": "10.42.0.13",
+   "podIPs": [
+    {
+     "ip": "10.42.0.13"
+    }
+   ],
+   "qosClass": "Burstable",
+   "startTime": "2026-12-22T18:48:47Z"
+  }
+ },
+ {
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+   "annotations": {
+    "kubectl.kubernetes.io/restartedAt": "2026-12-23T02:49:06+08:00"
+   },
+   "creationTimestamp": "2026-12-22T18:49:07Z",
+   "generateName": "worker-6cdfdc77f9-",
+   "labels": {
+    "app": "pheromone-mini",
+    "pod-template-hash": "6cdfdc77f9",
+    "role": "worker"
+   },
+   "name": "worker-6cdfdc77f9-nbxrz",
+   "namespace": "pheromone-v150",
+   "ownerReferences": [
+    {
+     "apiVersion": "apps/v1",
+     "blockOwnerDeletion": true,
+     "controller": true,
+     "kind": "ReplicaSet",
+     "name": "worker-6cdfdc77f9",
+     "uid": "6101190d-6257-4d43-8aa8-31dfe9ad7d57"
+    }
+   ],
+   "resourceVersion": "1002",
+   "uid": "17b58257-15c2-4938-a8f9-9cf0bd6e5ff5"
+  },
+  "spec": {
+   "automountServiceAccountToken": false,
+   "containers": [
+    {
+     "command": [
+      "/opt/pheromone/business-runtime"
+     ],
+     "env": [
+      {
+       "name": "RUNTIME_ID",
+       "value": "worker"
+      }
+     ],
+     "image": "pheromone-mini:v1.5.0",
+     "imagePullPolicy": "Never",
+     "livenessProbe": {
+      "exec": {
+       "command": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "test -f /tmp/live && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox stat -c %Y /tmp/live) )) -lt 5 ]"
+       ]
+      },
+      "failureThreshold": 3,
+      "periodSeconds": 2,
+      "successThreshold": 1,
+      "timeoutSeconds": 1
+     },
+     "name": "worker",
+     "readinessProbe": {
+      "exec": {
+       "command": [
+        "/bin/busybox",
+        "sh",
+        "-c",
+        "test -f /tmp/ready && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox stat -c %Y /tmp/ready) )) -lt 5 ]"
+       ]
+      },
+      "failureThreshold": 3,
+      "periodSeconds": 2,
+      "successThreshold": 1,
+      "timeoutSeconds": 1
+     },
+     "resources": {
+      "limits": {
+       "cpu": "1500m",
+       "memory": "512Mi"
+      },
+      "requests": {
+       "cpu": "100m",
+       "memory": "96Mi"
+      }
+     },
+     "securityContext": {
+      "allowPrivilegeEscalation": false,
+      "capabilities": {
+       "drop": [
+        "ALL"
+       ]
+      }
+     },
+     "terminationMessagePath": "/dev/termination-log",
+     "terminationMessagePolicy": "File",
+     "volumeMounts": [
+      {
+       "mountPath": "/run/pheromone/ipc",
+       "name": "ipc"
+      },
+      {
+       "mountPath": "/opt/pheromone/so",
+       "name": "so",
+       "readOnly": true
+      }
+     ]
+    }
+   ],
+   "dnsPolicy": "ClusterFirst",
+   "enableServiceLinks": true,
+   "nodeName": "pm150",
+   "nodeSelector": {
+    "kubernetes.io/hostname": "pm150"
+   },
+   "preemptionPolicy": "PreemptLowerPriority",
+   "priority": 0,
+   "restartPolicy": "Always",
+   "schedulerName": "default-scheduler",
+   "securityContext": {
+    "fsGroup": 15000,
+    "runAsGroup": 15000,
+    "runAsNonRoot": true,
+    "runAsUser": 15000
+   },
+   "serviceAccount": "default",
+   "serviceAccountName": "default",
+   "terminationGracePeriodSeconds": 30,
+   "tolerations": [
+    {
+     "effect": "NoExecute",
+     "key": "node.kubernetes.io/not-ready",
+     "operator": "Exists",
+     "tolerationSeconds": 300
+    },
+    {
+     "effect": "NoExecute",
+     "key": "node.kubernetes.io/unreachable",
+     "operator": "Exists",
+     "tolerationSeconds": 300
+    }
+   ],
+   "volumes": [
+    {
+     "hostPath": {
+      "path": "/run/pheromone-mini/v1.5.0/ipc",
+      "type": "Directory"
+     },
+     "name": "ipc"
+    },
+    {
+     "hostPath": {
+      "path": "/srv/pheromone-mini/v1.5.0/so",
+      "type": "Directory"
+     },
+     "name": "so"
+    }
+   ]
+  },
+  "status": {
+   "conditions": [
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:49:08Z",
+     "status": "True",
+     "type": "PodReadyToStartContainers"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:49:07Z",
+     "status": "True",
+     "type": "Initialized"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:49:08Z",
+     "status": "True",
+     "type": "Ready"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:49:08Z",
+     "status": "True",
+     "type": "ContainersReady"
+    },
+    {
+     "lastProbeTime": null,
+     "lastTransitionTime": "2026-12-22T18:49:07Z",
+     "status": "True",
+     "type": "PodScheduled"
+    }
+   ],
+   "containerStatuses": [
+    {
+     "containerID": "containerd://2f77a208229a3c81754cb1ecfe67c271401d8762af2556771e644ab40d8bcf03",
+     "image": "docker.io/library/pheromone-mini:v1.5.0",
+     "imageID": "sha256:bebfd9f17d099c7c96985d88481198ccbba9830721a11c338ae6c29e7bc5c81a",
+     "lastState": {},
+     "name": "worker",
+     "ready": true,
+     "restartCount": 0,
+     "started": true,
+     "state": {
+      "running": {
+       "startedAt": "2026-12-22T18:49:08Z"
+      }
+     },
+     "volumeMounts": [
+      {
+       "mountPath": "/run/pheromone/ipc",
+       "name": "ipc"
+      },
+      {
+       "mountPath": "/opt/pheromone/so",
+       "name": "so",
+       "readOnly": true,
+       "recursiveReadOnly": "Disabled"
+      }
+     ]
+    }
+   ],
+   "hostIP": "10.3.0.8",
+   "hostIPs": [
+    {
+     "ip": "10.3.0.8"
+    }
+   ],
+   "phase": "Running",
+   "podIP": "10.42.0.16",
+   "podIPs": [
+    {
+     "ip": "10.42.0.16"
+    }
+   ],
+   "qosClass": "Burstable",
+   "startTime": "2026-12-22T18:49:07Z"
+  }
+ }
+]

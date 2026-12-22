@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -186,5 +187,86 @@ func TestSubscriptionAndSDK(t *testing.T) {
 	}
 	if dp.puts.Load() != 4 || dp.pressure.Load() != 1 {
 		t.Fatal(dp.puts.Load())
+	}
+}
+
+func TestConcurrentPutGet(t *testing.T) {
+	s := config.Read()
+	s.Pool = t.TempDir() + "/dp"
+	r := arena(t, 65536)
+	dp := Server{Arena: r, App: &app.App{Name: "app", Objects: []app.Object{{Type: "Sample", Event: app.Trigger{Category: "task", Type: "ready"}}}}, Settings: s}
+	ctx := t.Context()
+	if e := dp.Run(ctx); e != nil {
+		t.Fatal(e)
+	}
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sdk := (ipc.Pool{Service: s}).SDK(ctx, "app", "pid")
+			for j := range 10 {
+				v := Sample{Value: fmt.Sprintf("%d/%d", i, j)}
+				for attempt := 0; ; attempt++ {
+					ref, e := sdk.Put(v)
+					if e != nil && e.Error() == "EVENT_BACKPRESSURE" && attempt < 100 {
+						time.Sleep(time.Millisecond)
+						continue
+					}
+					var n *a.NotifyError
+					if !errors.As(e, &n) {
+						t.Error(e)
+						return
+					}
+					var got Sample
+					if e = sdk.Get(&ref, &got); e != nil || got != v {
+						t.Error(got, v, e)
+						return
+					}
+					break
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	u, n, o, _, _, _ := r.reap(time.Now())
+	sum := 0
+	for _, v := range r.index {
+		sum += v.n
+	}
+	if sum != u || o != 0 || n != 120 || uint64(sum) != binary.LittleEndian.Uint64(r.data[24:]) {
+		t.Fatal(u, n, o, sum)
+	}
+}
+
+func TestSlidingRetentionAndLease(t *testing.T) {
+	r := arena(t, 64)
+	ref, e := r.store("Sample", []byte("{}"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	r.owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
+	m := r.index[ref.ID]
+	m.until = time.Now().Add(-time.Second)
+	if _, e = r.read(ref); e != nil || time.Until(m.until) < time.Second {
+		t.Fatal(m, e)
+	}
+	wrong := ref
+	wrong.Type = "Other"
+	if _, e = r.read(wrong); e == nil || e.Error() != "OBJECT_TYPE_MISMATCH" {
+		t.Fatal(e)
+	}
+	o := ipc.Owner{Kind: "MESSAGE", ID: "id", Ref: ref, Until: time.Now().Add(2 * time.Minute).UnixNano()}
+	if e = r.owner(o, true); e != nil {
+		t.Fatal(e)
+	}
+	if _, n, _, _, _, _ := r.reap(time.Now().Add(90 * time.Second)); n != 1 {
+		t.Fatal("early expiry")
+	}
+	if _, n, _, _, _, x := r.reap(time.Now().Add(3 * time.Minute)); n != 0 || x != 1 {
+		t.Fatal(n, x)
+	}
+	if _, e = r.read(ref); e == nil {
+		t.Fatal("expired object still visible")
 	}
 }

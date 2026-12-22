@@ -165,11 +165,11 @@ func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 		s.pressure.Add(1)
 		return out, errors.New("EVENT_BACKPRESSURE")
 	}
-	defer s.busy.Store(false)
 	start := time.Now()
 	ref, e := s.Arena.store(req.ObjectType, req.Data)
 	if e != nil {
 		s.full.Add(1)
+		s.busy.Store(false)
 		return out, e
 	}
 	store := time.Since(start)
@@ -182,6 +182,7 @@ func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 	out.Notified = s.deliver(ev)
 	elapsed := time.Since(start)
 	s.Arena.owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
+	s.busy.Store(false)
 	s.puts.Add(1)
 	log.Printf("metric=store ns=%d ref=%s\nmetric=build ns=%d ref=%s\nmetric=notify ns=%d ref=%s ack=%t", store, ref.ID, build, ref.ID, elapsed, ref.ID, out.Notified)
 	if !out.Notified {

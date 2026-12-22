@@ -124,7 +124,7 @@ type IPCError struct {
 | Message.Msg | Gob 编码后的消息内容字节，放入 Message Wire DTO；经 JSON DTO 传输时 []byte 编码为 Base64 |
 | ObjRef/PID | JSON 逻辑字段；ObjRef 是 Data Pool 对象的逻辑引用，不包含数据字节、Arena Offset 或进程指针 |
 
-JSON 中的 []byte 按标准 Base64 表示。禁止使用 Gob 传输 Task/Event/Resource 等控制协议；Gob 仅用于 Message.Msg 动态业务类型。
+JSON 中的 []byte 按标准 Base64 表示。ObjRef 虽然语义上是引用，但在线路上仍作为普通 JSON 值对象序列化传输；绝不是 Go 指针、共享内存地址或发送方进程内的引用。禁止使用 Gob 传输 Task/Event/Resource 等控制协议；Gob 仅用于 Message.Msg 动态业务类型。
 
 ## 5. 消息类型总表
 

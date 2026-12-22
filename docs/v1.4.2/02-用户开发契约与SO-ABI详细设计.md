@@ -144,8 +144,17 @@ Message 是 Actor.OnMessage 接收的业务消息：
 package taskapi
 
 type DataSDK struct {
-    // 所有字段均为框架内部字段，不向业务导出。
+    // client / appName / pid / ctx / timeout 均为框架内部字段，不向业务导出。
 }
+
+type NotifyError struct {
+    ObjRef  ObjRef
+    EventID string
+    Cause   error
+}
+
+func (e *NotifyError) Error() string
+func (e *NotifyError) Unwrap() error
 
 func (s *DataSDK) Put(obj any) (ObjRef, error)
 func (s *DataSDK) Get(ref *ObjRef, dst any) error
@@ -216,7 +225,25 @@ ref, err := sdk.Put(value)
 | 写入成功、Event 已被 Node 确认接收 | 有效 | nil | 正常使用 ObjRef |
 | 写入成功、首次 Event 通知未确认 | 有效 | NotifyError | 不得重复 Put，由框架重试 |
 
-NotifyError 必须能通过 `errors.As` 或稳定错误码识别，并包含有效 ObjRef/EventID 等诊断上下文。业务代码不能把 NotifyError 等同于“数据没有写入”。
+NotifyError 必须能通过 `errors.As` 或稳定错误码识别，并包含有效 ObjRef/EventID 等诊断上下文。业务代码不能把 NotifyError 等同于“数据没有写入”，也不得重新 Put 同一业务对象。
+
+对于 Task 函数，NotifyError 表示对象已提交、Event 仍由框架重试，不应直接作为业务执行失败返回。业务代码应识别该类型并按“已提交、待通知”处理；其他 Put 错误仍按失败处理。示例：
+
+```go
+ref, err := sdk.Put(&ResultDataB{SessionID: input.SessionID, Result: output})
+if err != nil {
+    var notifyErr *taskapi.NotifyError
+    if errors.As(err, &notifyErr) {
+        // ref 有效；不要重复 Put。Event Delivery Manager 正在重试。
+        log.Printf("object committed, event pending: %s", ref.ID)
+        return nil
+    }
+    return err
+}
+_ = ref
+```
+
+Actor 调用 Put 时也必须区分 NotifyError 与写入失败；可保留有效 ObjRef 并由框架重试通知。
 
 Data Pool 的待投递事件队列仅驻留内存。Data Pool 进程崩溃时不承诺待投递事件恢复。
 

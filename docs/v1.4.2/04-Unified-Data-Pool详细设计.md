@@ -347,9 +347,7 @@ sequenceDiagram
   OM->>ED: Reserve()
   ED-->>OM: Reservation
   OM->>OM: NewRef + Derive EventKey
-  OM->>SHM: Allocate + Copy
-  SHM-->>OM: Offset
-  OM->>OM: Create ObjectMeta(Event Owner)
+  OM->>OM: Store: Allocate + Copy + ObjectMeta(Event Owner)
   OM->>ET: ObjectReady(ObjectType, ObjRef, EventKey, PID)
   ET->>ET: Build Event
   ET->>ED: Enqueue(Event)

@@ -314,7 +314,7 @@ EVENT_ACK 不代表 Task 已被 Runtime 接收，也不代表业务函数或 Act
 
 - 当前场景按串行模式处理 Event：Data Pool 同一时刻最多投递一个 Event，等待该 Event ACK 后再处理下一次 Put 产生的通知。
 - Node 在 ACK 前必须先为下游 Task/Message 建立对象引用所有权；收到 ACK 后 Data Pool 才释放 Event 自身持有的引用。
-- 不设置 EventKey，不建立事件去重表。
+- 不建立事件去重表。
 - Data Pool 对一次 Event 只发起一次通知尝试，不在连接断开或 ACK 超时后自动重投，避免在没有去重机制时重复创建 Task/Message。
 - 通知失败或 ACK 超时，Put 返回有效 ObjRef 和 NotifyError；对象仍按 Put 的 RetainUntil 保留期管理。通知结果可能处于未知状态，调用方不得将 NotifyError 理解为对象写入失败。
 - V1.4.2 不承诺事件通知的 exactly-once 或自动恢复；需要重新触发时，由业务显式发起新的 Put/业务流程。

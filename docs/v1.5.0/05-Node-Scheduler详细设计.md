@@ -410,7 +410,7 @@ ProcessRoute 的来源是 Runtime 注册与心跳，不存在独立 ActorRegistr
 
 1. Message Manager 从 Event.Pid 取得来源业务进程 PID。
 2. Process Router 按 PID.ProcessID 查询 ProcessRoute。
-3. 目标 Runtime 为 READY 时，Node 向其 runtime.sock 发送 MESSAGE_DELIVER。
+3. 目标 Runtime 为 READY 时，Node 向其 runtime/source.sock 发送 MESSAGE_DELIVER。
 4. Runtime 的 Message Handler 按 MessageID 做幂等检查。
 5. Runtime 内部 Actor Adapter 完成 Gob Decode，并调用本进程注册的 Actor.OnMessage。
 6. OnMessage 结束后，Runtime 返回 MESSAGE_ACK。

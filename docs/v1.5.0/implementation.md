@@ -13,7 +13,7 @@
 |scheduler、noderesource、taskstate、resource|保留账本、评分、准入与 Revision，适配 IPC 和引用|原有回归及跨 Pod|
 |manager、taskqueue、resourceprobe|保留采集、准入和队列，改造 Worker、注册和 Drain|RT|
 |controlpool|进程内 Actor、Gob、按 MessageID 去重|MSG|
-|单 Pod 与 HTTP 脚本|四 Pod HostPath、UDS、冷热门禁和结果归档|DEP、FAIL、性能|
+|单 Pod 与 HTTP 脚本|三 Pod HostPath、UDS、冷热门禁和结果归档|DEP、FAIL、性能|
 
 06 §7.3 的“正在重试通知”与冻结总则冲突。遵照总则和 02、03、04、08，NotifyError 后不重投。旧版本脚本和归档仅用于历史复核，使用对应版本检出执行。
 

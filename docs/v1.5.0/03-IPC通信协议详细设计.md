@@ -27,8 +27,7 @@
 ├── datapool.sock
 ├── node.sock
 └── runtime/
-    ├── runtime-001.sock
-    └── runtime-002.sock
+    └── source.sock
 ```
 
 | Socket | 服务端 | 客户端 | 方向和用途 |
@@ -478,7 +477,7 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 
 ### 13.3 Runtime
 
-- 启动 runtime.sock。
+- 启动 runtime/source.sock。
 - 向 Node 注册。
 - 周期上报资源。
 - 接收 Task/Message。

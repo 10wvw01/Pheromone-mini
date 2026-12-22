@@ -10,7 +10,7 @@ from faults import IPC, command, connect, identity, receive, send
 
 
 def timeout():
-    path = IPC+"runtime/worker.sock"
+    path = IPC+"runtime/source.sock"
     real = path+".origin"
     assert not os.path.exists(real)
     os.rename(path, real)
@@ -30,15 +30,17 @@ def timeout():
                     assert task["type"] == "TASK_DISPATCH"
                     tid = task["payload"]["task_id"]
                     resolver, _ = server.accept()
-                    with resolver, connect("runtime/worker.sock.origin") as target:
+                    with resolver, connect("runtime/source.sock.origin") as target:
                         query = receive(resolver)
                         assert json.loads(query)["type"] == "TASK_RESOLVE"
                         assert json.loads(query)["payload"]["task_id"] == tid
+                        # Message delivery now uses the same socket as dispatch.
+                        os.replace(real, path)
                         send(target, request)
                         ack = json.loads(receive(target))
                         print("discard", tid, ack["type"], ack["payload"]["state"])
                         assert ack["payload"]["accepted"]
-                        with connect("runtime/worker.sock.origin") as lookup:
+                        with connect("runtime/source.sock") as lookup:
                             send(lookup, query)
                             state = receive(lookup)
                             print("resolve", json.loads(state)["payload"]["state"])
@@ -47,18 +49,19 @@ def timeout():
                 assert out["node"].count("metric=dispatch") == 1
                 assert "resolve="+tid in out["node"]
     finally:
-        os.replace(real, path)
+        if os.path.exists(real):
+            os.replace(real, path)
 
 
 def crash():
-    old = identity("worker")
-    pid = command("worker")
+    old = identity("source")
+    pid = command("source")
     assert os.readlink(f"/proc/{pid}/exe").endswith("/business-runtime")
     os.kill(pid, signal.SIGKILL)
     time.sleep(2)
     for _ in range(45):
         try:
-            new = identity("worker")
+            new = identity("source")
             if new != old:
                 break
         except Exception:
@@ -66,10 +69,10 @@ def crash():
         time.sleep(1)
     else:
         raise RuntimeError("no new identity")
-    print("worker killed", pid, old, new)
-    k("wait", "pod", "-l", "role=worker", "--for=condition=Ready", "--timeout=60s")
+    print("source killed", pid, old, new)
+    k("wait", "pod", "-l", "role=source", "--for=condition=Ready", "--timeout=60s")
     time.sleep(1)
-    (OUT/"restarted-worker.log").write_text(logs("worker"))
+    (OUT/"restarted-source.log").write_text(logs("source"))
     (OUT/"pods.txt").write_text(k("get", "pods", "-o", "wide"))
     run("after_crash", 1, OUT/"after_crash")
 

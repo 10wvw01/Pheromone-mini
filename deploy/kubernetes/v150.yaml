@@ -228,92 +228,7 @@ spec:
             cpu: 100m
             memory: 96Mi
           limits:
-            cpu: 800m
-            memory: 384Mi
-        volumeMounts:
-        - name: ipc
-          mountPath: /run/pheromone/ipc
-          readOnly: false
-        - name: so
-          mountPath: /opt/pheromone/so
-          readOnly: true
-        readinessProbe:
-          exec:
-            command:
-            - /bin/busybox
-            - sh
-            - -c
-            - test -f /tmp/ready && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox
-              stat -c %Y /tmp/ready) )) -lt 5 ]
-          periodSeconds: 2
-          failureThreshold: 3
-        livenessProbe:
-          exec:
-            command:
-            - /bin/busybox
-            - sh
-            - -c
-            - test -f /tmp/live && [ $(( $(/bin/busybox date +%s) - $(/bin/busybox
-              stat -c %Y /tmp/live) )) -lt 5 ]
-          periodSeconds: 2
-          failureThreshold: 3
-
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  namespace: pheromone-v150
-  name: worker
-  labels: &id001
-    app: pheromone-mini
-    role: worker
-spec:
-  replicas: 1
-  strategy:
-    type: Recreate
-  selector:
-    matchLabels: *id001
-  template:
-    metadata:
-      labels: *id001
-    spec:
-      nodeSelector:
-        kubernetes.io/hostname: NODE_HOSTNAME
-      automountServiceAccountToken: false
-      securityContext:
-        runAsUser: 15000
-        runAsGroup: 15000
-        fsGroup: 15000
-        runAsNonRoot: true
-      volumes:
-      - name: ipc
-        hostPath:
-          path: /run/pheromone-mini/v1.5.0/ipc
-          type: Directory
-      - name: so
-        hostPath:
-          path: /srv/pheromone-mini/v1.5.0/so
-          type: Directory
-      containers:
-      - name: worker
-        image: pheromone-mini:v1.5.0
-        imagePullPolicy: Never
-        command:
-        - /opt/pheromone/business-runtime
-        env:
-        - name: RUNTIME_ID
-          value: worker
-        securityContext:
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-            - ALL
-        resources:
-          requests:
-            cpu: 100m
-            memory: 96Mi
-          limits:
-            cpu: 1500m
+            cpu: 2000m
             memory: 512Mi
         volumeMounts:
         - name: ipc
@@ -342,4 +257,3 @@ spec:
               stat -c %Y /tmp/live) )) -lt 5 ]
           periodSeconds: 2
           failureThreshold: 3
-

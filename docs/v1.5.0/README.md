@@ -30,7 +30,7 @@
 
 1. 以 V1.4.1-hardening 为代码基线，优先复用已验证的资源管理、调度、任务状态和 Worker Pool 能力。
 2. 用户开发契约 V1.0 是上层兼容基线；底层重构不得擅自改变用户接口。
-3. 单台 Linux 服务器部署多个 Pod；所有跨 Pod 通信使用 Unix Domain Socket IPC。
+3. 单台 Linux 服务器部署三个 Pod，分别为 Node Scheduler、Unified Data Pool 和 Business Runtime。全链路只有一个业务进程。所有跨 Pod 通信使用 Unix Domain Socket IPC。
 4. 所有跨 Pod 对象均序列化传输，接收端反序列化；禁止跨进程传递 Go 指针或裸内存地址。
 5. app.json 和业务 SO 使用宿主机固定目录，由指定 Pod 只读挂载。
 6. 统一数据池使用共享内存作为业务对象存储介质，不做业务数据 IO 落盘。

@@ -8,7 +8,7 @@
 
 ## 1. 设计目标
 
-Business Runtime 是业务函数的执行面。它负责：
+V1.5.0 只部署一个 Business Runtime 进程。该进程内的 Actor 发起 Put，Worker 执行 SO 中的 TaskA，结果由同一个 Actor 接收。它负责：
 
 1. 启动 Runtime 并通过 IPC 注册到 Node Scheduler。
 2. 周期采集 CPU/MEM/Queue 等资源并上报。
@@ -33,7 +33,7 @@ internal/runtime/
 ├── registration/
 │   └── client.go           # REGISTER_RUNTIME / RETIRE_RUNTIME
 ├── receiver/
-│   ├── server.go           # runtime.sock
+│   ├── server.go           # runtime/source.sock
 │   ├── dispatch.go         # TASK_DISPATCH / TASK_RESOLVE
 │   └── validate.go         # TaskEnvelope 校验
 ├── taskqueue/
@@ -69,7 +69,7 @@ pkg/taskapi/
 3. 创建本地 Task Queue 和 Worker 状态表。
 4. 创建 Data Pool UDS Client。
 5. 创建 Node UDS Client。
-6. 创建 runtime.sock Server。
+6. 创建 runtime/source.sock Server。
 7. 启动 Worker Pool。
 8. 首次采集本地资源。
 9. 发送 REGISTER_RUNTIME。
@@ -81,7 +81,7 @@ Runtime 启动不需要 MinIO、SO 下载缓存、HTTP Service 或 app.json。
 
 ### 3.2 Ready 条件
 
-- runtime.sock 创建成功。
+- runtime/source.sock 创建成功。
 - Data Pool IPC 连接成功。
 - Node IPC 注册成功。
 - 首次资源采样成功。

@@ -1,4 +1,6 @@
-# V1.5.0 单节点跨 Pod 验收报告
+# V1.5.0 四 Pod 历史验收报告
+
+当前单业务进程部署的结果见[三 Pod 复测报告](three-pods/README.md)。
 
 2026-12-23，Asia/Shanghai。容器日志为 UTC。测试对象为 `0fec667a7fd065834393885b9619e83de899aad2` 的三个可执行程序及同批 Go 插件。后续提交补充测试、脚本、文档和证据。原始环境、制品 SHA256 见 [environment.txt](environment.txt)。
 
@@ -69,4 +71,4 @@ Ubuntu 24.04.4，Linux 6.8，amd64，2 vCPU，3.6 GiB，Go 1.24.13、gcc 13.3、
 - [正式采集](performance/run.log)和 [稳定性采集](soak.stderr)各记录一次 kubectl WebSocket 流告警。采集命令返回成功，日志关联与样本数已离线复核。该告警来自 kubectl 管理通道。
 - 未执行可选的 V1.4.1 同机同配额性能复测，不给出版本加速比。资源回归使用相同输入和基线算法。无跨节点、崩溃后业务恢复或 exactly-once 保证。
 
-复核入口见 [README](../../README.md)。在工程根目录运行 `python3 tests/e2e/v150/verify.py`，无需访问集群即可重算分位数、核对样本和执行目标。
+复核入口见 [README](../../README.md)。在历史版本 `d6f209c` 的工程根目录运行 `python3 tests/e2e/v150/verify.py`，无需访问集群即可重算分位数、核对样本和执行目标。

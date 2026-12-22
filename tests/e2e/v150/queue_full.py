@@ -14,7 +14,7 @@ from faults import APP, command, connect, epoch, identity, receive, send
 def call(kind, payload):
     f = dict(version="ipc-v1", request_id=uuid.uuid4().hex, app_name=APP,
              type=kind, payload=payload)
-    with connect("runtime/worker.sock") as s:
+    with connect("runtime/source.sock") as s:
         send(s, json.dumps(f).encode())
         reply = json.loads(receive(s))
         assert reply["request_id"] == f["request_id"]
@@ -23,8 +23,8 @@ def call(kind, payload):
 
 def capacity(single):
     args = ["WORKERS=1", "TASK_QUEUE_CAPACITY=1"] if single else ["WORKERS-", "TASK_QUEUE_CAPACITY-"]
-    k("set", "env", "deploy/worker", *args)
-    k("rollout", "status", "deploy/worker", "--timeout=90s")
+    k("set", "env", "deploy/source", *args)
+    k("rollout", "status", "deploy/source", "--timeout=90s")
     time.sleep(1)
 
 
@@ -34,7 +34,7 @@ def test():
     pid = identity("source")
     restart("source")
     assert identity("source") != pid
-    target = dict(scheduler_epoch=epoch("node"), runtime_id="worker", process_id=identity("worker"))
+    target = dict(scheduler_epoch=epoch("node"), runtime_id="source", process_id=identity("source"))
     sha = hashlib.sha256(Path("/srv/pheromone-mini/v1.5.0/so/libvoicetask.so").read_bytes()).hexdigest()
     task = dict(so_name="libvoicetask.so", func_name="TaskA", pid=dict(process_id=pid),
                 objs=[dict(id=ref, type="SessionDataA")])
@@ -72,7 +72,7 @@ def test():
     node = logs("node")
     assert node.count("pid="+pid+" result=PROCESS_OFFLINE") == 2
     (OUT/"offline.log").write_text("\n".join(x for x in node.splitlines() if "pid="+pid in x))
-    (OUT/"worker.log").write_text(logs("worker"))
+    (OUT/"source.log").write_text(logs("source"))
 
 
 if __name__ == "__main__":

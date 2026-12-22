@@ -1,4 +1,4 @@
-"""Exercise the four real deployments. Run from the project root on the K3s host."""
+"""Exercise the three real deployments. Run from the project root on the K3s host."""
 import collections
 import json
 import math
@@ -11,7 +11,7 @@ import time
 
 OUT = Path(os.getenv("OUT", "build/v150-results"))
 OUT.mkdir(parents=True, exist_ok=True)
-ROLES = ("node", "pool", "worker", "source")
+ROLES = ("node", "pool", "source")
 
 
 def k(*args):
@@ -36,7 +36,7 @@ def restart(role):
 def evidence(path):
     path.mkdir(exist_ok=True)
     pods = json.loads(k("get", "pods", "-l", "app=pheromone-mini", "-o", "json"))["items"]
-    assert len(pods) == 4 and len({p["spec"]["nodeName"] for p in pods}) == 1
+    assert len(pods) == len(ROLES) and len({p["spec"]["nodeName"] for p in pods}) == 1
     (path/"pods.json").write_text(json.dumps(pods, indent=1))
     for role in ROLES:
         p = next(p for p in pods if p["metadata"]["labels"]["role"] == role)
@@ -89,7 +89,7 @@ def run(name, count, path, strict=True):
     assert out["node"].count("state=SUCCEEDED reason=") == count
     assert out["node"].count("result=<nil>") == count
     if strict:
-        assert out["worker"].count("metric=execution") == count
+        assert out["source"].count("metric=execution") == count
         assert out["source"].count("ack=true") == count
         assert out["pool"].count("ack=true") == 2*count
         assert "owners=0 " in out["pool"].splitlines()[-1]
@@ -131,7 +131,7 @@ def summarize():
 
 if __name__ == "__main__":
     for i in range(1, 4):
-        restart("worker")
+        restart("source")
         path = OUT/str(i)
         path.mkdir(exist_ok=True)
         evidence(path/"environment")

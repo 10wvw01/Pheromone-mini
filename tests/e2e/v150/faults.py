@@ -93,7 +93,7 @@ def pause(pid):
 
 
 def lose_ack():
-    # Forward both requests to the running Pod without changing bytes. Only
+    # Forward dispatch and both deliveries to the running Pod without changing bytes. Only
     # the first response is discarded. Always restore the real UDS pathname.
     path = IPC+"runtime/source.sock"
     real = path+".origin"
@@ -109,31 +109,25 @@ def lose_ack():
             with concurrent.futures.ThreadPoolExecutor() as ex:
                 future = ex.submit(run, "lost_ack", 1, OUT/"lost_ack", False)
                 ids = []
-                for i in range(2):
+                for kind in ("TASK_DISPATCH", "MESSAGE_DELIVER", "MESSAGE_DELIVER"):
                     client, _ = listener.accept()
                     with client, connect("runtime/source.sock.origin") as upstream:
                         req = receive(client)
                         send(upstream, req)
                         ack = receive(upstream)
+                        assert json.loads(req)["type"] == kind
+                        if kind == "TASK_DISPATCH":
+                            send(client, ack)
+                            continue
                         ids.append(json.loads(req)["payload"]["message_id"])
                         assert json.loads(ack)["payload"]["success"]
-                        if i:
+                        if len(ids) == 2:
                             send(client, ack)
                 result = future.result()
                 print("delivered twice", ids)
                 assert ids[0] == ids[1] and result["source"].count("ack=true") == 2
     finally:
         os.replace(real, path)
-
-
-def resize(cpu):
-    k("set", "resources", "deploy/worker", "--limits=cpu="+cpu+",memory=512Mi")
-    k("rollout", "status", "deploy/worker", "--timeout=90s")
-    time.sleep(1)
-
-
-def targets(out):
-    return re.findall(r"metric=schedule .*?target=(\w+)", out["node"])
 
 
 def main():
@@ -152,45 +146,17 @@ def main():
     assert expired["error"]["code"] == "OBJECT_EXPIRED" and p != epoch("pool")
     run("pool_restart", 1, OUT/"pool_restart")
     n = epoch("node")
-    ids = [identity(role) for role in ("worker", "source")]
+    ids = identity("source")
     (OUT/"node-before.log").write_text(logs("node"))
     restart("node")
-    newids = [identity(role) for role in ("worker", "source")]
+    newids = identity("source")
     print("node restart", n, epoch("node"), ids, newids)
-    assert n != epoch("node") and not set(ids).intersection(newids)
+    assert n != epoch("node") and ids != newids
     run("node_restart", 1, OUT/"node_restart")
     lose_ack()
-    try:
-        k("scale", "deploy/worker", "--replicas=0")
-        k("wait", "--for=delete", "pod", "-l", "role=worker", "--timeout=60s")
-        time.sleep(1.2)
-        # No worker Pod is present while the source runs the task.
-        from e2e import shell
-        shell("source", "echo offline 1 >/tmp/run")
-        time.sleep(2)
-        out = logs("source")
-        (OUT/"offline-source.log").write_text(out)
-        assert "session=offline-0 ref=" in out
-        assert targets({"node": logs("node")})[-1] == identity("source")
-    finally:
-        k("scale", "deploy/worker", "--replicas=1")
-        k("rollout", "status", "deploy/worker", "--timeout=90s")
-    assert newids[0] != identity("worker")
-    try:
-        resize("800m")
-        sets = []
-        for i in range(4):
-            out = run("tie"+str(i), 1, OUT/("tie"+str(i)), False)
-            sets.extend(targets(out))
-        print("tie", sets)
-        assert len(set(sets)) == 2 and sets[:2] == sets[2:]
-        resize("500m")
-        assert targets(run("filtered", 1, OUT/"filtered", False)) == [identity("source")]
-    finally:
-        resize("1500m")
     run("restored", 1, OUT/"restored")
     evidence(OUT/"after")
-    for role in ("source","node","worker","pool"):
+    for role in ("source", "node", "pool"):
         (OUT/(role+"-after.log")).write_text(logs(role))
     print("fault checks passed")
 

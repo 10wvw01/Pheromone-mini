@@ -60,6 +60,10 @@ func (r *Runtime) Receive(t c.TaskInstance, resolve bool) c.DispatchResult {
 		return x
 	}
 	if old, ok := r.lookup(t.TaskID); ok {
+		if old.Task.Target != t.Target || old.Task.AppName != t.AppName || old.Task.PID != t.PID || old.Task.Ref != t.Ref || old.Task.Definition != t.Definition || old.Task.Artifact != t.Artifact {
+			x.Reason = "TASK_ID_CONFLICT"
+			return x
+		}
 		return old
 	}
 	if len(r.active) >= 2048 || len(r.history) >= 10000 {
@@ -119,6 +123,10 @@ func (r *Runtime) Claim(ctx context.Context, w int) (c.TaskInstance, bool) {
 	x.State = "PREPARING"
 	x.Rev++
 	r.active[id] = x
+	select {
+	case r.Updates <- x:
+	default:
+	}
 	return x.Task, true
 }
 func (r *Runtime) Change(t c.TaskInstance, state, why string) {
@@ -198,7 +206,7 @@ func (r *Runtime) Run(ctx context.Context) {
 		}
 		r.snap = s
 		r.snap.Active = nil
-		r.ready = s.Limit.CPU > 0 && s.Limit.Memory > 0
+		r.ready = r.ready && s.Limit.CPU > 0 && s.Limit.Memory > 0
 		r.mu.Unlock()
 		e = r.Client.Report(ctx, s)
 		r.mu.Lock()
@@ -206,6 +214,7 @@ func (r *Runtime) Run(ctx context.Context) {
 			r.ready = false
 			id = c.RuntimeIdentity{}
 		} else {
+			r.ready = s.Limit.CPU > 0 && s.Limit.Memory > 0
 			for _, x := range s.Active {
 				if x.Done() {
 					delete(r.active, x.Task.TaskID)
@@ -279,4 +288,10 @@ func (r *Runtime) drain() {
 	if err := client.Retire(context.Background(), s.RuntimeIdentity, true); err != nil {
 		log.Print(err)
 	}
+}
+
+func (r *Runtime) Identity() c.RuntimeIdentity {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.snap.RuntimeIdentity
 }

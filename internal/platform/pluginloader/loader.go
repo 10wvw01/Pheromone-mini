@@ -1,93 +1,111 @@
 package pluginloader
 
 import (
-	"context"
 	"crypto/sha256"
+	"debug/buildinfo"
+	"debug/elf"
+	"encoding/hex"
 	"errors"
-	"fmt"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"plugin"
+	"runtime"
 	"sync"
-	"triggerEngine/internal/platform/timing"
-	c "triggerEngine/pkg/contract"
-	"triggerEngine/pkg/taskapi"
+	"triggerEngine/internal/app"
+	api "triggerEngine/pkg/taskapi"
 )
 
-type Store interface {
-	Get(context.Context, string, string) ([]byte, error)
-}
-type cache struct {
-	sync.Mutex
-	p     *plugin.Plugin
-	funcs map[string]taskapi.TaskFunc
+type entry struct {
+	sha     string
+	p       *plugin.Plugin
+	symbols map[string]plugin.Symbol
 }
 type Loader struct {
-	Dir     string
-	Store   Store
-	entries sync.Map
+	Dir   string
+	mu    sync.Mutex
+	files map[string]*entry
+	bySHA map[string]*entry
 }
 
-func (l *Loader) Load(ctx context.Context, t *c.TaskInstance) (taskapi.TaskFunc, error) {
-	t.L[1] = timing.Stamp()
-	a := t.Artifact
-	if a.Platform != c.Local() || len(a.SHA) != 64 || filepath.Base(a.SHA) != a.SHA {
-		return nil, errors.New("INVALID_FUNCTION_ABI")
+func (l *Loader) open(name, want string) (*entry, error) {
+	if !app.Safe(name) {
+		return nil, errors.New("INVALID_ARTIFACT")
 	}
-	v, _ := l.entries.LoadOrStore(a.SHA, &cache{})
-	entry := v.(*cache)
-	entry.Lock()
-	defer entry.Unlock()
-	n := t.Definition.Func
-	if f := entry.funcs[n]; f != nil {
-		return f, nil
-	}
-	if entry.p == nil {
-		path := filepath.Join(l.Dir, a.SHA+".so")
-		b, e := os.ReadFile(path)
-		cold := os.IsNotExist(e)
-		if cold {
-			t.L[2] = timing.Stamp()
-			b, e = l.Store.Get(ctx, a.Bucket, a.Key)
-			t.L[3] = timing.Stamp()
-		}
-		if e != nil {
-			return nil, fmt.Errorf("SO_DOWNLOAD_ERROR: %w", e)
-		}
-		if int64(len(b)) != a.Size || fmt.Sprintf("%x", sha256.Sum256(b)) != a.SHA {
-			return nil, errors.New("ARTIFACT_CORRUPTED")
-		}
-		t.L[4] = timing.Stamp()
-		if cold {
-			if e = os.MkdirAll(l.Dir, 0700); e != nil {
-				return nil, e
-			}
-			tmp := path + c.ID()
-			defer os.Remove(tmp)
-			if e = os.WriteFile(tmp, b, 0600); e != nil {
-				return nil, e
-			}
-			if e = os.Rename(tmp, path); e != nil {
-				return nil, e
-			}
-		}
-		t.L[5] = timing.Stamp()
-		entry.p, e = plugin.Open(path)
-		t.L[6] = timing.Stamp()
-		if e != nil {
-			return nil, fmt.Errorf("SO_LOAD_ERROR: %w", e)
-		}
-		entry.funcs = map[string]taskapi.TaskFunc{}
-	}
-	sym, e := entry.p.Lookup(n)
-	t.L[7] = timing.Stamp()
+	path := filepath.Join(l.Dir, name)
+	fi, e := os.Lstat(path)
 	if e != nil {
-		return nil, errors.New("FUNCTION_NOT_FOUND")
+		return nil, e
 	}
-	f, ok := sym.(taskapi.TaskFunc)
-	if !ok {
-		return nil, errors.New("INVALID_FUNCTION_ABI")
+	if !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > 256<<20 {
+		return nil, errors.New("INVALID_ARTIFACT")
 	}
-	entry.funcs[n] = f
-	return f, nil
+	f, e := os.Open(path)
+	if e != nil {
+		return nil, e
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, e = io.Copy(h, f); e != nil {
+		return nil, e
+	}
+	sha := hex.EncodeToString(h.Sum(nil))
+	if want != "" && sha != want {
+		return nil, errors.New("ARTIFACT_CORRUPTED")
+	}
+	if cached := l.bySHA[sha]; cached != nil {
+		return cached, nil
+	}
+	ef, e := elf.NewFile(f)
+	if e != nil || ef.Type != elf.ET_DYN || ef.Machine != elf.EM_X86_64 || runtime.GOARCH != "amd64" {
+		return nil, errors.New("INVALID_ELF")
+	}
+	bi, e := buildinfo.Read(f)
+	if e != nil || bi.GoVersion != runtime.Version() {
+		return nil, errors.New("INVALID_PLUGIN_ABI")
+	}
+	log.Printf("so=%s sha256=%s", name, sha)
+	p, e := plugin.Open(path)
+	if e != nil {
+		return nil, e
+	}
+	return &entry{sha, p, map[string]plugin.Symbol{}}, nil
+}
+func (l *Loader) Lookup(name, symbol, want string, builder bool) (plugin.Symbol, string, bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.files == nil {
+		l.files = map[string]*entry{}
+		l.bySHA = map[string]*entry{}
+	}
+	x := l.files[name]
+	cold := x == nil
+	if cold {
+		var e error
+		x, e = l.open(name, want)
+		if e != nil {
+			return nil, "", cold, e
+		}
+		l.files[name] = x
+		l.bySHA[x.sha] = x
+	}
+	if want != "" && x.sha != want {
+		return nil, "", cold, errors.New("ARTIFACT_CORRUPTED")
+	}
+	v := x.symbols[symbol]
+	if v == nil {
+		var e error
+		v, e = x.p.Lookup(symbol)
+		if e != nil {
+			return nil, "", cold, errors.New("FUNCTION_NOT_FOUND")
+		}
+		x.symbols[symbol] = v
+	}
+	_, task := v.(api.FuncHandler)
+	_, msg := v.(api.MessageBuilder)
+	if builder && !msg || !builder && !task {
+		return nil, "", cold, errors.New("INVALID_FUNCTION_ABI")
+	}
+	return v, x.sha, cold, nil
 }

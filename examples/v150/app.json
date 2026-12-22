@@ -1,0 +1,48 @@
+{
+  "app_name": "smf-demo",
+  "objects": [
+    {
+      "type": "SessionDataA",
+      "event": {
+        "category": "task",
+        "type": "data-a-ready"
+      }
+    },
+    {
+      "type": "ResultDataB",
+      "event": {
+        "category": "actor",
+        "type": "data-b-ready"
+      }
+    }
+  ],
+  "functions": [
+    {
+      "so_name": "libvoicetask.so",
+      "func_name": "TaskA",
+      "resource": {
+        "cpu_cores": 0.5,
+        "memory_mb": 64
+      },
+      "trigger_events": [
+        {
+          "category": "task",
+          "type": "data-a-ready"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "so_name": "libvoicetask.so",
+      "func_name": "NewResultNotify",
+      "attach_objs": true,
+      "trigger_events": [
+        {
+          "category": "actor",
+          "type": "data-b-ready"
+        }
+      ]
+    }
+  ]
+}

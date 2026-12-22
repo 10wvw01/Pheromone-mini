@@ -12,7 +12,7 @@ type Limits struct {
 	DispatchTimeout, AcceptDeadline                                    time.Duration
 }
 
-func Defaults() Limits { return Limits{128, 8, 4, 32, 100 * time.Millisecond, 500 * time.Millisecond} }
+func Defaults() Limits { return Limits{1, 1, 4, 32, 100 * time.Millisecond, 500 * time.Millisecond} }
 func Load() (Limits, error) {
 	l := Defaults()
 	for _, p := range []struct {
@@ -20,7 +20,7 @@ func Load() (Limits, error) {
 		value *int
 		max   int
 	}{
-		{"MAX_INFLIGHT_EVENTS", &l.MaxInflightEvents, 65536}, {"CONSUMER_WORKERS", &l.WorkerCount, 256}, {"MAX_INFLIGHT_DISPATCH", &l.MaxInflightDispatch, 1024}, {"TASK_QUEUE_CAPACITY", &l.QueueCapacity, 2048}} {
+		{"MAX_INFLIGHT_EVENTS", &l.MaxInflightEvents, 1}, {"CONSUMER_WORKERS", &l.WorkerCount, 1}, {"MAX_INFLIGHT_DISPATCH", &l.MaxInflightDispatch, 1024}, {"TASK_QUEUE_CAPACITY", &l.QueueCapacity, 2048}} {
 		if s, ok := os.LookupEnv(p.name); ok {
 			n, e := strconv.Atoi(s)
 			if e != nil || n < 1 || n > p.max {

@@ -3,7 +3,7 @@ package contract
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
+
 	"runtime"
 	"triggerEngine/pkg/taskapi"
 )
@@ -19,16 +19,13 @@ type Platform struct {
 }
 
 func Local() Platform {
-	return Platform{"task-abi-v2", "v1.4.1", runtime.Version(), runtime.GOOS, runtime.GOARCH}
+	return Platform{"task-abi-v1.5.0", "v1.5.0", runtime.Version(), runtime.GOOS, runtime.GOARCH}
 }
 
 type Artifact struct {
 	Platform
-	SHA    string `json:"sha256"`
-	Key    string `json:"object_key"`
-	Size   int64  `json:"size_bytes"`
-	Bucket string `json:"bucket"`
-	ID     string `json:"artifact_id"`
+	SHA  string `json:"sha256"`
+	Size int64  `json:"size_bytes"`
 }
 type Demand struct {
 	Cores float64 `json:"cpu_cores"`
@@ -39,41 +36,10 @@ type FunctionDefinition struct {
 	Func     string `json:"func_name"`
 	Resource Demand `json:"resource"`
 }
-type Primitive struct {
-	Key       json.RawMessage `json:"key_name,omitempty"`
-	Functions []string        `json:"functions"`
-}
-type TriggerRule struct {
-	Bucket    string    `json:"bucket"`
-	Name      string    `json:"trigger_name"`
-	Type      string    `json:"primitive_type"`
-	Primitive Primitive `json:"primitive"`
-}
-type AppDefinition struct {
-	AppName   string               `json:"app_name"`
-	Functions []FunctionDefinition `json:"functions"`
-	Triggers  []TriggerRule        `json:"triggers"`
-}
 type Trace struct {
 	T        [19]int64 `json:"t"`
 	L        [8]int64  `json:"l"`
 	WorkerID int       `json:"worker_id"`
-}
-type Message struct {
-	SessionID string `json:"session_id"`
-	Bucket    string `json:"bucket"`
-	Key       string `json:"key"`
-	Payload   []byte `json:"payload"`
-	Start     int64  `json:"start"`
-}
-type Event struct {
-	EventID string `json:"event_id"`
-
-	SessionID string `json:"session_id"`
-	Bucket    string `json:"bucket"`
-	Key       string `json:"key"`
-	DataRef   string `json:"data_ref"`
-	Trace
 }
 type RuntimeIdentity struct {
 	SchedulerEpoch string `json:"scheduler_epoch"`
@@ -81,7 +47,11 @@ type RuntimeIdentity struct {
 	RuntimeID      string `json:"runtime_id"`
 }
 type TaskInstance struct {
-	taskapi.TaskContext
+	TaskID     string             `json:"task_id"`
+	AppName    string             `json:"app_name"`
+	FuncName   string             `json:"func_name"`
+	Ref        taskapi.ObjRef     `json:"obj_ref"`
+	PID        taskapi.PID        `json:"pid"`
 	Definition FunctionDefinition `json:"definition"`
 	Artifact   Artifact           `json:"artifact"`
 	Target     RuntimeIdentity    `json:"target"`

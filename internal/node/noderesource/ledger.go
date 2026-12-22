@@ -176,7 +176,7 @@ func (l *Ledger) Tasks(session, id string) (out []taskstate.Record) {
 		return
 	}
 	for _, r := range l.tasks {
-		if r.Task.SessionID == session {
+		if r.Task.AppName == session {
 			out = append(out, *r)
 		}
 	}
@@ -240,4 +240,17 @@ func (l *Ledger) Outcome(id string) (bool, bool) {
 		return false, true
 	}
 	return r.Accepted, r.Accepted || r.Done()
+}
+func (l *Ledger) Epoch() string { return l.epoch }
+func (l *Ledger) Retry(t c.TaskInstance) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := l.tasks[t.TaskID]
+	if r == nil || r.Task.Target != t.Target || r.Accepted || r.Done() {
+		return false
+	}
+	delete(l.procs[t.Target.RuntimeID].active, t.TaskID)
+	r.State = "SCHEDULING"
+	r.Task.Target = c.RuntimeIdentity{}
+	return true
 }

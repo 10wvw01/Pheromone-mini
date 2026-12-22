@@ -1,19 +1,36 @@
 package taskapi
 
-import "context"
-
-type TaskContext struct {
-	TaskID    string `json:"task_id"`
-	AppName   string `json:"app_name"`
-	FuncName  string `json:"func_name"`
-	EventID   string `json:"event_id"`
-	SessionID string `json:"session_id"`
-	Bucket    string `json:"bucket"`
-	Key       string `json:"key"`
-	DataRef   string `json:"data_ref"`
+type ObjRef struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
 }
-type DataSDK interface {
-	Get(context.Context, string) ([]byte, error)
-	Put(context.Context, string, string, []byte) (string, error)
+type PID struct {
+	ProcessID string `json:"process_id"`
 }
-type TaskFunc = func(context.Context, TaskContext, DataSDK) error
+type Event struct {
+	AppName  string    `json:"app_name"`
+	Category string    `json:"category"`
+	Type     string    `json:"type"`
+	Objs     []*ObjRef `json:"objs"`
+	Pid      *PID      `json:"pid"`
+}
+type Task struct {
+	SoName   string    `json:"so_name"`
+	FuncName string    `json:"func_name"`
+	Objs     []*ObjRef `json:"objs"`
+	Pid      *PID      `json:"pid"`
+}
+type Message struct {
+	Msg  any       `json:"msg"`
+	Objs []*ObjRef `json:"objs"`
+	Pid  *PID      `json:"pid"`
+}
+type NotifyError struct {
+	ObjRef ObjRef
+	Cause  error
+}
+type Actor interface {
+	OnMessage(m Message)
+}
+type FuncHandler = func(Task, *DataSDK) error
+type MessageBuilder = func(Event, *DataSDK) (any, error)

@@ -1,12 +1,10 @@
-SHELL := /bin/bash
-.PHONY: check-env build test check-architecture deploy-single register e2e benchmark verify clean
-check-env build check-architecture register benchmark verify:
-	scripts/$@.sh
+.PHONY: build test deploy e2e
+build:
+	bash scripts/v150/build.sh
 test:
-	go test ./... -count=1
-deploy-single:
-	scripts/deploy.sh $(@:deploy-%=%)
+	go test -count=1 ./...
+	go test -race -count=1 ./...
+deploy: build
+	bash scripts/v150/deploy.sh
 e2e:
-	scripts/e2e.sh $(MODE)
-clean:
-	rm -f build/{business-runtime,mock-event-bus,mock-data-pool,node-scheduler,coverage.out,task_[abcd].so,load.so}
+	python3 scripts/v150/e2e.py

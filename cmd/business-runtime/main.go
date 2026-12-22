@@ -2,55 +2,30 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
-	"net/http"
-	"os"
-	"triggerEngine/internal/adapter/datapool"
-	h "triggerEngine/internal/communication/http"
-	"triggerEngine/internal/mock/sdk"
+	"os/signal"
+	"syscall"
+	"triggerEngine/examples/v150/business"
 	"triggerEngine/internal/platform/config"
-	"triggerEngine/internal/platform/logging"
-	"triggerEngine/internal/platform/objectstore"
-	"triggerEngine/internal/platform/pluginloader"
-	"triggerEngine/internal/platform/resourceprobe"
-	"triggerEngine/internal/resource"
-	"triggerEngine/internal/runtime/controlpool"
-	"triggerEngine/internal/runtime/manager"
-	"triggerEngine/internal/runtime/taskqueue"
-	"triggerEngine/internal/runtime/workerpool"
-	c "triggerEngine/pkg/contract"
-	"triggerEngine/pkg/taskapi"
+	rt "triggerEngine/internal/runtime"
+	api "triggerEngine/pkg/taskapi"
 )
 
 func main() {
-	logging.Configure()
-	limits, err := config.Load()
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Fprintf(os.Stderr, "limits %+v\n", limits)
-	store, e := objectstore.New(context.Background(), false)
-	if e != nil {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer cancel()
+	r := &rt.Runtime{S: config.Read()}
+	actor := business.NewActor()
+	r.Adapter.After = actor.Completed
+	r.Adapter.Handler = func(pid string) api.Actor { return actor.Bind(r.SDK(ctx, pid)) }
+	if e := r.Run(ctx, func(ctx context.Context, r *rt.Runtime) {
+		actor.Run(ctx, func() *api.DataSDK {
+			if !r.Manager.Ready() {
+				return nil
+			}
+			return r.SDK(ctx, r.Manager.Identity().ProcessID)
+		})
+	}); e != nil {
 		log.Fatal(e)
 	}
-	client := h.Node{URL: h.Env("NODE", "http://127.0.0.1:8080"), Endpoint: h.Env("ENDPOINT", "http://127.0.0.1:18081"), Updates: make(chan c.DispatchResult, 256)}
-	r := &manager.Runtime{Q: make(taskqueue.Queue, limits.QueueCapacity), Workers: 2, Capacity: limits.QueueCapacity, Policy: resource.Standard(), Probe: &resourceprobe.Linux{}, Client: client, Updates: client.Updates}
-	factory := func(id string) taskapi.DataSDK {
-		return sdk.Session{ID: id, Client: datapool.Client(h.Env("POOL", "http://127.0.0.1:8082"))}
-	}
-	control := controlpool.Pool{Queue: make(chan c.Message, 64), SDK: factory}
-	worker := workerpool.Worker{Runtime: r, SDK: factory, Loader: &pluginloader.Loader{Dir: h.Env("CACHE", "cache"), Store: store}}
-	m := http.NewServeMux()
-	h.RuntimeAPI(m, r, control.Queue)
-	h.Serve("18081", m, r.Ready, func(ctx context.Context) {
-		go control.Run(ctx)
-		workers, stop := context.WithCancel(context.WithoutCancel(ctx))
-		defer stop()
-		go client.Run(workers)
-		for i := 1; i <= r.Workers; i++ {
-			go worker.Run(workers, i)
-		}
-		r.Run(ctx)
-	})
 }

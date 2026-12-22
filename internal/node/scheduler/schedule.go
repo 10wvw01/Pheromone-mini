@@ -185,6 +185,11 @@ func (s *Scheduler) Schedule(ctx context.Context, t c.TaskInstance) {
 			}
 			return
 		}
+		if !x.Accepted {
+			if l, ok := s.L.(interface{ Retry(c.TaskInstance) bool }); ok && l.Retry(t) {
+				continue
+			}
+		}
 		s.L.Update(x)
 		if tied[v.ProcessID] && x.Accepted {
 			f.next++
@@ -209,6 +214,7 @@ func (s *Scheduler) Reconcile(ctx context.Context) {
 				attempts := pending[t.TaskID]
 				next[t.TaskID] = attempts + 1
 				if attempts >= 10 {
+					s.L.Mark(t.TaskID, "FAILED", "RESOLVE_TIMEOUT", nil)
 					continue
 				}
 				x, e := s.D.Resolve(ctx, t.Target, t.TaskID)

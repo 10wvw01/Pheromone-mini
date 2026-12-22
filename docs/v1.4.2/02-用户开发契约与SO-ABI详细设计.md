@@ -224,11 +224,11 @@ ref, err := sdk.Put(value)
 | 共享内存不足 | 零值 | POOL_FULL | 框架容量问题 |
 | Event 队列无法预留 | 零值 | EVENT_BACKPRESSURE | 稍后重试 Put |
 | 写入成功、Event 已被 Node 确认接收 | 有效 | nil | 正常使用 ObjRef |
-| 写入成功、首次 Event 通知未确认 | 有效 | NotifyError | 不得重复 Put，由框架重试 |
+| 写入成功、Event 通知未确认 | 有效 | NotifyError | 不得重复 Put；本次通知不自动重投 |
 
 NotifyError 必须能通过 `errors.As` 或稳定错误码识别，并包含有效 ObjRef 等诊断上下文。业务代码不能把 NotifyError 等同于“数据没有写入”，也不得重新 Put 同一业务对象。
 
-对于 Task 函数，NotifyError 表示对象已提交、Event 仍由框架重试，不应直接作为业务执行失败返回。业务代码应识别该类型并按“已提交、待通知”处理；其他 Put 错误仍按失败处理。示例：
+对于 Task 函数，NotifyError 表示对象已提交，但 Event 通知未获得确认；不代表对象写入失败，也不会由框架自动重投。业务代码应识别该类型并按“对象已提交、通知结果未知”处理；其他 Put 错误仍按失败处理。示例：
 
 ```go
 ref, err := sdk.Put(&ResultDataB{SessionID: input.SessionID, Result: output})
@@ -244,9 +244,9 @@ if err != nil {
 _ = ref
 ```
 
-Actor 调用 Put 时也必须区分 NotifyError 与写入失败；可保留有效 ObjRef 并由框架重试通知。
+Actor 调用 Put 时也必须区分 NotifyError 与写入失败；可保留有效 ObjRef，但本次通知不会由框架自动重投。
 
-Data Pool 的待投递事件队列仅驻留内存。Data Pool 进程崩溃时不承诺待投递事件恢复。
+Data Pool 的单个待确认事件槽位仅驻留内存。Data Pool 进程崩溃时不承诺通知恢复。
 
 ### 4.6 Get 输入规则
 

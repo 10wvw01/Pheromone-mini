@@ -227,3 +227,29 @@ func TestCancelReleases(t *testing.T) {
 		t.Fatal("leak")
 	}
 }
+
+func TestSingleSlotReuse(t *testing.T) {
+	s, r, d := rig()
+	s.Limits.MaxInflightDispatch = 1
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	for _, mode := range []string{"", "reject", "unknown", "unknown", ""} {
+		d.mode = mode
+		s.Schedule(ctx, named("A"))
+	}
+	if d.calls.Load() != 5 || len(r.Sweep()) != 2 || fmt.Sprint(r.targets) != "[p1 p2 p2 p2 p2]" {
+		t.Fatal(r.targets)
+	}
+}
+func TestReportBeforeResolve(t *testing.T) {
+	s, r, d := rig()
+	d.mode = "unknown"
+	s.Schedule(t.Context(), named("A"))
+	r.Update(c.DispatchResult{Task: d.sent, Rev: 2, Accepted: true, State: "RUNNING"})
+	d.mode = ""
+	s.Schedule(t.Context(), named("A"))
+	s.Schedule(t.Context(), named("A"))
+	if fmt.Sprint(r.targets) != "[p1 p2 p1]" {
+		t.Fatal(r.targets)
+	}
+}

@@ -70,3 +70,25 @@ func TestBackpressure(t *testing.T) {
 		t.Fatal(v.Counts())
 	}
 }
+
+func TestCloseAndCancelPermit(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		ctx, cancel := context.WithCancel(t.Context())
+		permits := make(chan struct{}, 2)
+		events := make(chan c.Event, 2)
+		v := new(Consumer)
+		v.consume(ctx, func() (c.Event, bool) {
+			if len(permits) != 1 {
+				t.Fatal("read without permit")
+			}
+			if cancelled {
+				cancel()
+			}
+			return c.Event{}, false
+		}, events, permits)
+		cancel()
+		if len(permits) != 0 || len(events) != 0 {
+			t.Fatal("leak")
+		}
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"triggerEngine/internal/node/scheduler"
 	"triggerEngine/internal/node/scheduler/scoring"
 	"triggerEngine/internal/node/taskstate"
+	"triggerEngine/internal/platform/config"
 	"triggerEngine/internal/platform/timing"
 	"triggerEngine/internal/resource"
 	c "triggerEngine/pkg/contract"
@@ -118,5 +119,35 @@ func TestHTTPDeadline(t *testing.T) {
 				t.Fatal("settlement")
 			}
 		})
+	}
+}
+
+func TestHTTPFailureSlot(t *testing.T) {
+	l := noderesource.New(resource.Standard())
+	id := l.Register("r")
+	var sends atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sends.Add(1)
+		http.Error(w, "bad gateway", 502)
+	}))
+	defer server.Close()
+	d := new(Dispatcher)
+	d.addresses.Store(id, server.URL)
+	s := scheduler.Scheduler{L: l, S: scoring.Default{}, D: d, Limits: config.Defaults()}
+	s.Limits.MaxInflightDispatch = 1
+	if err := l.Report(c.Snapshot{RuntimeIdentity: id, At: timing.Now(), Sequence: 1, Platform: c.Local(), Limit: c.Budget{CPU: 1000, Memory: 512 << 20, Queue: 32}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	for range 2 {
+		var x c.TaskInstance
+		x.TaskID = c.ID()
+		x.Artifact.Platform = c.Local()
+		x.Definition.Resource = c.Demand{Cores: .2, MB: 32}
+		s.Schedule(ctx, x)
+	}
+	if sends.Load() != 2 || len(l.Sweep()) != 2 || l.Views()[0].Pending.CPU != 400 {
+		t.Fatal(l.Views())
 	}
 }

@@ -4,14 +4,24 @@ set -euo pipefail
 root=${1:-test-results/v1.4.1}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-ROUNDS=3 WARMUP=50 SAMPLES=500 python3 scripts/verify-k8s.py "$root" >"$tmp/verified.json"
+# Normalize the archival round directories in a temporary read-only input view.
+for dir in "$root"/tc0[12]-*;do
+ target="$tmp/$(basename "$dir")/hot"
+ mkdir -p "$target"
+ if [[ -d "$dir/hot" ]];then
+   ln -s "$(realpath "$dir")"/hot/* "$target/"
+ else
+   ln -s "$(realpath "$dir")"/round-*/* "$target/"
+ fi
+done
+ROUNDS=3 WARMUP=50 SAMPLES=500 python3 scripts/verify-k8s.py "$tmp" >"$tmp/verified.json"
 diff -u "$root/verified.json" "$tmp/verified.json"
-for dir in "$root"/tc0[12]-*; do ln -s "$(realpath "$dir")" "$tmp/"; done
+
 python3 scripts/analyze.py "$tmp"
 for f in summary.csv summary.json latency-breakdown.csv comparison-v14.csv event-accounting.csv;do
  cmp "$root/summary/$f" "$tmp/summary/$f"
 done
-python3 - "$root" <<'PY'
+python3 - "$root" "$tmp" <<'PY'
 import json,sys,re,gzip
 from pathlib import Path
 root=Path(sys.argv[1])
@@ -25,7 +35,7 @@ v=json.loads((root/'verified.json').read_text())
 check(v['verified']==dict(pods=6,containers=6,runtime_id=6,process_id=6,sessions=3000,tasks=4500,input_events=3000),v)
 check(v['counts']==dict(committed=7500,published=7500,received=7500,matched=3000,missed=4500,created=4500),v)
 for key in ('tc01','tc02'):
-    directory,=root.glob(key+'-*')
+    directory,=Path(sys.argv[2]).glob(key+'-*')
     d=directory/'hot'
     for i in (1,2,3):
         uid,_,container=(d/f'pods-{i}.txt').read_text().split()

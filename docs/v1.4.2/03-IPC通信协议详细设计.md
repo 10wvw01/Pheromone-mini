@@ -176,7 +176,7 @@ type PutObjectRequest struct {
     RequestID   string `json:"request_id"`
     AppName     string `json:"app_name"`
     ObjectType  string `json:"object_type"`
-    SourcePID   taskapi.PID `json:"source_pid"`
+    SourcePID   *taskapi.PID `json:"source_pid"`
     Data        []byte `json:"data"`
 }
 

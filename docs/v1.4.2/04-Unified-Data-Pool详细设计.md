@@ -282,7 +282,7 @@ type GetService interface {
 }
 ```
 
-PutService 依次协调 Event Slot 预留、ObjectManager.NewRef、EventKey 派生、ObjectManager.Store、Event Trigger.Build、Event Delivery.Enqueue/Notify。NewRef 只生成尚未提交的逻辑引用；Store 将 Arena 数据和带 Event Owner 的 ObjectMeta 一并提交。GetService 只调用 ObjectManager.Read。Retain/Release 由内部生命周期服务提供。
+PutService 依次协调 Event Slot 预留、ObjectManager.NewRef、ObjectManager.Store、Event Trigger.Build 和 Event Delivery.Notify。NewRef 生成逻辑 ObjRef；Store 将 Arena 数据和带 Event Owner 的 ObjectMeta 一并提交，Event Owner.ID 直接使用 ObjRef.ID。GetService 只调用 ObjectManager.Read。Retain/Release 由内部生命周期服务提供。
 
 这些是 Data Pool 内部接口，不是用户 Data SDK 的公开 API。
 
@@ -420,8 +420,8 @@ Data Pool 不匹配 functions/messages，不创建 Task，也不调用 SO。
 
 - 一个 ObjectReady 只构建一个 Event。
 - 一个 Event 当前只包含一个 ObjRef。
-- EventKey = (AppName, PoolEpoch, ObjRef.ID)，在当前 Pool Epoch 内唯一。OwnerKey.ID 使用 EventKey 的稳定、无歧义 Digest 表示，以便与现有 OwnerKey 结构兼容。EventKey.Digest 按 AppName、PoolEpoch、ObjRefID 的固定顺序，对每个 UTF-8 字段先写入 8 字节大端长度再写入字段字节，最后计算 SHA-256 并返回小写十六进制字符串，避免简单字符串拼接产生歧义。
-- EventKey 不单独随机生成；同一 ObjRef 在同一 App/Pool Epoch 下始终派生出相同 EventKey。
+- 不设置独立事件标识；当前一次 Put 只产生一个 Event，通知和 ACK 直接关联该 Event 唯一携带的 ObjRef。
+- Event Owner.ID 直接使用 ObjRef.ID，不需要额外 Digest 或随机 ID。
 - Event 必须携带原始 PID。
 - Event 构建失败不能静默丢弃 ObjectReady。
 
@@ -471,15 +471,13 @@ Data Pool 收到 ACK 后：
 
 ACK 不代表 Task 执行成功。
 
-### 10.4 重试
+### 10.4 通知失败处理
 
-- 初次推送失败或 ACK 超时，保留 PendingEvent。
-- 使用有上限的指数退避，设置最大间隔和最大重试次数。
-- Node 重连后优先投递未确认 Event。
-- EventKey 不变，Node 负责重复事件去重。
-- 达到重试上限后进入 DEAD 并暴露状态，不得悄悄丢弃。
-- DEAD 事件在内存中保留有限期限，超过 DEAD_TTL 后释放 Event Owner 并记录终态指标。
-- 由于不做磁盘持久化，Data Pool 进程崩溃仍会丢失 Outbox。
+- Data Pool 对每个 Event 只发起一次 EVENT_NOTIFY，不自动重投。
+- 发送失败、连接断开或 ACK 超时均返回 NotifyError；不自动重试，避免在没有事件去重机制时重复创建 Task/Message。
+- 通知失败后释放 Event Owner；对象仍由 Put 的 RetainUntil 保留期保护。
+- ACK 超时意味着通知结果可能未知：Node 可能已经完成工作项入队但 ACK 未抵达 Data Pool。V1.4.2 接受这一简化边界，不承诺 exactly-once 或自动恢复。
+- Data Pool 进程崩溃会丢失内存中的待确认通知。
 
 ## 11. 对象引用与生命周期
 

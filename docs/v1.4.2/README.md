@@ -7,7 +7,7 @@
 - 版本：V1.4.2
 - 代码基线：`V1.4.1-hardening`
 - 开发分支：`feature/v1.4.2-shm-datapool-ipc`
-- 阶段：总体软件架构设计已评审通过；进入详细软件设计
+- 阶段：总体软件架构设计已评审通过；详细软件设计第一轮草案已提交，待评审
 - 用户开发契约：V1.0，已冻结
 
 ## 文档目录
@@ -20,8 +20,8 @@
 | [04-Unified Data Pool 详细设计](./04-Unified-Data-Pool详细设计.md) | mmap Arena、对象索引、分配器、Put/Get、引用生命周期、Event Outbox | 详细设计草案，待评审 |
 | [05-Node Scheduler 详细设计](./05-Node-Scheduler详细设计.md) | 配置注册、SO 校验、Event 匹配、Task/Message、资源调度和状态管理 | 详细设计草案，待评审 |
 | [06-Business Runtime 详细设计](./06-Business-Runtime详细设计.md) | Runtime 注册、队列、Worker、Plugin Loader、Data SDK Client、Actor Adapter | 详细设计草案，待评审 |
-| 07-部署与运维设计 | 宿主机目录、HostPath、权限、启动顺序、健康检查 | 待详细设计 |
-| 08-测试与验收设计 | 单元、IPC、数据池、跨 Pod E2E、异常和性能测试 | 待详细设计 |
+| [07-部署与运维详细设计](./07-部署与运维详细设计.md) | HostPath、Socket 权限、启动依赖、Ready、重启和运维 | 详细设计草案，待评审 |
+| [08-测试与验收详细设计](./08-测试与验收详细设计.md) | ABI、IPC、共享内存、调度回归、跨 Pod E2E、异常和性能 | 详细设计草案，待评审 |
 
 ## 设计约束
 

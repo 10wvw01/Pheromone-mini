@@ -106,7 +106,7 @@ type RuntimeIdentity struct {
 ```
 
 - SchedulerEpoch 由 Node Scheduler 启动时生成。
-- ProcessID 是 Node 生成的逻辑进程身份，不是 Linux PID。
+- ProcessID 是 Node 在 Runtime 注册时分配的业务进程 ID，同时作为 taskapi.PID.ProcessID；不使用容器内可能重复的裸 Linux PID 作为跨 Pod 路由键。
 - RuntimeID 是 Runtime 实例逻辑名称。
 - RuntimeIdentity 不暴露给业务函数。
 - Node 重启后 SchedulerEpoch 改变，旧身份失效，Runtime 必须重新注册。
@@ -338,51 +338,49 @@ Get：
 
 SDK 不提供 Bucket、Key、Options 或共享内存地址。
 
-## 10. Actor Adapter
+## 10. Actor Adapter（Business Runtime 进程内组件）
 
-### 10.1 目标
+### 10.1 目标与部署约束
 
-Actor Adapter 负责将 Node Scheduler 的 MessageEnvelope 转换成业务可识别的 taskapi.Message，并调用 Actor.OnMessage。
+Actor Adapter 固定运行在 Business Runtime 业务进程内，且与业务进程位于同一个 Pod。V1.4.2 不支持 Actor 独立进程、独立 Pod 或独立 Socket。
 
-Actor Adapter 可以：
+Actor Adapter 负责将 Runtime 收到的 MessageWire 转换成业务可识别的 taskapi.Message，并调用本进程的 Actor.OnMessage。它复用 Runtime 的 ProcessID、RuntimeIdentity、UDS 连接和进程生命周期。
 
-- 与 Runtime 同进程，作为 Runtime 的一个逻辑组件。
-- 与 Runtime 分进程/分 Pod，独立监听 actor/*.sock。
+### 10.2 初始化与身份
 
-不改变用户的 Actor.OnMessage 业务接口。
-
-### 10.2 注册流程
-
-1. Actor Adapter 启动。
-2. 通过 node.sock 发送 REGISTER_ACTOR。
-3. Node 返回 PID、Actor Epoch 和注册状态。
-4. Adapter 创建绑定 AppName/PID 的 DataSDK。
-5. Adapter 注册本地 Actor Handler。
-6. 定期发送 ACTOR_HEARTBEAT。
-7. Actor 退出时发送注销，或由 Lease 超时判定离线。
+1. Business Runtime 启动并向 Node 发送 REGISTER_RUNTIME。
+2. Node 在 RuntimeIdentity 中分配 ProcessID。
+3. Runtime 将该 ProcessID 包装为 taskapi.PID，供本进程 Actor Adapter 和 Actor DataSDK 使用。
+4. Actor Adapter 在 Runtime 内注册本地 Actor Handler。
+5. Actor Adapter 创建绑定 AppName 和当前进程 PID 的 DataSDK。
+6. 不发送 REGISTER_ACTOR 或 ACTOR_HEARTBEAT；进程状态由 Runtime 注册、心跳和注销统一管理。
 
 ### 10.3 Message 接收流程
 
 ```mermaid
 sequenceDiagram
     participant NS as Node Scheduler
-    participant AA as Actor Adapter
+    participant RT as Business Runtime
+    participant AA as In-process Actor Adapter
     participant G as Gob Decoder
     participant A as User Actor
 
-    NS->>AA: MESSAGE_DELIVER(MessageWire)
+    NS->>RT: MESSAGE_DELIVER(MessageWire, PID)
+    RT->>RT: Validate PID == RuntimeIdentity.ProcessID
+    RT->>AA: Dispatch to local Actor Adapter
     AA->>AA: MessageID Dedup
     AA->>G: Decode MsgGob
     G-->>AA: concrete Message type
     AA->>AA: Build taskapi.Message
     AA->>A: OnMessage(Message)
     A-->>AA: return
-    AA->>NS: MESSAGE_ACK
+    AA-->>RT: Message result
+    RT->>NS: MESSAGE_ACK
 ```
 
 ### 10.4 Gob 解码
 
-- Actor Adapter 启动时导入业务消息公共包。
+- Business Runtime 启动时导入业务消息公共包。
 - 公共包 init 注册 Gob 类型。
 - 解码失败返回 GOB_DECODE_ERROR。
 - 解码后恢复具体指针类型，例如 *ResultNotify。
@@ -393,8 +391,8 @@ sequenceDiagram
 - MessageID 首次到达时执行。
 - 重复 MessageID 若已有完成记录，直接返回原 ACK。
 - 同 MessageID 正在执行时，不并发执行第二次。
-- OnMessage 正常返回后 ACK 成功。
-- Panic 时捕获并 ACK 失败。
+- OnMessage 正常返回后，Runtime 返回成功 ACK。
+- Panic 时由 Runtime/Adapter 捕获并返回失败 ACK。
 - 因为 OnMessage 无 error 返回值，业务内部错误必须由业务逻辑自行记录；ACK 仅表示调用正常返回，不保证业务副作用持久化。
 - 去重表仅驻留内存，不承诺进程崩溃后的 exactly-once。
 
@@ -445,7 +443,7 @@ stateDiagram-v2
 ### 12.1 READY
 
 - 接收 Task。
-- 接收 Message（如果 Actor Adapter 同进程）。
+- 接收 Message，并转交进程内 Actor Adapter。
 - 正常资源上报。
 
 ### 12.2 DEGRADED
@@ -523,7 +521,7 @@ stateDiagram-v2
 | RT-15 | Message Gob Decode | 恢复具体消息类型 |
 | RT-16 | Actor OnMessage | 调用正确 Actor |
 | RT-17 | MessageID 重复 | 不重复调用 |
-| RT-18 | Actor Lease 失效 | 旧 PID 不再路由 |
+| RT-18 | Runtime 进程注销/Lease 失效 | 对应 PID 不再路由 |
 | RT-19 | Drain | 停止准入并结算 Active Task |
 | RT-20 | Runtime/Data Pool 断连 | 不错误宣告 READY |
 

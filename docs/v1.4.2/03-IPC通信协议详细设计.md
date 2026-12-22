@@ -529,7 +529,7 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 1. Frame 和对象最大尺寸的最终值。
 2. UDS RPC 连接池规模、每连接并发模型。
 3. Event ACK 的 Node 内部队列接收边界。
-4. Event/Message 重试间隔、次数和终止策略。
+4. Message 重试间隔、次数和终止策略；Event 不自动重投。
 5. Actor Adapter 注册、续租和 PID 失效规则。
 6. OBJECT_RETAIN/OBJECT_RELEASE 的调用时机和幂等键。
 7. SO_PEERCRED 是否纳入 V1.4.2 的 IPC 身份校验。

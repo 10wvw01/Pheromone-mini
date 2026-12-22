@@ -213,14 +213,12 @@ Data Pool 根据 AppName + ObjRef.ID 查询元数据，校验 Type 和对象状�
 
 ```go
 type EventDTO struct {
-    EventKey  taskapi.EventKey  `json:"event_key"`
-    AppName  string             `json:"app_name"`
-    Category string             `json:"category"`
-    Type     string             `json:"type"`
-    Objs     []taskapi.ObjRef   `json:"objs"`
-    Pid      *taskapi.PID       `json:"pid"`
-    Sequence uint64             `json:"sequence"`
-    PoolEpoch string            `json:"pool_epoch"`
+    AppName   string           `json:"app_name"`
+    Category  string           `json:"category"`
+    Type      string           `json:"type"`
+    Objs      []taskapi.ObjRef `json:"objs"`
+    Pid       *taskapi.PID     `json:"pid"`
+    PoolEpoch string           `json:"pool_epoch"`
 }
 ```
 

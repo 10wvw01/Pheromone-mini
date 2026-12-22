@@ -1,0 +1,49 @@
+#!/bin/bash
+# One Runtime Deployment, one active replica, sequential sessions only.
+set -euo pipefail
+out=${OUT:?new output directory or existing controls directory}
+ns=${NS:-pheromone-v13}
+function cluster_command(){ kubectl -n "$ns" "$@"; }
+function test_client(){ if [[ -n ${CLIENT_WRAPPER:-} ]];then "$CLIENT_WRAPPER" "$@";else "$@";fi; }
+function sample(){
+ local target=$1 count=$2
+ if ! test_client python3 scripts/session.py "$bucket" "$count" >>"$target";then failed=1;fi
+}
+failed=0
+for mode in "$@";do
+ case $mode in cold|warm|hot);;*) exit 2;;esac
+ for bucket in single_test dual_test;do
+   name=tc01-single-event-single-task
+   if [[ $bucket == dual_test ]];then name=tc02-single-event-dual-task;fi
+   dir=$out/$name/$mode
+   mkdir -p "$out/$name";mkdir "$dir"
+   for round in 1 2 3;do
+     echo "$(date -Is) $bucket $mode $round"
+     instances=10
+     if [[ $mode == hot ]];then instances=1;fi
+     for ((i=1;i<=instances;i++));do
+       old=$(cluster_command get pod -l app=runtime-1 -o 'jsonpath={.items[0].metadata.name}')
+       [[ -n "$old" ]]
+       cluster_command delete pod "$old" --wait=false >/dev/null
+       until_ready=$((SECONDS+90))
+       while (( SECONDS < until_ready ));do
+         pod=$(cluster_command get pods -l app=runtime-1 -o 'jsonpath={range .items[?(@.status.containerStatuses[0].ready==true)]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)
+         if [[ -n "$pod" && $pod != *"$old"* ]]; then break;fi
+         sleep .35
+       done
+       [[ -n "$pod" && $pod != *"$old"* ]]
+       cluster_command get pod "$pod" -o 'jsonpath={.metadata.uid}{" "}{.status.podIP}{" "}{.status.containerStatuses[0].containerID}{"\n"}' >>"$dir/pods-$round.txt"
+       test_client python3 scripts/check-samples.py 1 >>"$dir/resources-$round.jsonl"
+       if [[ $mode == hot ]];then
+         sample "$dir/prime-$round.jsonl" 1
+         test_client python3 scripts/check-samples.py 1 >"$dir/baseline-$round.jsonl"
+         sample "$dir/pre-$round.jsonl" 50
+         sample "$dir/round-$round.jsonl" 1000
+       else
+         sample "$dir/round-$round.jsonl" 1
+       fi
+     done
+   done
+ done
+done
+exit "$failed"

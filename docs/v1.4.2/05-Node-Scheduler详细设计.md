@@ -277,11 +277,10 @@ Event ACK 不能在刚收到 Frame 时立即发送。必须完成：
 
 1. Event 格式校验。
 2. 规则匹配。
-3. 规则匹配。
-4. Task/Message 工作项构建。
-5. 下游 staging 队列容量预留。
-6. 对需要的 ObjRef 执行幂等 OBJECT_RETAIN。
-7. 工作项进入 staging 队列。
+3. Task/Message 工作项构建。
+4. 下游 staging 队列容量预留。
+5. 对需要的 ObjRef 执行 OBJECT_RETAIN。
+6. 工作项进入 staging 队列.
 
 任何步骤失败且尚未完成可靠入队时，不发送 EVENT_ACK。部分 Retain 必须回滚。收到 ACK 后 Data Pool 才释放 Event 自身持有的 Owner。
 
@@ -289,7 +288,7 @@ Event ACK 不能在刚收到 Frame 时立即发送。必须完成：
 
 - 当前场景按串行方式处理 Event，Event Consumer 同一时刻只处理一个 EVENT_NOTIFY。
 - 当前一次 Put 只产生一个 Event，Event 直接携带唯一 ObjRef；EVENT_ACK 回传该 ObjRef，用于关联当前待确认通知。
-- 不定义 EventKey，不维护 Event 去重表，也不根据 ObjRef 判断事件是否曾经处理过。
+- 不设置独立事件标识，不维护 Event 去重表，也不根据 ObjRef 判断事件是否曾经处理过。
 - Data Pool 不自动重投未确认 Event，因此 Node 不需要通过事件去重处理 ACK 丢失后的重复通知。
 
 ### 6.5 背压
@@ -621,8 +620,8 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 
 | 配置 | 默认值 | 用途 |
 |---|---:|---|
-| MAX_INFLIGHT_EVENTS | 128 | Event 在途上限 |
-| CONSUMER_WORKERS | 8 | Event 匹配并发 |
+| MAX_INFLIGHT_EVENTS | 1 | Event 在途上限（串行处理） |
+| CONSUMER_WORKERS | 1 | Event 消费与匹配并发（串行处理） |
 | MAX_INFLIGHT_DISPATCH | 4 | 同时进行的调度/下发上限 |
 | DISPATCH_TIMEOUT | 100ms | 单次 Dispatch RPC 超时 |
 | TASK_ACCEPT_DEADLINE | 500ms | Runtime 接收 Task 的截止时间 |

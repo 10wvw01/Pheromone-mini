@@ -525,9 +525,9 @@ stateDiagram-v2
 
 ## 16. 待评审问题
 
-3. Message ACK 是否需要额外区分“调用正常返回”和“业务处理成功”。
-4. Worker 数量是否保持 2，是否改为配置项。
-5. SDK Operation Timeout 和 Task 执行超时的边界。
-6. Runtime 断连期间已接收 Task 的处理策略。
+1. Message ACK 是否需要额外区分“调用正常返回”和“业务处理成功”。
+2. Worker 数量是否保持 2，是否改为配置项。
+3. SDK Operation Timeout 和 Task 执行超时的边界。
+4. Runtime 断连期间已接收 Task 的处理策略。
 5. Actor Message 待投递队列的容量、TTL 和重试上限。
 6. Task Owner Lease 的续期机制。

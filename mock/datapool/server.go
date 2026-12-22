@@ -17,7 +17,8 @@ type Server struct {
 	Arena                                      *Arena
 	App                                        *app.App
 	Settings                                   config.Service
-	busy                                       atomic.Bool
+	pending                                    chan struct{}
+	readingACK                                 bool
 	sub                                        sync.Mutex
 	link                                       *ipc.Link
 	acks                                       chan ipc.Frame
@@ -36,7 +37,7 @@ func (s *Server) Run(ctx context.Context) error {
 			case now := <-t.C:
 				u, n, o, l, r, x := s.Arena.Reap(now)
 				stats := s.Stats()
-				log.Printf("used=%d free=%d largest=%d objects=%d owners=%d reclaimed=%d expired_owners=%d pending=%t puts=%d gets=%d errors=%d pressure=%d full=%d notify_errors=%d", u, s.Settings.Capacity-HeaderSize-u, l, n, o, r, x, s.busy.Load(), stats.Puts, stats.Gets, stats.Errors, stats.Backpressure, stats.Full, stats.NotifyErrors)
+				log.Printf("used=%d free=%d largest=%d objects=%d owners=%d reclaimed=%d expired_owners=%d pending=%t puts=%d gets=%d errors=%d pressure=%d full=%d notify_errors=%d", u, s.Settings.Capacity-HeaderSize-u, l, n, o, r, x, s.busy(), stats.Puts, stats.Gets, stats.Errors, stats.Backpressure, stats.Full, stats.NotifyErrors)
 			}
 		}
 	}()
@@ -111,13 +112,19 @@ func (s *Server) subscribe(l ipc.Link, reply ipc.Frame) error {
 		}
 		s.sub.Unlock()
 	}()
-	for e == nil {
+	for e == nil && ackReadable(&l, true) {
+		// Publish the handoff before consuming bytes. A competing reservation
+		// either sees them on the socket or observes readingACK under sub.
+		s.sub.Lock()
+		if s.link != &l || s.pending == nil || s.readingACK {
+			s.sub.Unlock()
+			break
+		}
+		s.readingACK = true
+		s.sub.Unlock()
 		var ack ipc.Frame
 		ack, e = l.ReadFrame()
 		if e != nil {
-			break
-		}
-		if !s.busy.Load() {
 			break
 		}
 		select {
@@ -150,6 +157,40 @@ func (s *Server) deliver(event ipc.EventDTO) bool {
 	l.Close()
 	return false
 }
+func (s *Server) busy() bool {
+	s.sub.Lock()
+	defer s.sub.Unlock()
+	return s.pending != nil
+}
+
+// A complete ACK may be waiting in the kernel or being validated. In either
+// case finish that slot first. Never wait for more bytes or queue a Put.
+func (s *Server) reserve() bool {
+	s.sub.Lock()
+	defer s.sub.Unlock()
+	if done := s.pending; done != nil {
+		if !s.readingACK && (s.link == nil || !ackReadable(s.link, false)) {
+			return false
+		}
+		s.sub.Unlock()
+		<-done
+		s.sub.Lock()
+		if s.pending != nil {
+			return false
+		}
+	}
+	s.pending = make(chan struct{})
+	return true
+}
+
+func (s *Server) release() {
+	s.sub.Lock()
+	close(s.pending)
+	s.pending = nil
+	s.readingACK = false
+	s.sub.Unlock()
+}
+
 func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 	out := ipc.PutObjectResponse{RequestID: req.RequestID}
 	var rule app.Trigger
@@ -162,7 +203,7 @@ func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 	if rule.Type == "" {
 		return out, errors.New("OBJECT_TYPE_NOT_REGISTERED")
 	}
-	if !s.busy.CompareAndSwap(false, true) {
+	if !s.reserve() {
 		s.pressure.Add(1)
 		return out, errors.New("EVENT_BACKPRESSURE")
 	}
@@ -170,7 +211,7 @@ func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 	ref, e := s.Arena.Store(req.ObjectType, req.Data)
 	if e != nil {
 		s.full.Add(1)
-		s.busy.Store(false)
+		s.release()
 		return out, e
 	}
 	store := time.Since(start)
@@ -183,7 +224,7 @@ func (s *Server) put(req ipc.PutObjectRequest) (ipc.PutObjectResponse, error) {
 	out.Notified = s.deliver(ev)
 	elapsed := time.Since(start)
 	s.Arena.Owner(ipc.Owner{Kind: "EVENT", ID: ref.ID, Ref: ref}, false)
-	s.busy.Store(false)
+	s.release()
 	s.puts.Add(1)
 	log.Printf("metric=store ns=%d ref=%s\nmetric=build ns=%d ref=%s\nmetric=notify ns=%d ref=%s ack=%t", store, ref.ID, build, ref.ID, elapsed, ref.ID, out.Notified)
 	if !out.Notified {

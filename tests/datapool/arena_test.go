@@ -2,6 +2,8 @@ package datapool_test
 
 import (
 	"bytes"
+	"encoding/binary"
+	"encoding/json"
 	"triggerEngine/mock/datapool"
 	"triggerEngine/mock/datasdk"
 
@@ -189,6 +191,7 @@ func TestSubscriptionAndSDK(t *testing.T) {
 	if dp.Stats().Puts != 4 || dp.Stats().Backpressure != 1 {
 		t.Fatal(dp.Stats().Puts)
 	}
+	t.Run("ACKHandoff", testACKHandoff)
 }
 
 func TestConcurrentPutGet(t *testing.T) {
@@ -276,5 +279,76 @@ func TestSlidingRetentionAndLease(t *testing.T) {
 	}
 	if _, e = r.Read(ref); e == nil {
 		t.Fatal("expired object still visible")
+	}
+}
+
+// Model Node dispatching work immediately after writing EVENT_ACK, without
+// waiting for the previous Put response. Use real UDS clients on both paths.
+func testACKHandoff(t *testing.T) {
+	s := config.Read()
+	s.Pool = t.TempDir() + "/dp"
+	s.Event = time.Second
+	r := arena(t, 65536)
+	dp := datapool.Server{Arena: r, App: &app.App{Name: "app", SHA: "sha", Objects: []app.Object{{Type: "Sample", Event: app.Trigger{Category: "task", Type: "ready"}}}}, Settings: s}
+	ctx := t.Context()
+	if err := dp.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	l, err := ipc.Dial(ctx, s, s.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	l.SetDeadline(time.Now().Add(15 * time.Second))
+	if err := l.Exchange(ipc.Request("SUBSCRIBE_EVENTS", "app", ipc.Hello{SHA: "sha"}), &ipc.Hello{}); err != nil {
+		t.Fatal(err)
+	}
+	sdk := datasdk.New(ctx, s, "app", "pid")
+	const count = 256
+	done := make(chan error, count)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for i := range count {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := sdk.Put(Sample{Value: fmt.Sprint(i)})
+			done <- err
+		}()
+		l.SetReadDeadline(time.Now().Add(2 * time.Second))
+		f, err := l.ReadFrame()
+		var ev ipc.EventDTO
+		if err != nil || f.Decode(&ev) != nil || len(ev.Objs) != 1 {
+			t.Fatalf("event %d: %v, stats %+v", i, err, dp.Stats())
+		}
+		ack := ipc.New("EVENT_ACK", "", "app", ipc.EventAckDTO{ObjRef: ev.Objs[0]})
+		if i == 0 {
+			data, err := json.Marshal(ack)
+			if err != nil {
+				t.Fatal(err)
+			}
+			frame := binary.BigEndian.AppendUint32(nil, uint32(len(data)))
+			frame = append(frame, data...)
+			used := r.Header().Used
+			if _, err := l.Write(frame[:len(frame)-1]); err != nil {
+				t.Fatal(err)
+			}
+			if ref, err := sdk.Put(Sample{}); err == nil || err.Error() != "EVENT_BACKPRESSURE" || ref.ID != "" || r.Header().Used != used {
+				t.Fatal("partial ACK freed slot", ref, err)
+			}
+			if _, err := l.Write(frame[len(frame)-1:]); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := l.WriteFrame(ack); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range count {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := dp.Stats(); st.Puts != count || st.Backpressure != 1 || st.NotifyErrors != 0 {
+		t.Fatal(st)
 	}
 }

@@ -62,7 +62,7 @@ func (a *Actor) Run(ctx context.Context, sdk func() *api.DataSDK) {
 		for i := range count {
 			id := fmt.Sprintf("%s-%d", round, i)
 			start := time.Now()
-			ref, e := Submit(s, SessionDataA{id, []byte("pheromone")})
+			ref, e := s.Put(SessionDataA{id, []byte("pheromone")})
 			var n *api.NotifyError
 			if e != nil {
 				log.Printf("put error=%v", e)
@@ -84,18 +84,5 @@ func (a *Actor) Run(ctx context.Context, sdk func() *api.DataSDK) {
 			}
 		}
 		log.Printf("end_round=%s", round)
-	}
-}
-
-// Submit retries only an explicit refusal before allocation. Never replay a
-// committed or ambiguous write, even if the notification timed out.
-func Submit(s *api.DataSDK, obj any) (api.ObjRef, error) {
-	for attempt := 0; ; attempt++ {
-		ref, e := s.Put(obj)
-		if e == nil || ref.ID != "" || e.Error() != "EVENT_BACKPRESSURE" || attempt == 5 {
-			return ref, e
-		}
-		log.Printf("backpressure attempt=%d", attempt+1)
-		time.Sleep(time.Millisecond << attempt)
 	}
 }

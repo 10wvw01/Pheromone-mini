@@ -50,7 +50,7 @@ func (a *Actor) OnMessage(m taskapi.Message)
 
 SDK 由框架注入，仅提供 `Put(obj any) (ObjRef, error)`、`Get(ref *ObjRef, dst any) error`。Put 接收具名结构体或它的非空指针。Get 需要同名结构体的非空指针。对象为 JSON，Gob 仅用于动态消息值。消息类型在两端导入的公共包 init 中注册。替换示例 Actor 时，在 cmd/business-runtime 中绑定相应业务处理器并同步编译。插件与主程序须使用相同工具链、依赖、CGO 和构建参数。
 
-若 errors.As 匹配 *taskapi.NotifyError，引用有效，通知结果未知，禁止重投。只有收到明确的 EVENT_BACKPRESSURE 且引用为空时，示例才有限退避后再次请求。Event ACK 表示工作项已完成构建、Retain 和暂存。Task 最终状态独立结算，Dispatch 结果未知时向原目标 Resolve。Message 允许按同一 MessageID 重试。系统不承诺 exactly-once。
+若 errors.As 匹配 *taskapi.NotifyError，引用有效，通知结果未知，禁止重投。示例直接调用 `Put`，不自动重试。收到 `EVENT_BACKPRESSURE` 时，Actor 停止当前批次，TaskA 将错误返回给 Runtime。Event ACK 表示工作项已完成构建、Retain 和暂存。Task 最终状态独立结算，Dispatch 结果未知时向原目标 Resolve。Message 允许按同一 MessageID 重试。系统不承诺 exactly-once。
 
 ## 验证
 

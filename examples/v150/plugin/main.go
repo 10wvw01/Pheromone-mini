@@ -13,7 +13,7 @@ func TaskA(t a.Task, s *a.DataSDK) error {
 	if e := s.Get(t.Objs[0], &v); e != nil {
 		return e
 	}
-	ref, e := b.Submit(s, &b.ResultDataB{SessionID: v.SessionID, Result: bytes.ToUpper(v.Payload)})
+	ref, e := s.Put(&b.ResultDataB{SessionID: v.SessionID, Result: bytes.ToUpper(v.Payload)})
 	var n *a.NotifyError
 	if errors.As(e, &n) {
 		log.Printf("notification unconfirmed ref=%s", ref.ID)

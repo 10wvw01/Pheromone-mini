@@ -49,7 +49,7 @@ internal/node/
 │   ├── consumer.go           # 有界 Event 消费
 │   ├── source.go             # Data Pool UDS Subscription
 │   ├── ack.go                # Event ACK
-│   └── dedup.go              # EventID 去重
+│   └── dedup.go              # EventKey 去重
 ├── scheduler/
 │   ├── schedule.go           # 资源准入、目标选择和下发
 │   └── reconcile.go          # UNKNOWN Dispatch 对账
@@ -180,7 +180,7 @@ Node 在 TaskEnvelope 中携带 SOName、SHA256 和 ABI 标识。Runtime 首次�
 ### 5.1 索引键
 
 ```go
-type EventKey struct {
+type EventMatchKey struct {
     AppName  string
     Category string
     Type     string
@@ -199,16 +199,16 @@ type TaskRule struct {
 }
 
 type TaskTriggerSnapshot struct {
-    ByEvent map[EventKey][]TaskRule
+    ByEvent map[EventMatchKey][]TaskRule
 }
 ```
 
 构建规则：
 
 - 读取 functions[].trigger_events。
-- 每个 EventKey 对应一个或多个 TaskRule。
-- 一个 Function 可以绑定多个 EventKey。
-- 一个 EventKey 可以匹配多个 Function。
+- 每个 EventMatchKey 对应一个或多个 TaskRule。
+- 一个 Function 可以绑定多个 EventMatchKey。
+- 一个 EventMatchKey 可以匹配多个 Function。
 - 只接受 Category=task。
 - 所有目标函数必须在对应 SO 中导出且 ABI 正确。
 
@@ -224,14 +224,14 @@ type MessageRule struct {
 }
 
 type MessageSnapshot struct {
-    ByEvent map[EventKey][]MessageRule
+    ByEvent map[EventMatchKey][]MessageRule
 }
 ```
 
 构建规则：
 
 - 读取 messages[].trigger_events。
-- 每个 EventKey 对应一个或多个 MessageRule。
+- 每个 EventMatchKey 对应一个或多个 MessageRule。
 - 只接受 Category=actor。
 - func_name 必须存在且满足 MessageBuilder ABI。
 - attach_objs 是显式必填配置。
@@ -247,8 +247,8 @@ TaskIndex 和 MessageIndex 必须属于同一个 AppSnapshot。Node 只能一次
 Event Consumer 通过 Data Pool UDS 长连接接收 EVENT_NOTIFY，负责：
 
 - Event 协议校验。
-- AppName、PoolEpoch 和 EventID 校验。
-- EventID 去重。
+- AppName、PoolEpoch 和 EventKey 一致性校验。
+- EventKey 去重。
 - 根据 Category 分派 Task 或 Message 处理路径。
 - 控制最大并发 Event 数。
 - 在成功创建下游工作项并完成对象 Retain 后发送 EVENT_ACK。
@@ -260,7 +260,7 @@ Event Consumer 通过 Data Pool UDS 长连接接收 EVENT_NOTIFY，负责：
 flowchart TD
   A["Data Pool EVENT_NOTIFY"] --> B["Frame / Envelope 解码"]
   B --> C["Event 字段校验"]
-  C --> D["EventID 去重"]
+  C --> D["EventKey 去重"]
   D --> E{"Category"}
   E -->|task| F["Task Trigger Match"]
   E -->|actor| G["Message Match + Builder"]
@@ -278,7 +278,7 @@ flowchart TD
 Event ACK 不能在刚收到 Frame 时立即发送。必须完成：
 
 1. Event 格式校验。
-2. EventID 去重。
+2. EventKey 去重。
 3. 规则匹配。
 4. Task/Message 工作项构建。
 5. 下游 staging 队列容量预留。
@@ -289,14 +289,14 @@ Event ACK 不能在刚收到 Frame 时立即发送。必须完成：
 
 ### 6.4 重复 Event
 
-Node 维护 EventID 去重表，状态包括：
+Node 维护 EventKey 去重表，状态包括：
 
 - PROCESSING：正在处理。
 - ACKED：已经成功 ACK。
 - FAILED_RETRYABLE：可重试错误。
 - FAILED_TERMINAL：不可重试错误，已记录终态。
 
-EventID 去重记录使用有限容量和 TTL。由于不持久化，Node 重启后不保留历史去重记录；这属于 V1.4.2 的可靠性边界。
+EventKey 去重记录使用有限容量和 TTL。由于不持久化，Node 重启后不保留历史去重记录；这属于 V1.4.2 的可靠性边界。
 
 ### 6.5 背压
 
@@ -325,7 +325,7 @@ type TaskEnvelope struct {
     TaskID      string
     AppName     string
     Task        taskapi.Task
-    EventID     string
+    EventKey     taskapi.EventKey
     Artifact    ArtifactDescriptor
     Resource    ResourceDemand
     DeadlineNS  int64
@@ -341,7 +341,7 @@ Task 构建规则：
 - Task.SoName / FuncName 来自 FunctionDefinition。
 - Task.Objs 从 Event.Objs 复制。
 - Task.Pid 从 Event.Pid 原样继承。
-- AppName 和 EventID 作为内部元数据保留。
+- AppName 和 EventKey 作为内部元数据保留。
 - Resource 来自 app.json functions.resource。
 - Artifact 来自 Node 启动时构建的制品索引。
 - Target 在资源调度阶段确定。
@@ -363,7 +363,7 @@ Task 构建规则：
 ### 8.1 匹配与构建
 
 1. Event Category 必须为 actor。
-2. 按 EventKey 查找 MessageRule。
+2. 按 EventMatchKey 查找 MessageRule。
 3. 从固定 SO 目录加载对应 Plugin。
 4. Lookup MessageBuilder。
 5. 构建绑定 Event.AppName 和 Event.Pid 的 DataSDK。
@@ -383,7 +383,7 @@ type MessageEnvelope struct {
     Pid       *taskapi.PID
     MsgGob    []byte
     Objs      []*taskapi.ObjRef
-    EventID   string
+    EventKey   taskapi.EventKey
     Deadline  int64
     Revision  uint64
 }
@@ -580,14 +580,14 @@ sequenceDiagram
     participant RT as Runtime
 
     DP->>EC: EVENT_NOTIFY
-    EC->>EC: Validate + EventID Dedup
+    EC->>EC: Validate + EventKey Dedup
     alt Category=task
-        EC->>TT: Match EventKey
+        EC->>TT: Match EventMatchKey
         TT->>EC: Task definitions
         EC->>DP: OBJECT_RETAIN per TaskID
         EC->>EC: Enqueue Task Staging
     else Category=actor
-        EC->>MM: Match EventKey
+        EC->>MM: Match EventMatchKey
         MM->>MM: Load SO + MessageBuilder + Gob Encode
         MM->>DP: OBJECT_RETAIN per MessageID
         MM->>EC: MessageEnvelope
@@ -676,7 +676,7 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | NS-07 | Event Category=actor | 命中 messages |
 | NS-08 | 一个 Event 多函数 | 创建多个独立 Task |
 | NS-09 | 多 Event 一个函数 | 每个 Event 均命中 |
-| NS-10 | EventID 重复 | 不重复创建 Task/Message |
+| NS-10 | EventKey 重复 | 不重复创建 Task/Message |
 | NS-11 | Event ACK 前 Retain 失败 | 不 ACK，已 Retain 回滚 |
 | NS-12 | Event Staging 满 | 不 ACK，形成背压 |
 | NS-13 | Task 多候选调度 | 与 V1.4.1 评分/轮询结果一致 |

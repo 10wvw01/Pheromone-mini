@@ -449,6 +449,9 @@ type PendingEvent struct {
     CreatedAt  int64
     State      DeliveryState
 }
+
+// Event Outbox 以 PendingEvent.Event.EventKey 为索引键。
+map[taskapi.EventKey]*PendingEvent
 ```
 
 状态：

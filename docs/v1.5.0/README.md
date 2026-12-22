@@ -9,6 +9,7 @@
 - 版本：V1.5.0
 - 代码基线：`V1.4.1-hardening`
 - 开发分支：`feature/v1.5.0-shm-datapool-ipc`
+- 冻结日期：2026-12-23
 - 阶段：总体软件架构设计已评审通过；详细软件设计基线已冻结，进入实现阶段
 - 用户开发契约：V1.0，已冻结
 
@@ -16,10 +17,10 @@
 
 | 文档 | 内容 | 状态 |
 |---|---|---|
-| [01-总体软件架构设计](./01-总体软件架构设计.md) | 系统边界、Pod 职责、IPC、共享内存数据池、事件与任务链路、部署和迁移原则 | 已评审通过 |
+| [01-总体软件架构设计](./01-总体软件架构设计.md) | 系统边界、Pod 职责、IPC、共享内存数据池、事件与任务链路、部署和迁移原则 | 冻结版 |
 | [02-用户开发契约与 SO ABI 详细设计](./02-用户开发契约与SO-ABI详细设计.md) | Put/Get、Task、Message、app.json、SO 导出和 Gob 类型注册 | 详细设计冻结版（实现阶段核对项见文末） |
 | [03-IPC 通信协议详细设计](./03-IPC通信协议详细设计.md) | UDS Frame、Envelope、请求响应、订阅、ACK、幂等、背压 | 详细设计冻结版（实现阶段核对项见文末） |
-| [04-Unified Data Pool 详细设计](./04-Unified-Data-Pool详细设计.md) | mmap Arena、对象索引、分配器、Put/Get、引用生命周期、Event Outbox | 详细设计冻结版（实现阶段核对项见文末） |
+| [04-Unified Data Pool 详细设计](./04-Unified-Data-Pool详细设计.md) | mmap Arena、对象索引、分配器、Put/Get、引用生命周期、Event Pending Slot | 详细设计冻结版（实现阶段核对项见文末） |
 | [05-Node Scheduler 详细设计](./05-Node-Scheduler详细设计.md) | 配置注册、SO 校验、Event 匹配、Task/Message、资源调度和状态管理 | 详细设计冻结版（实现阶段核对项见文末） |
 | [06-Business Runtime 详细设计](./06-Business-Runtime详细设计.md) | Runtime 注册、队列、Worker、Plugin Loader、Data SDK Client、Actor Adapter | 详细设计冻结版（实现阶段核对项见文末） |
 | [07-部署与运维详细设计](./07-部署与运维详细设计.md) | HostPath、Socket 权限、启动依赖、Ready、重启和运维 | 详细设计冻结版（实现阶段核对项见文末） |

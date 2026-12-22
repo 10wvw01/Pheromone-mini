@@ -361,11 +361,11 @@ sequenceDiagram
 
 1. 校验 AppName、ObjectType、SourcePID 和 Payload。
 2. 在 Event Delivery 中预留一个 Outbox 槽位；预留失败则返回 EVENT_BACKPRESSURE，不写对象。
-3. 预先生成 EventID，作为初始 Event Owner 的幂等键。
+3. 预留 Outbox 槽位；此时 ObjRef 尚未生成，因此不预生成事件身份。
 4. Arena 分配对象空间；失败则撤销 Event 槽位，返回 POOL_FULL。
 5. 将 Payload 字节复制到 Arena。
-6. 生成 ObjRef，并创建 ObjectMeta，初始 Owner 为 EVENT/EventID。
-7. 根据 ObjectType 映射构建 Event，EventID 使用步骤 3 生成的 ID。
+6. 生成 ObjRef 后，派生 EventKey = (AppName, PoolEpoch, ObjRef.ID)，创建 ObjectMeta，初始 Owner 为 EVENT/EventKey.Digest()。
+7. 根据 ObjectType 映射构建 Event，并使用步骤 6 派生的 EventKey。
 8. 将 Event 放入 Outbox。
 9. 尝试向 Node Scheduler 发送 Event，并等待首个 ACK 窗口。
 10. Node ACK 后，Event Owner 释放；如果未 ACK，保留 Outbox 和 Event Owner，后台重试。
@@ -407,7 +407,7 @@ ObjectReady 是 Data Pool 内部事件，不通过用户 SDK 暴露。
 
 ```go
 taskapi.Event{
-    EventID:  generatedEventID,
+    EventKey: eventKey,
     AppName:  appName,
     Category: rule.Category,
     Type:     rule.Type,
@@ -422,8 +422,8 @@ Data Pool 不匹配 functions/messages，不创建 Task，也不调用 SO。
 
 - 一个 ObjectReady 只构建一个 Event。
 - 一个 Event 当前只包含一个 ObjRef。
-- EventID 全局随机唯一。
-- EventID 在同一 Pool Epoch 内不重复。
+- EventKey = (AppName, PoolEpoch, ObjRef.ID)，在当前 Pool Epoch 内唯一。OwnerKey.ID 使用 EventKey 的稳定、无歧义 Digest 表示，以便与现有 OwnerKey 结构兼容。
+- EventKey 不单独随机生成；同一 ObjRef 在同一 App/Pool Epoch 下始终派生出相同 EventKey。
 - Event 必须携带原始 PID。
 - Event 构建失败不能静默丢弃 ObjectReady。
 
@@ -444,7 +444,7 @@ Data Pool 不匹配 functions/messages，不创建 Task，也不调用 SO。
 ```go
 type PendingEvent struct {
     Event      taskapi.Event
-    EventID    string
+    EventKey   taskapi.EventKey
     Attempts   uint32
     NextRetry  int64
     CreatedAt  int64
@@ -465,7 +465,7 @@ Node Scheduler 只有在完成 Event 去重、匹配、下游 Task/Message 工�
 
 Data Pool 收到 ACK 后：
 
-1. 校验 EventID。
+1. 校验 EventKey。
 2. 将事件标记 ACKED。
 3. 释放 Event Owner。
 4. 从 Outbox 删除 PendingEvent。
@@ -478,7 +478,7 @@ ACK 不代表 Task 执行成功。
 - 初次推送失败或 ACK 超时，保留 PendingEvent。
 - 使用有上限的指数退避，设置最大间隔和最大重试次数。
 - Node 重连后优先投递未确认 Event。
-- EventID 不变，Node 负责重复事件去重。
+- EventKey 不变，Node 负责重复事件去重。
 - 达到重试上限后进入 DEAD 并暴露状态，不得悄悄丢弃。
 - DEAD 事件在内存中保留有限期限，超过 DEAD_TTL 后释放 Event Owner 并记录终态指标。
 - 由于不做磁盘持久化，Data Pool 进程崩溃仍会丢失 Outbox。
@@ -614,7 +614,7 @@ Get 在锁保护下把 mmap 字节复制到独立 []byte，释放锁后再通过
 | DP-10 | Type 不匹配 | TYPE_MISMATCH |
 | DP-11 | Event 构建 | Category/Type/PID/ObjRef 正确 |
 | DP-12 | Event ACK | Event Owner 释放 |
-| DP-13 | Event ACK 丢失 | 同 EventID 重试 |
+| DP-13 | Event ACK 丢失 | 同 EventKey 重试 |
 | DP-14 | Node 断连 | Put 返回有效 ObjRef + NotifyError，Outbox 保留 |
 | DP-15 | Node 恢复 | Pending Event 被重新投递 |
 | DP-16 | Task Retain/Release | 引用计数/Owner 集合正确 |

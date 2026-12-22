@@ -89,7 +89,7 @@ flowchart TD
 6. 创建共享内存 Arena。
 7. 初始化 Arena Header、Pool Epoch 和分配器。
 8. 初始化 Object Manager 索引。
-9. 初始化 Event Outbox 和重试 Worker。
+9. 初始化单个 Event 待确认槽位，不启动事件重试 Worker。
 10. 创建 datapool.sock 并启动 UDS Server。
 11. 等待 Node Scheduler 建立 Event Subscription。
 12. 完成配置摘要握手后进入 Ready。
@@ -367,7 +367,7 @@ sequenceDiagram
 6. 根据 ObjectType 映射构建携带 ObjRef 的 ObjectReady/Event。
 7. 将 Event 放入 Outbox。
 8. 尝试向 Node Scheduler 发送 Event，并等待首个 ACK 窗口。
-9. Node ACK 后，Event Owner 释放；如果未 ACK，保留 Outbox 和 Event Owner，后台重试。
+9. Node ACK 后释放 Event Owner；如果发送失败或 ACK 超时，返回 NotifyError，不自动重投，并按 Put 的 RetainUntil 管理对象保留期。
 10. 返回包含 ObjRef 和 EventKey 的 PutObjectResponse。
 
 ### 8.3 失败回滚
@@ -380,7 +380,7 @@ sequenceDiagram
 | Arena 写入 | 不完整 | 零值 | 归还分配块和 Slot |
 | ObjectMeta 插入 | 未提交 | 零值 | 释放 Arena 块和 Slot |
 | Event 构建 | 对象已写入但未完成提交 | 原则上不返回有效 Ref | 回滚对象和 Slot；构建错误应由启动配置校验尽可能提前排除 |
-| Event 首次通知/ACK 超时 | 是 | 有效 | 返回有效 ObjRef + NotifyError，保留 Outbox 重试 |
+| Event 通知失败/ACK 超时 | 是 | 有效 | 返回有效 ObjRef + NotifyError；不自动重投，按 RetainUntil 保留对象 |
 
 Event 构建所需字段在启动时已校验，因此运行时构建失败应视为内部错误并触发回滚，不允许产生无法追踪的对象。
 
@@ -442,8 +442,6 @@ Data Pool 不匹配 functions/messages，不创建 Task，也不调用 SO。
 ```go
 type PendingEvent struct {
     Event      taskapi.Event
-    Attempts   uint32
-    NextRetry  int64
     CreatedAt  int64
     State      DeliveryState
 }
@@ -551,7 +549,7 @@ Reaper 必须与 Get/Retain/Release 使用一致的并发保护，禁止对象�
 | Object Index | sync.RWMutex | ObjectMeta 查询、插入、删除 |
 | Arena Allocator | sync.Mutex | Free List、分配和释放 |
 | Owner Set | 由 Object Index 锁保护 | Retain/Release 幂等 |
-| Event Outbox | 独立 Mutex + 有界队列 | Event 状态和重试 |
+| Event Pending Slot | 独立 Mutex + 单槽位 | 当前待确认 Event 状态 |
 | Subscriber | 独立连接状态锁 | 订阅连接、写队列 |
 | Config Map | 初始化后只读 | 无需运行期写锁 |
 
@@ -573,10 +571,7 @@ Get 在锁保护下把 mmap 字节复制到独立 []byte，释放锁后再通过
 |---|---|---:|
 | DATA_POOL_CAPACITY | Arena 总容量 | 512 MiB（待评审） |
 | MAX_OBJECT_SIZE | 单对象最大字节数 | 16 MiB（待评审） |
-| EVENT_OUTBOX_CAPACITY | 待确认 Event 上限 | 128（沿用 V1.4.1 初始事件规模） |
-| EVENT_ACK_TIMEOUT | 首次 ACK 等待 | 500 ms（待压测） |
-| EVENT_RETRY_MAX | Event 最大重试次数 | 10（待评审） |
-| EVENT_RETRY_MAX_INTERVAL | 最大退避间隔 | 1 s（待评审） |
+| EVENT_ACK_TIMEOUT | 单次 ACK 等待 | 500 ms（待压测） |
 | OBJECT_RETENTION_TTL | 无 Owner 时的保留期 | 5 min（待评审） |
 | OBJECT_REAPER_INTERVAL | Reaper 周期 | 1 s（待评审） |
 
@@ -590,8 +585,8 @@ Get 在锁保护下把 mmap 字节复制到独立 []byte，释放锁后再通过
 - Object Count、Expired Count、Reclaimed Count。
 - Put Success/Failure、Get Success/Failure。
 - Pool Full、Event Backpressure 次数。
-- Event Outbox Pending/InFlight/Dead 数量。
-- Event Notify/ACK 延迟、重试次数。
+- Event Pending/InFlight 数量（当前上限为 1）。
+- Event Notify/ACK 延迟、NotifyError 次数。
 - Owner 数量、过期 Owner 数量。
 - ObjRef NotFound/Expired 次数。
 - 当前 Pool Epoch 和 app.json SHA256。
@@ -614,9 +609,9 @@ Get 在锁保护下把 mmap 字节复制到独立 []byte，释放锁后再通过
 | DP-10 | Type 不匹配 | TYPE_MISMATCH |
 | DP-11 | Event 构建 | Category/Type/PID/ObjRef 正确 |
 | DP-12 | Event ACK | Event Owner 释放 |
-| DP-13 | Event ACK 丢失 | 同 EventKey 重试 |
-| DP-14 | Node 断连 | Put 返回有效 ObjRef + NotifyError，Outbox 保留 |
-| DP-15 | Node 恢复 | Pending Event 被重新投递 |
+| DP-13 | Event ACK 丢失 | Put 返回有效 ObjRef + NotifyError，不自动重投 |
+| DP-14 | Node 断连 | Put 返回有效 ObjRef + NotifyError，不保留待重投事件 |
+| DP-15 | Node 恢复 | 后续新的 Put 可正常触发通知，不补投之前失败的事件 |
 | DP-16 | Task Retain/Release | 引用计数/Owner 集合正确 |
 | DP-17 | 重复 Retain/Release | 幂等，无负引用 |
 | DP-18 | Get 与 Reaper 并发 | 无 use-after-free、无数据损坏 |
@@ -631,7 +626,7 @@ Get 在锁保护下把 mmap 字节复制到独立 []byte，释放锁后再通过
 2. Arena 默认容量和单对象最大尺寸。
 3. Free List 是否作为首版分配器，或采用 Slab/Buddy。
 4. Put 返回后无 Owner 对象的默认保留期。
-5. Event Outbox 的容量、重试次数和 DEAD 处理策略。
+5. 单个 Event Pending Slot 的状态与 ACK 超时处理。
 6. Node 在 Event ACK 前 Retain 的引用集合及失败回滚细节。
 7. Task/Message Owner Lease 的续期和过期策略。
 8. 是否需要对回收内存执行清零，以及性能开销是否可接受。

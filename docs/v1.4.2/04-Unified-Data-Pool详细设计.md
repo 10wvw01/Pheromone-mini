@@ -361,15 +361,14 @@ sequenceDiagram
 
 1. 校验 AppName、ObjectType、SourcePID 和 Payload。
 2. 在 Event Delivery 中预留一个 Outbox 槽位；预留失败则返回 EVENT_BACKPRESSURE，不写对象。
-3. 预留 Outbox 槽位；此时 ObjRef 尚未生成，因此不预生成事件身份。
-4. Arena 分配对象空间；失败则撤销 Event 槽位，返回 POOL_FULL。
-5. 将 Payload 字节复制到 Arena。
-6. 生成 ObjRef 后，派生 EventKey = (AppName, PoolEpoch, ObjRef.ID)，创建 ObjectMeta，初始 Owner 为 EVENT/EventKey.Digest()。
-7. 根据 ObjectType 映射构建 Event，并使用步骤 6 派生的 EventKey。
-8. 将 Event 放入 Outbox。
-9. 尝试向 Node Scheduler 发送 Event，并等待首个 ACK 窗口。
-10. Node ACK 后，Event Owner 释放；如果未 ACK，保留 Outbox 和 Event Owner，后台重试。
-11. 返回 PutObjectResponse。
+3. 调用 ObjectManager.NewRef 生成 ObjRef（只生成逻辑引用，尚未分配 Arena 空间），并派生 EventKey = (AppName, PoolEpoch, ObjRef.ID)。
+4. ObjectManager.Store 分配 Arena 空间、复制 Payload，并创建 ObjectMeta；初始 Owner 为 EVENT/EventKey.Digest()。ObjRef、EventKey、ObjectMeta 和初始 Owner 在对象提交时一并建立。
+5. Store 失败则撤销 Outbox 槽位并释放已分配资源，返回错误。
+6. 根据 ObjectType 映射构建 ObjectReady/Event，并使用步骤 3 派生的 EventKey。
+7. 将 Event 放入 Outbox。
+8. 尝试向 Node Scheduler 发送 Event，并等待首个 ACK 窗口。
+9. Node ACK 后，Event Owner 释放；如果未 ACK，保留 Outbox 和 Event Owner，后台重试。
+10. 返回包含 ObjRef 和 EventKey 的 PutObjectResponse。
 
 ### 8.3 失败回滚
 

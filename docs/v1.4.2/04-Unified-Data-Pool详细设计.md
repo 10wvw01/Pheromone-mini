@@ -422,7 +422,7 @@ Data Pool 不匹配 functions/messages，不创建 Task，也不调用 SO。
 
 - 一个 ObjectReady 只构建一个 Event。
 - 一个 Event 当前只包含一个 ObjRef。
-- EventKey = (AppName, PoolEpoch, ObjRef.ID)，在当前 Pool Epoch 内唯一。OwnerKey.ID 使用 EventKey 的稳定、无歧义 Digest 表示，以便与现有 OwnerKey 结构兼容。EventKey.Digest 使用字段长度前缀编码后计算 SHA-256，避免简单字符串拼接产生歧义。
+- EventKey = (AppName, PoolEpoch, ObjRef.ID)，在当前 Pool Epoch 内唯一。OwnerKey.ID 使用 EventKey 的稳定、无歧义 Digest 表示，以便与现有 OwnerKey 结构兼容。EventKey.Digest 按 AppName、PoolEpoch、ObjRefID 的固定顺序，对每个 UTF-8 字段先写入 8 字节大端长度再写入字段字节，最后计算 SHA-256 并返回小写十六进制字符串，避免简单字符串拼接产生歧义。
 - EventKey 不单独随机生成；同一 ObjRef 在同一 App/Pool Epoch 下始终派生出相同 EventKey。
 - Event 必须携带原始 PID。
 - Event 构建失败不能静默丢弃 ObjectReady。

@@ -289,7 +289,13 @@ Event ACK 不能在刚收到 Frame 时立即发送。必须完成：
 
 ### 6.4 重复 Event
 
-Node 维护 EventKey 去重表，状态包括：
+Node 维护以 `taskapi.EventKey` 结构体为键的去重表，不将 EventKey.Digest 字符串与 EventMatchKey 混用：
+
+```go
+map[taskapi.EventKey]EventDedupState
+```
+
+状态包括：
 
 - PROCESSING：正在处理。
 - ACKED：已经成功 ACK。

@@ -79,24 +79,14 @@ type PID struct {
 - Task/Actor 使用 DataSDK.Put 写入新对象时，SDK 将当前绑定的来源 PID 传给 Data Pool。
 - Event → Task → Event → Message 链路中，PID 保持业务来源进程身份不变。
 
-### 3.3 EventKey 与 Event
+### 3.3 Event
 
-EventKey 标识一次由 Put 产生的具体数据事件，不是规则匹配键。
+Event 是 Data Pool 根据一次成功 Put 生成的逻辑通知。当前一次 Put 只产生一个 ObjRef 和一个 Event，因此 Event 直接携带 ObjRef，不额外定义 EventID/EventKey。
 
 ```go
 package taskapi
 
-type EventKey struct {
-    AppName   string `json:"app_name"`
-    PoolEpoch string `json:"pool_epoch"`
-    ObjRefID  string `json:"obj_ref_id"`
-}
-
-// Digest 返回 EventKey 的稳定、无歧义摘要，供内部 OwnerKey 使用。
-func (k EventKey) Digest() string
-
 type Event struct {
-    EventKey EventKey  `json:"event_key"`
     AppName  string    `json:"app_name"`
     Category string    `json:"category"`
     Type     string    `json:"type"`
@@ -104,8 +94,6 @@ type Event struct {
     Pid      *PID      `json:"pid"`
 }
 ```
-
-EventKey 由 Data Pool 在 ObjRef 生成后派生，唯一身份为 `(AppName, PoolEpoch, ObjRef.ID)`。不依赖 ObjRef.ID 的内部字符串格式，也不额外生成随机 EventID。当前一次 Put 产生一个 ObjRef 和一个 Event，因此 AppName、PoolEpoch 与 ObjRef.ID 共同唯一确定该 Event。
 
 Category 仅允许：
 
@@ -129,7 +117,7 @@ type Task struct {
 }
 ```
 
-Task 是传入用户函数的稳定 ABI 对象。TaskID、AppName、EventKey、Deadline、RuntimeIdentity、资源需求、Artifact SHA、Trace 等调度元数据放在框架内部 TaskEnvelope，不暴露为用户必须处理的字段。
+Task 是传入用户函数的稳定 ABI 对象。TaskID、AppName、Deadline、RuntimeIdentity、资源需求、Artifact SHA、Trace 等调度元数据放在框架内部 TaskEnvelope，不暴露为用户必须处理的字段。
 
 ### 3.5 Message
 
@@ -162,9 +150,8 @@ type DataSDK struct {
 }
 
 type NotifyError struct {
-    ObjRef  ObjRef
-    EventKey EventKey
-    Cause   error
+    ObjRef ObjRef
+    Cause  error
 }
 
 func (e *NotifyError) Error() string
@@ -239,7 +226,7 @@ ref, err := sdk.Put(value)
 | 写入成功、Event 已被 Node 确认接收 | 有效 | nil | 正常使用 ObjRef |
 | 写入成功、首次 Event 通知未确认 | 有效 | NotifyError | 不得重复 Put，由框架重试 |
 
-NotifyError 必须能通过 `errors.As` 或稳定错误码识别，并包含有效 ObjRef/EventKey 等诊断上下文。业务代码不能把 NotifyError 等同于“数据没有写入”，也不得重新 Put 同一业务对象。
+NotifyError 必须能通过 `errors.As` 或稳定错误码识别，并包含有效 ObjRef 等诊断上下文。业务代码不能把 NotifyError 等同于“数据没有写入”，也不得重新 Put 同一业务对象。
 
 对于 Task 函数，NotifyError 表示对象已提交、Event 仍由框架重试，不应直接作为业务执行失败返回。业务代码应识别该类型并按“已提交、待通知”处理；其他 Put 错误仍按失败处理。示例：
 

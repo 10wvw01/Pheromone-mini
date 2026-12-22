@@ -105,7 +105,7 @@ type IPCError struct {
 规则：
 
 - Version 当前建议为 `ipc-v1`。
-- RequestID 用于请求/响应关联；异步通知使用 EventID、TaskID 或 MessageID。
+- RequestID 用于请求/响应关联；异步通知使用 EventKey、TaskID 或 MessageID。
 - Type 使用全大写下划线枚举。
 - AppName 用于 App 作用域校验。
 - Payload 按消息类型反序列化到对应 DTO。
@@ -178,7 +178,7 @@ type PutObjectRequest struct {
 type PutObjectResponse struct {
     RequestID string          `json:"request_id"`
     ObjRef    taskapi.ObjRef  `json:"obj_ref"`
-    EventID   string          `json:"event_id,omitempty"`
+    EventKey  taskapi.EventKey `json:"event_key"`
     Committed bool            `json:"committed"`
     Notified  bool            `json:"notified"`
 }
@@ -214,7 +214,7 @@ Data Pool 根据 AppName + ObjRef.ID 查询元数据，校验 Type 和对象状�
 
 ```go
 type EventDTO struct {
-    EventID  string             `json:"event_id"`
+    EventKey  taskapi.EventKey  `json:"event_key"`
     AppName  string             `json:"app_name"`
     Category string             `json:"category"`
     Type     string             `json:"type"`
@@ -225,7 +225,7 @@ type EventDTO struct {
 }
 ```
 
-EventDTO 是 Wire 结构，不能包含 Go 指针。传输后接收端重建为逻辑 Event。
+EventDTO 是 Wire 结构，不能包含 Go 指针。传输后接收端重建为逻辑 Event。EventKey 由 AppName、PoolEpoch 和当前唯一 ObjRef.ID 组成；EventDTO 中的 AppName、PoolEpoch 与 EventKey 对应字段必须一致，且 EventKey.ObjRefID 必须等于当前唯一 ObjRef.ID。
 
 ### 6.4 TaskEnvelope
 
@@ -234,7 +234,7 @@ type TaskEnvelope struct {
     TaskID       string            `json:"task_id"`
     AppName      string            `json:"app_name"`
     Task         taskapi.Task      `json:"task"`
-    EventID      string            `json:"event_id"`
+    EventKey     taskapi.EventKey  `json:"event_key"`
     Target       RuntimeIdentity   `json:"target"`
     DeadlineNS   int64             `json:"deadline_ns"`
     ArtifactSHA  string            `json:"artifact_sha256"`
@@ -298,7 +298,7 @@ Put/Get、Runtime 注册、资源上报、Task Dispatch、Task Resolve 和 Messa
 
 EVENT_ACK 表示：
 
-- Event 已通过基本校验，Node Scheduler 已完成 EventID 去重检查。
+- Event 已通过基本校验，Node Scheduler 已完成 EventKey 去重检查。
 - Node 已完成该 Event 对应的 functions/messages 匹配和下游工作项构建。
 - 对每个生成的 Task/Message，Node 已为其需要的 ObjRef 完成 OBJECT_RETAIN，确保 Event ACK 后对象不会因 Event 引用释放而提前回收。
 - Task/Message 工作项已进入 Node 的有界内存 staging 队列。
@@ -310,8 +310,8 @@ EVENT_ACK 不代表 Task 已被 Runtime 接收，也不代表业务函数或 Act
 
 - Data Pool 在收到 EVENT_ACK 前保留待投递事件及其对象引用。Node 在 ACK 前必须先为下游 Task/Message 建立对象引用所有权；收到 ACK 后 Data Pool 才能释放 Event 自身持有的引用。
 - 连接断开或 ACK 超时后重试。
-- 同一 EventID 可能重复到达。
-- Node Scheduler 按 EventID 做内存去重。
+- 同一 EventKey 可能重复到达。
+- Node Scheduler 按 EventKey 做内存去重。
 - 重试次数、退避间隔和待投递队列上限需配置。
 - Data Pool 重启会丢失内存待投递队列；不承诺崩溃恢复。
 

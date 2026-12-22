@@ -7,8 +7,12 @@ function cluster_command(){ kubectl -n "$ns" "$@"; }
 function test_client(){ if [[ -n ${CLIENT_WRAPPER:-} ]];then "$CLIENT_WRAPPER" "$@";else "$@";fi; }
 function sample(){
  local target=$1 count=$2
+ test_client python3 scripts/k8s-ready.py
  if ! test_client python3 scripts/session.py "$bucket" "$count" >>"$target";then failed=1;fi
 }
+[[ $# -gt 0 ]] || { echo "usage: $0 cold|warm|hot [...]" >&2; exit 2; }
+[[ $(kubectl get namespace "$ns" -o "jsonpath={.metadata.labels.owner}") == pheromone-mini-v13 ]]
+[[ $(cluster_command get deployment runtime-1 -o "jsonpath={.spec.replicas}") == 1 ]]
 failed=0
 for mode in "$@";do
  case $mode in cold|warm|hot);;*) exit 2;;esac

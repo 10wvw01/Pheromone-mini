@@ -133,8 +133,8 @@ JSON 中的 []byte 按标准 Base64 表示。禁止使用 Gob 传输 Task/Event/
 | Type | 方向 | 请求/通知 | 响应/ACK | 用途 |
 |---|---|---|---|---|
 | DP_HELLO | Node/Runtime → Data Pool | HELLO | DP_HELLO_ACK | 协议版本和配置摘要握手 |
-| PUT_OBJECT | Runtime/Actor → Data Pool | RPC | PUT_OBJECT_RESP | 写入对象并触发 Event |
-| GET_OBJECT | Runtime/Actor/Node → Data Pool | RPC | GET_OBJECT_RESP | 根据 ObjRef 读取序列化对象 |
+| PUT_OBJECT | Business Runtime → Data Pool | RPC | PUT_OBJECT_RESP | 写入对象并触发 Event |
+| GET_OBJECT | Business Runtime/Node → Data Pool | RPC | GET_OBJECT_RESP | 根据 ObjRef 读取序列化对象 |
 | SUBSCRIBE_EVENTS | Node → Data Pool | 长连接请求 | SUBSCRIBE_EVENTS_ACK | 建立 Event 订阅 |
 | EVENT_NOTIFY | Data Pool → Node | 异步通知 | EVENT_ACK | 投递语义 Event |
 | EVENT_ACK | Node → Data Pool | ACK | 无单独响应 | 确认 Event 已被 Node 接收 |

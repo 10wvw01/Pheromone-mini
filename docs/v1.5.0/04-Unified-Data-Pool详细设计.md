@@ -51,7 +51,7 @@ internal/datapool/
 │   ├── manager.go         # ObjectReady -> Event
 │   └── event.go           # Event 构建
 ├── delivery/
-│   ├── manager.go         # Event Outbox 和推送
+│   ├── manager.go         # Event Pending Slot 和推送
 │   ├── subscriber.go      # Node 订阅连接
 │   ├── ack.go             # Event ACK
 │   └── pending.go         # 单个待确认事件和背压
@@ -147,7 +147,7 @@ Data Pool 不反序列化业务 JSON，只校验：
 2. ObjectType 存在于 ObjectMap。
 3. Payload 长度在允许范围内。
 4. SourcePID 非空且格式有效。
-5. Event Outbox 能预留一个事件槽位。
+5. Event Pending Slot 能预留一个事件槽位。
 
 未通过校验时不得分配共享内存，也不得生成 ObjRef。
 

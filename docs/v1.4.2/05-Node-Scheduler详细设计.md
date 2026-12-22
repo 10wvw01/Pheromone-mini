@@ -246,8 +246,8 @@ TaskIndex 和 MessageIndex 必须属于同一个 AppSnapshot。Node 只能一次
 Event Consumer 通过 Data Pool UDS 长连接接收 EVENT_NOTIFY，负责：
 
 - Event 协议校验。
-- AppName、PoolEpoch 和 EventKey 一致性校验。
-- EventKey 去重。
+- AppName、PoolEpoch 和 ObjRef 有效性校验。
+- 串行处理 Event，不维护事件去重表。
 - 根据 Category 分派 Task 或 Message 处理路径。
 - 当前版本最大并发 Event 数固定为 1。
 - 在成功创建下游工作项并完成对象 Retain 后发送 EVENT_ACK。
@@ -260,8 +260,8 @@ flowchart TD
   A["Data Pool EVENT_NOTIFY"] --> B["Frame / Envelope 解码"]
   B --> C["Event 字段校验"]
   C --> D{"Category"}
-  E -->|task| F["Task Trigger Match"]
-  E -->|actor| G["Message Match + Builder"]
+  D -->|task| F["Task Trigger Match"]
+  D -->|actor| G["Message Match + Builder"]
   F --> H["Task Object Retain"]
   G --> I["Message Object Retain"]
   H --> J["Task Staging Queue"]
@@ -276,7 +276,7 @@ flowchart TD
 Event ACK 不能在刚收到 Frame 时立即发送。必须完成：
 
 1. Event 格式校验。
-2. EventKey 去重。
+2. 规则匹配。
 3. 规则匹配。
 4. Task/Message 工作项构建。
 5. 下游 staging 队列容量预留。

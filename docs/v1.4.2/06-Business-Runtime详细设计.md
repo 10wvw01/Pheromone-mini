@@ -497,8 +497,6 @@ stateDiagram-v2
 - MAX_ACTIVE_TASKS
 - MAX_TASK_HISTORY
 - MESSAGE_DEDUP_TTL
-- ACTOR_HEARTBEAT_INTERVAL
-- ACTOR_LEASE_TIMEOUT
 
 ## 15. 测试与验收
 
@@ -527,11 +525,9 @@ stateDiagram-v2
 
 ## 16. 待评审问题
 
-1. Actor 与 Runtime 同进程作为首个样例的部署方式是否满足业务代码运行模型。
-2. Actor PID 的粒度：每个业务进程一个，还是每个 Actor 实例一个。
 3. Message ACK 是否需要额外区分“调用正常返回”和“业务处理成功”。
 4. Worker 数量是否保持 2，是否改为配置项。
 5. SDK Operation Timeout 和 Task 执行超时的边界。
 6. Runtime 断连期间已接收 Task 的处理策略。
-7. Actor Message 待投递队列的容量、TTL 和重试上限。
-8. Task Owner Lease 的续期机制。
+5. Actor Message 待投递队列的容量、TTL 和重试上限。
+6. Task Owner Lease 的续期机制。

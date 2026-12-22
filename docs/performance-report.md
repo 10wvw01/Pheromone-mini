@@ -1,5 +1,7 @@
 # 本机多进程性能报告
 
+> 本文记录 2026-12-21 的本机实验与评审。2026-12-22 已将验证范围调整为 TC-01、TC-02，最新 Pod 实测与环境结论见 [Kubernetes 单业务 Pod 报告](kubernetes-single-report.md)。
+
 运行提交 7af497992f3b9fa36b6422dba6612ac3cd449c6b。Linux 6.8.0-138-generic、amd64、2 vCPU、约 3.6 GiB 内存，Go 1.24.13、CGO、真实 MinIO 和 Go plugin。运行开始时受跟踪文件无修改，有未跟踪的追踪文档。没有 Pod 或镜像测量。详见 test-results/v1.3/environment、commit、report/summary.json。主机上的进程共享同一 CLOCK_MONOTONIC_RAW，未验证 Pod 时间基准。
 
 每会话输入 10 KiB，每个函数真实读取、计算并追加任务标识和 200010000。每个 Runtime 有 1 个控制协程、2 个执行 Worker、32 个队列名额。单实例配额 1000m/512 MiB。多实例另加 1500m/1024 MiB、2000m/1024 MiB 实例以及独立后台占用。后台任务不计入 A 至 D 的业务计数。

@@ -1,5 +1,7 @@
 # V1.3 本机验收记录
 
+> 本文记录 2026-12-21 的本机实验与评审。2026-12-22 已将验证范围调整为 TC-01、TC-02，最新 Pod 实测与环境结论见 [Kubernetes 单业务 Pod 报告](kubernetes-single-report.md)。
+
 **交付门禁未通过。** 实际运行源码为 7af497992f3b9fa36b6422dba6612ac3cd449c6b。其后仅补充测试、检查及部署脚本、文档和证据。所有数据在 test-results/v1.3。参考 [155 项明细](implementation-traceability.md)、[架构专项](architecture-review.md) 与 [性能报告](performance-report.md)。
 
 ## 执行环境和阶段

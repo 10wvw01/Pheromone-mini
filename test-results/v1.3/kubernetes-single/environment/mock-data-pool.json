@@ -1,0 +1,97 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "mock-data-pool"
+  },
+  "spec": {
+    "replicas": 1,
+    "strategy": {
+      "type": "Recreate"
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "mock-data-pool"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "mock-data-pool"
+        }
+      },
+      "spec": {
+        "nodeSelector": {
+          "kubernetes.io/hostname": "ns13"
+        },
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "name": "mock-data-pool",
+            "image": "pheromone-mini:v1.3",
+            "imagePullPolicy": "Never",
+            "command": [
+              "/opt/ns/mock-data-pool"
+            ],
+            "ports": [
+              {
+                "containerPort": 8082
+              }
+            ],
+            "env": [
+              {
+                "name": "LISTEN",
+                "value": "0.0.0.0:8082"
+              },
+              {
+                "name": "BUS",
+                "value": "http://mock-event-bus:8083"
+              },
+              {
+                "name": "RULES",
+                "value": "{\"single_test\": {\"input\": \"single_test.input_ready\"}, \"dual_test\": {\"input\": \"dual_test.input_ready\"}, \"long\": {\"input\": \"dual_test.input_ready\"}}"
+              },
+              {
+                "name": "GOMAXPROCS",
+                "value": "2"
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 8082
+              },
+              "periodSeconds": 2
+            }
+          }
+        ],
+        "hostAliases": [
+          {
+            "ip": "10.43.112.55",
+            "hostnames": [
+              "mock-data-pool"
+            ]
+          },
+          {
+            "ip": "10.43.24.90",
+            "hostnames": [
+              "mock-event-bus"
+            ]
+          },
+          {
+            "ip": "10.43.146.179",
+            "hostnames": [
+              "node-scheduler"
+            ]
+          },
+          {
+            "ip": "10.43.192.101",
+            "hostnames": [
+              "runtime-1"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

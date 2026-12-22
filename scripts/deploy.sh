@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-mode=${1:?single or multi}
+mode=${1:?single}
 [[ $mode == single ]]
 node=${NODE_HOSTNAME:?supply kubernetes.io/hostname value}
 [[ $node =~ ^[a-zA-Z0-9.-]+$ ]]

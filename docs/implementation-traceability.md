@@ -1,5 +1,7 @@
 # V1.3 功能追踪
 
+> 本文记录 2026-12-21 的本机实验与评审。2026-12-22 已将验证范围调整为 TC-01、TC-02，最新 Pod 实测与环境结论见 [Kubernetes 单业务 Pod 报告](kubernetes-single-report.md)。
+
 按原版 index.html 需求表列出。每项列出主要入口及可复查的测试。链路验证仅覆盖该入口在本机用例中经过的路径，不代表所有子条件及 Pod 验收通过。
 
 证据相对 test-results/v1.3。U 为 unit-tests/test.log，A 为 registration-on，F 为 integration-tests/faults.log，R 为 integration-tests/restored.json 和 post-restart.jsonl，S 为 integration-tests/single.jsonl，V 为 tc03-cross-process-chain/hot/resources-1.jsonl.gz，P 为 report/summary.json，D 为 integration-tests/diagnostic.jsonl，K 为 architecture/kustomize.log。

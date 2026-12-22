@@ -54,7 +54,7 @@ internal/datapool/
 │   ├── manager.go         # Event Outbox 和推送
 │   ├── subscriber.go      # Node 订阅连接
 │   ├── ack.go             # Event ACK
-│   └── retry.go           # 重试和背压
+│   └── pending.go         # 单个待确认事件和背压
 └── lifecycle/
     ├── manager.go         # Retain / Release
     └── reaper.go          # 过期对象回收

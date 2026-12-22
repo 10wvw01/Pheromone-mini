@@ -7,7 +7,7 @@
 
 ## 1. 目标
 
-定义 Node Scheduler、Unified Data Pool、Business Runtime 和 Actor Adapter 之间的 IPC 传输协议，满足：
+定义 Node Scheduler、Unified Data Pool 和 Business Runtime（含进程内 Actor Adapter）之间的 IPC 传输协议，满足：
 
 1. 所有跨 Pod 通信使用 Unix Domain Socket。
 2. 所有跨 Pod 对象均序列化传输，接收端反序列化。
@@ -26,22 +26,18 @@
 /run/pheromone-mini/v1.4.2/ipc/
 ├── datapool.sock
 ├── node.sock
-├── runtime/
-│   ├── runtime-001.sock
-│   └── runtime-002.sock
-└── actor/
-    ├── actor-<pid-token>.sock
-    └── ...
+└── runtime/
+    ├── runtime-001.sock
+    └── runtime-002.sock
 ```
 
 | Socket | 服务端 | 客户端 | 方向和用途 |
 |---|---|---|---|
-| datapool.sock | Data Pool | Node、Runtime、Actor Adapter | Put/Get、订阅、Event ACK、对象引用操作 |
-| node.sock | Node Scheduler | Runtime、Actor Adapter | Runtime/Actor 注册、资源上报、状态上报、心跳 |
-| runtime/*.sock | Runtime | Node Scheduler | Task Dispatch、Task Resolve、Message Deliver |
-| actor/*.sock | Actor Adapter | Node Scheduler | Actor 独立部署时接收 Message |
+| datapool.sock | Data Pool | Node、Business Runtime | Put/Get、订阅、Event ACK、对象引用操作 |
+| node.sock | Node Scheduler | Business Runtime | Runtime 注册、资源上报、Task 状态上报、心跳 |
+| runtime/*.sock | Business Runtime | Node Scheduler | Task Dispatch、Task Resolve、Message Deliver |
 
-Actor 与 Runtime 同进程时，Message 可由 Runtime Socket 的 MESSAGE_DELIVER 处理器转交本地 Actor Adapter；Actor 独立进程时使用 actor/*.sock。两种模式使用同一 MessageEnvelope。
+Actor Adapter 固定运行在 Business Runtime 进程内。Node 通过 PID 找到对应 Runtime Endpoint，将 MESSAGE_DELIVER 发送到 runtime/*.sock；Runtime 的消息处理器再调用本地 Actor Adapter。V1.4.2 不提供 Actor 独立进程、独立 Pod 或独立 Socket。
 
 ### 2.2 UDS 权限
 
@@ -50,7 +46,7 @@ Actor 与 Runtime 同进程时，Message 可由 Runtime Socket 的 MESSAGE_DELIV
 - 各 Pod 只挂载必需的 Socket 目录。
 - 连接失败、权限拒绝和 Socket 路径不存在必须区分错误。
 - 通过 UDS 文件系统权限限制访问；是否增加 SO_PEERCRED 校验在安全详细设计中决定。
-- Socket 路径长度必须满足 Linux Unix Socket 路径限制，Runtime/Actor 文件名使用短 ID。
+- Socket 路径长度必须满足 Linux Unix Socket 路径限制，Runtime 文件名使用短 ID。
 
 ## 3. 传输与分帧
 
@@ -155,8 +151,7 @@ JSON 中的 []byte 按标准 Base64 表示。禁止使用 Gob 传输 Task/Event/
 | RESOURCE_REPORT | Runtime → Node | RPC/单向上报 | RESOURCE_REPORT_RESP | 上报资源快照 |
 | TASK_STATUS | Runtime → Node | 状态通知 | TASK_STATUS_ACK | 上报任务状态 |
 | RETIRE_RUNTIME | Runtime → Node | RPC | RETIRE_RUNTIME_RESP | Runtime Drain/Unregister |
-| REGISTER_ACTOR | Actor Adapter → Node | RPC | REGISTER_ACTOR_RESP | 注册 PID 与收件端 |
-| ACTOR_HEARTBEAT | Actor Adapter → Node | 心跳 | ACTOR_HEARTBEAT_ACK | 更新 Actor 可用状态 |
+Actor 不单独注册或发送心跳；PID 随 REGISTER_RUNTIME 响应分配，Actor Adapter 复用 Runtime 生命周期。
 
 ### 5.3 Runtime RPC
 
@@ -164,7 +159,7 @@ JSON 中的 []byte 按标准 Base64 表示。禁止使用 Gob 传输 Task/Event/
 |---|---|---|---|---|
 | TASK_DISPATCH | Node → Runtime | RPC | TASK_ACK | 下发 Task |
 | TASK_RESOLVE | Node → Runtime | RPC | TASK_RESOLVE_RESP | 查询未知 ACK 的 Task 状态 |
-| MESSAGE_DELIVER | Node → Runtime/Actor | RPC | MESSAGE_ACK | 投递 Message |
+| MESSAGE_DELIVER | Node → Runtime | RPC | MESSAGE_ACK | 投递 Message，由 Runtime 内部 Actor Adapter 处理 |
 | RUNTIME_HEARTBEAT | Node → Runtime | 心跳 | RUNTIME_HEARTBEAT_ACK | 检查目标 Runtime 状态 |
 
 ## 6. 关键 DTO
@@ -384,9 +379,9 @@ ACK 携带 TaskID、RuntimeIdentity、Revision、Accepted、State、Reason。Rev
 2. Node 加载 SO 并执行 MessageBuilder。
 3. MessageBuilder 返回具体业务消息值。
 4. Node 使用 Gob 编码 Msg。
-5. Node 根据 PID 查找 Actor Adapter。
-6. Node 发送 MESSAGE_DELIVER(MessageID, MsgGob, Objs, PID)。
-7. Actor Adapter 按 MessageID 幂等检查。
+5. Node 根据 PID 查找对应 Runtime Endpoint。
+6. Node 发送 MESSAGE_DELIVER(MessageID, MsgGob, Objs, PID) 到 Runtime Socket。
+7. Runtime 内部 Actor Adapter 按 MessageID 幂等检查。
 8. Gob Decode 恢复具体类型。
 9. 调用 Actor.OnMessage。
 10. 正常返回后发送 MESSAGE_ACK；Panic 或解码失败返回失败状态。
@@ -408,7 +403,7 @@ Runtime 启动后连接 node.sock，发送：
 Node 返回 RuntimeIdentity：
 
 - SchedulerEpoch。
-- ProcessID（Node 生成的逻辑进程身份，不是 Linux PID）。
+- ProcessID（Node 生成的业务进程 ID，同时作为 taskapi.PID；不使用容器内可能重复的裸 Linux PID）。
 - RuntimeID。
 - 资源上报周期。
 
@@ -453,7 +448,7 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 | QUEUE_FULL | Runtime Task Queue 满 |
 | TASK_DUPLICATE | TaskID 重复 |
 | TASK_NOT_FOUND | TaskID 不存在 |
-| ACTOR_OFFLINE | PID 对应 Actor 不在线 |
+| PROCESS_OFFLINE | PID 对应的业务进程不在线 |
 | MESSAGE_DUPLICATE | MessageID 重复 |
 | GOB_DECODE_ERROR | Message.Msg 解码失败 |
 | PERMISSION_DENIED | Socket 或请求权限不允许 |
@@ -465,16 +460,16 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 
 - 启动创建 datapool.sock。
 - Node 建立长连接订阅。
-- Runtime/Actor 建立短 RPC 或连接池。
+- Business Runtime 建立短 RPC 或连接池；Actor Adapter 复用所在 Runtime 的连接。
 - Node 断连后 Data Pool 保留内存待投递事件并重试。
 - Data Pool 关闭时拒绝新 Put/Get，完成必要的连接关闭和内存清理。
 
 ### 13.2 Node Scheduler
 
 - 启动 node.sock。
-- 接受 Runtime/Actor 注册。
+- 接受 Runtime 注册。
 - 接受 Data Pool Event Subscription。
-- 管理 Runtime/Actor 地址表。
+- 管理 Runtime 地址表及 PID → Runtime Endpoint 映射。
 - 重启后 SchedulerEpoch 改变，旧 RuntimeIdentity 失效；Runtime 必须重新注册。
 
 ### 13.3 Runtime

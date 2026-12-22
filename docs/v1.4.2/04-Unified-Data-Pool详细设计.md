@@ -34,6 +34,8 @@ internal/datapool/
 ├── server/
 │   ├── server.go          # UDS Server 生命周期
 │   └── handlers.go        # PUT_OBJECT / GET_OBJECT / SUBSCRIBE
+├── service/
+│   └── put.go             # Put 事务编排：预留、存储、构建 Event、投递
 ├── config/
 │   ├── app.go             # app.json 加载
 │   └── objectmap.go       # ObjectType -> EventDef
@@ -62,14 +64,15 @@ internal/datapool/
 
 ```mermaid
 flowchart TD
-  S["IPC Server"] --> O["Object Manager"]
+  S["IPC Server"] --> P["Put/Get Service"]
+  P --> O["Object Manager"]
   O --> A["Shared Memory Arena"]
-  O --> T["Event Trigger Manager"]
+  P --> T["Event Trigger Manager"]
   T --> D["Event Delivery Manager"]
   D --> N["Node Scheduler"]
-  O --> L["Object Lifecycle Manager"]
-  L --> O
+  L["Object Lifecycle Manager"] --> O
   L --> A
+  P --> L
 ```
 
 约束：共享内存 Arena 不依赖 Event、Task 或业务配置；Object Manager 不负责网络/IPC；Event Delivery 不访问业务对象原始内存，只传输 Event DTO。
@@ -255,18 +258,30 @@ Data Pool 不保存业务对象完整字节到 Go Map；Map 只保存元数据�
 - Data Pool 校验 AppName、ID、Type 和 Pool Epoch。
 - Data Pool 重启后旧 ObjRef 必须返回 OBJECT_EXPIRED，不得错误指向新对象。
 
-## 7. Object Manager 接口
+## 7. Put/Get Service 与 Object Manager 接口
+
+Put 的事务由 PutService 编排，避免 Object Manager 直接依赖 Event Trigger 或 Event Delivery。
 
 建议内部接口：
 
 ```go
 type ObjectManager interface {
-    Put(ctx context.Context, req PutObjectRequest) (PutObjectResult, error)
-    Get(ctx context.Context, appName string, ref taskapi.ObjRef) ([]byte, error)
+    Store(ctx context.Context, appName, objectType string, pid *taskapi.PID, data []byte) (taskapi.ObjRef, error)
+    Read(ctx context.Context, appName string, ref taskapi.ObjRef) ([]byte, error)
     Retain(ctx context.Context, appName string, ref taskapi.ObjRef, owner OwnerKey, leaseUntil int64) error
     Release(ctx context.Context, appName string, ref taskapi.ObjRef, owner OwnerKey) error
 }
+
+type PutService interface {
+    Put(ctx context.Context, req PutObjectRequest) (PutObjectResult, error)
+}
+
+type GetService interface {
+    Get(ctx context.Context, appName string, ref taskapi.ObjRef) ([]byte, error)
+}
 ```
+
+PutService 依次协调 Event Slot 预留、ObjectManager.Store、Event Trigger.Build、Event Delivery.Enqueue/Notify。GetService 只调用 ObjectManager.Read。Retain/Release 由内部生命周期服务提供。
 
 这些是 Data Pool 内部接口，不是用户 Data SDK 的公开 API。
 

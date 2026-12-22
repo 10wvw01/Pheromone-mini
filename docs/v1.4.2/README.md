@@ -32,3 +32,4 @@
 5. app.json 和业务 SO 使用宿主机固定目录，由指定 Pod 只读挂载。
 6. 统一数据池使用共享内存作为业务对象存储介质，不做业务数据 IO 落盘。
 7. V1.4.2 不承诺跨节点调度、持久化恢复或 exactly-once。
+8. PID 是业务进程 ID，复用 RuntimeIdentity.ProcessID；Actor 固定运行在 Business Runtime 进程内，与该进程共用 PID，不单独部署。

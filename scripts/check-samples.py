@@ -5,7 +5,7 @@ previous={}
 end=time.monotonic()+8
 while time.monotonic()<end:
     views=[v for v in call('NODE','/v1/resources') if v['State']=='READY']
-    if len(views)==int(sys.argv[1]) and all(v['Available']['CPU']>=600 and v['Available']['Queue']==32 for v in views):
+    if len(views)==int(sys.argv[1]) and all(v['Available']['CPU']>=600 and v['Available']['Queue']==32 and not v['Busy'] and not v['Active'] and all(not any(v[k].values()) for k in ('Committed','Pending')) for v in views):
         if previous and all(v['Sequence']>previous.get(v['ProcessID'],1<<60) for v in views):
             print(json.dumps(views))
             break

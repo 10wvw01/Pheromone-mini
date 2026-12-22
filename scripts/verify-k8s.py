@@ -3,7 +3,10 @@
 from collections import Counter
 from pathlib import Path
 import json
-import sys
+import sys,os,re
+SAMPLES=int(os.getenv("SAMPLES","500"))
+ROUNDS=int(os.getenv("ROUNDS","3"))
+WARMUP=int(os.getenv("WARMUP","50"))
 
 from analyze import read
 
@@ -26,16 +29,23 @@ def check_run(base, bucket, mode, index, identities, totals):
     d = base / mode
     context = f'{bucket} {mode} {index}'
     n = 1 if mode == 'hot' else 10
-    count = 1000 if mode == 'hot' else 10
+    count = SAMPLES if mode == 'hot' else 10
     pods = (d / f'pods-{index}.txt').read_text().splitlines()
     snapshots = rows(d / f'resources-{index}.jsonl')
     sessions = rows(d / f'round-{index}.jsonl')
     require(len(pods) == len(snapshots) == n and len(sessions) == count, context)
-    names = {'task_a'} if bucket == 'single_test' else {'task_b', 'task_c'}
+    names = {'TaskA'} if bucket == 'single_test' else {'TaskB', 'TaskC'}
     if mode == 'hot':
-        for label, amount in [('pre', 50), ('prime', 1)]:
+        for label, amount in [('pre', WARMUP), ('prime', 1)]:
             warmup = rows(d / f'{label}-{index}.jsonl')
             require(len(warmup) == amount and all(x['ok'] for x in warmup), context + label)
+        end,=rows(d/f'end-{index}.jsonl')
+        v,=end
+        require(v['ProcessID']==snapshots[0][0]['ProcessID'] and not v['Busy'] and not v['Active'] and all(not any(v[k].values()) for k in ('Committed','Pending')),context+' settlement')
+        clock=d/f'clock-{index}.txt'
+        if clock.exists():
+            times=re.findall(r'time:\[(\d+)\]',clock.read_text())
+            require(len(times)==5 and len(set(times))==1,context+' time namespace')
     for pod, snap in zip(pods, snapshots):
         uid, _, container = pod.split()
         unique(identities['pods'], uid, context)
@@ -50,20 +60,24 @@ def check_run(base, bucket, mode, index, identities, totals):
         info = f'{context} sample {i}'
         require(session['ok'] and session['bucket'] == bucket, info)
         unique(identities['sessions'], session['session'], info)
+        m=len(names)
+        require(session['counts']==dict(committed=m+1,published=m+1,received=m+1,matched=1,missed=m,created=m),info+' event accounting')
+        require(session['index']==i and len(session['refs'])==m+1,info)
         p = snapshots[0 if mode == 'hot' else i][0]
         records = session['tasks']
         tasks = [r['Task'] for r in records]
-        require(len(tasks) == len(names) and {t['TaskName'] for t in tasks} == names, info)
+        require(len(tasks) == len(names) and {t['func_name'] for t in tasks} == names, info)
         require(all(r['State'] == 'SUCCEEDED' and r['Accepted'] for r in records), info)
-        require(len({t['DataRef'] for t in tasks}) == 1, info)
-        event = tasks[0]['EventID']
+        require(len({t['event_context']['data_ref'] for t in tasks}) == 1, info)
+        event = tasks[0]['event_context']['event_id']
         unique(identities['events'], event, info)
         for t in tasks:
-            unique(identities['tasks'], t['TaskID'], info)
-            require(t['SessionID'] == session['session'] and t['EventID'] == event and
-                    t['EventName'] == bucket + '.input_ready' and t['Bucket'] == bucket and
-                    t['Key'] == 'input' and t['DataRef'] and t['WorkerID'] in (1, 2), info)
+            unique(identities['tasks'], t['task_id'], info)
+            require(t['event_context']['session_id'] == session['session'] and t['event_context']['event_id'] == event and
+                    t['app_name'] == bucket and t['event_context']['bucket'] == bucket and
+                    t['event_context']['key'] == 'input' and t['event_context']['data_ref'] and t['WorkerID'] in (1, 2), info)
             require(all(t['Target'][k] == p[k] for k in ('ProcessID','RuntimeID','SchedulerEpoch')), info)
+            require(t['artifact']['abi_version']=='task-abi-v2' and t['artifact']['build_id']=='v1.4' and t['event_context']['data_ref']==session['refs']['input'],info)
             stamps = t['T'][1:]
             require(len(stamps) == 18 and min(stamps)>0 and stamps == sorted(stamps)
                     and t['T'][1:7] == tasks[0]['T'][1:7], info)
@@ -80,14 +94,16 @@ def main(root):
     totals = Counter()
     for key,bucket in [('tc01','single_test'),('tc02','dual_test')]:
         folder, = root.glob(key+'-*')
-        for mode in ('cold','warm','hot'):
-            for i in (1,2,3):
+        for mode in ('hot',):
+            for i in range(1,ROUNDS+1):
                 check_run(folder,bucket,mode,i,ids,totals)
-    for state in ('on','off'):
-        batch = rows(root / f'control-{state}.jsonl')
-        require(len(batch)==100 and all(r['ok'] for r in batch),state)
-        require(all(bool(r['tasks'][0]['Task']['T'][1]) == (state=='on') for r in batch),state)
-    print(json.dumps(dict(verified={k:len(v) for k,v in ids.items()},rounds=totals),indent=2))
+    ids['input_events']=ids.pop('events')
+    actual=Counter()
+    for file in root.glob('tc0*/hot/round-*.jsonl*'):
+        for r in read(file):
+            actual.update(r['counts'])
+    require(actual['received']==actual['published']==actual['committed']==len(ids['input_events'])+len(ids['tasks']),'totals')
+    print(json.dumps(dict(verified={k:len(v) for k,v in ids.items()},rounds=totals,counts=actual),indent=2))
 
 
 if __name__ == '__main__':

@@ -1,14 +1,14 @@
-# V1.4.2 Unified Data Pool 详细软件设计
+# V1.5.0 Unified Data Pool 详细软件设计
 
-- 版本：V1.4.2
-- 文档状态：详细设计草案，待评审
+- 版本：V1.5.0
+- 文档状态：详细设计冻结版（实现阶段核对项见文末）
 - 架构基线：01-总体软件架构设计.md
 - 用户接口基线：用户开发契约 V1.0
 - IPC 基线：03-IPC通信协议详细设计.md
 
 ## 1. 设计目标
 
-Unified Data Pool 是 V1.4.2 的数据面核心。它负责：
+Unified Data Pool 是 V1.5.0 的数据面核心。它负责：
 
 1. 接收 Data SDK 的 Put/Get 请求。
 2. 校验 AppName、对象类型和 ObjRef。
@@ -196,7 +196,7 @@ type ArenaHeader struct {
 }
 ```
 
-Header 用于启动时检查 Arena 是否符合当前布局。V1.4.2 不从旧 Arena 恢复对象索引；启动时创建全新的 Pool Epoch 和空索引。
+Header 用于启动时检查 Arena 是否符合当前布局。V1.5.0 不从旧 Arena 恢复对象索引；启动时创建全新的 Pool Epoch 和空索引。
 
 ### 5.4 内存分配器
 
@@ -476,7 +476,7 @@ ACK 不代表 Task 执行成功。
 - Data Pool 对每个 Event 只发起一次 EVENT_NOTIFY，不自动重投。
 - 发送失败、连接断开或 ACK 超时均返回 NotifyError；不自动重试，避免在没有事件去重机制时重复创建 Task/Message。
 - 通知失败后释放 Event Owner；对象仍由 Put 的 RetainUntil 保留期保护。
-- ACK 超时意味着通知结果可能未知：Node 可能已经完成工作项入队但 ACK 未抵达 Data Pool。V1.4.2 接受这一简化边界，不承诺 exactly-once 或自动恢复。
+- ACK 超时意味着通知结果可能未知：Node 可能已经完成工作项入队但 ACK 未抵达 Data Pool。V1.5.0 接受这一简化边界，不承诺 exactly-once 或自动恢复。
 - Data Pool 进程崩溃会丢失内存中的待确认通知。
 
 ## 11. 对象引用与生命周期
@@ -521,7 +521,7 @@ type OwnerRecord struct {
 - 到期且 Owner 集合为空，才允许回收。
 - Task/Message Owner Lease 不能早于对应任务/消息的有效截止时间。
 
-OBJECT_RETENTION_TTL 是待评审配置，不能在未确认前写死到用户契约。建议先以 5 分钟作为实验默认值，通过端到端测试确认后冻结。
+OBJECT_RETENTION_TTL 的 V1.5.0 初始默认值为 5 分钟，可通过环境变量调整；通过端到端与容量测试验证后可调整配置值，但不得改变 Put/Get 和 ObjRef 的公开语义。
 
 ### 11.4 Reaper
 
@@ -567,11 +567,11 @@ Get 在锁保护下把 mmap 字节复制到独立 []byte，释放锁后再通过
 
 | 配置 | 含义 | 初始建议 |
 |---|---|---:|
-| DATA_POOL_CAPACITY | Arena 总容量 | 512 MiB（待评审） |
-| MAX_OBJECT_SIZE | 单对象最大字节数 | 16 MiB（待评审） |
-| EVENT_ACK_TIMEOUT | 单次 ACK 等待 | 500 ms（待压测） |
-| OBJECT_RETENTION_TTL | 无 Owner 时的保留期 | 5 min（待评审） |
-| OBJECT_REAPER_INTERVAL | Reaper 周期 | 1 s（待评审） |
+| DATA_POOL_CAPACITY | Arena 总容量 | 512 MiB |
+| MAX_OBJECT_SIZE | 单对象最大字节数 | 16 MiB |
+| EVENT_ACK_TIMEOUT | 单次 ACK 等待 | 500 ms（初始建议值，压测后可调整） |
+| OBJECT_RETENTION_TTL | 无 Owner 时的保留期 | 5 min |
+| OBJECT_REAPER_INTERVAL | Reaper 周期 | 1 s |
 
 所有配置在启动时校验范围；容量、对象大小和队列容量必须大于零。Arena 初始化失败或配置不合法时 Data Pool 不 Ready。
 
@@ -618,14 +618,14 @@ Get 在锁保护下把 mmap 字节复制到独立 []byte，释放锁后再通过
 | DP-21 | 无磁盘落盘 | 业务数据只存在内存 Arena |
 | DP-22 | 并发 Put/Get | 无数据竞争、无内存越界 |
 
-## 16. 待评审问题
+## 16. 实现阶段核对项
 
-1. Arena 采用 memfd_create 还是 POSIX shm；是否要求其他 Pod 能够打开同一共享内存对象（当前设计不允许客户端直接映射）。
+1. Arena 实现采用 memfd_create + mmap；仅 Data Pool 进程映射 Arena，其他 Pod 不直接打开或映射共享内存对象。
 2. Arena 默认容量和单对象最大尺寸。
-3. Free List 是否作为首版分配器，或采用 Slab/Buddy。
+3. 首版采用固定容量 Arena + Free List 分配器；不引入 Slab/Buddy。
 4. Put 返回后无 Owner 对象的默认保留期。
-5. 单个 Event Pending Slot 的状态与 ACK 超时处理。
-6. Node 在 Event ACK 前 Retain 的引用集合及失败回滚细节。
+5. Event Pending Slot 固定为单槽位；单次通知，ACK 超时返回 NotifyError，不自动重投。
+6. Node 在 Event ACK 前对每个下游 Task/Message 的 ObjRef 建立独立 Owner；任一步失败均回滚本次已成功的 Retain。
 7. Task/Message Owner Lease 的续期和过期策略。
 8. 是否需要对回收内存执行清零，以及性能开销是否可接受。
 

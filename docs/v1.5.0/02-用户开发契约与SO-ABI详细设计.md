@@ -1,12 +1,12 @@
-# V1.4.2 用户开发契约与 SO ABI 详细设计
+# V1.5.0 用户开发契约与 SO ABI 详细设计
 
-- 版本：V1.4.2
-- 文档状态：详细设计草案，待评审
+- 版本：V1.5.0
+- 文档状态：详细设计冻结版（实现阶段核对项见文末）
 - 上层基线：用户开发契约 V1.0（已审查通过）
 - 代码基线：V1.4.1-hardening
-- 目标分支：feature/v1.4.2-shm-datapool-ipc
+- 目标分支：feature/v1.5.0-shm-datapool-ipc
 
-> 本文细化已冻结的用户开发契约，不增加 Data SDK 公开方法，不改变 Put/Get、Task、Message 和 app.json 的业务语义。具体 Go 类型和字段是 V1.4.2 的 ABI 草案，评审通过后再冻结。
+> 本文细化已冻结的用户开发契约，不增加 Data SDK 公开方法，不改变 Put/Get、Task、Message 和 app.json 的业务语义。本文所列 Go 类型和字段构成 V1.5.0 冻结 ABI；实现不得擅自改变公开接口与字段语义。
 
 ## 1. 目标与边界
 
@@ -100,7 +100,7 @@ Category 仅允许：
 - `task`：用于匹配 functions。
 - `actor`：用于匹配 messages。
 
-V1.4.2 一次 Put 产生一个 Event，Event.Objs 当前只有一个元素。保留切片形态用于未来扩展。
+V1.5.0 一次 Put 产生一个 Event，Event.Objs 当前只有一个元素。保留切片形态用于未来扩展。
 
 Event 是 Node Scheduler 和 MessageBuilder 使用的逻辑事件，不含 Bucket、Key、共享内存地址或 Go 指针。
 
@@ -387,7 +387,7 @@ func (a *SessionActor) OnMessage(m taskapi.Message) {
 }
 ```
 
-OnMessage 的具体执行由 Actor Adapter 完成。V1.4.2 保持无返回值接口；Adapter 捕获 panic，并将调用完成/失败转化为内部 Message ACK/状态。
+OnMessage 的具体执行由 Actor Adapter 完成。V1.5.0 保持无返回值接口；Adapter 捕获 panic，并将调用完成/失败转化为内部 Message ACK/状态。
 
 ## 6. Gob 类型注册规则
 
@@ -488,7 +488,7 @@ Node Scheduler 通过 plugin.Open 加载 MessageBuilder 所在 SO；SO 导入业
 | functions | array | 是 | Event 到 Task 函数的映射 |
 | messages | array | 否 | Event 到 MessageBuilder 的映射 |
 
-V1.4.2 当前 app.json 描述一个 App；是否扩展为多 App 聚合配置不在本次 ABI 草案范围内。
+V1.5.0 当前 app.json 描述一个 App；是否扩展为多 App 聚合配置不在本次 ABI 草案范围内。
 
 ### 7.3 objects
 
@@ -562,7 +562,7 @@ Node Scheduler 和 Data Pool 必须使用同一份 Schema 规则：
 ### 8.1 文件组织
 
 ```text
-/srv/pheromone-mini/v1.4.2/so/
+/srv/pheromone-mini/v1.5.0/so/
 └── libvoicetask.so
 ```
 
@@ -697,12 +697,12 @@ func (a *SessionActor) OnMessage(m taskapi.Message) {
 | MSG-03 | attach_objs=true | Message.Objs 与 Event.Objs 一致 |
 | MSG-04 | attach_objs=false | Message.Objs 为空 |
 
-## 11. 待评审点
+## 11. 实现阶段核对项
 
 以下内容属于实现前需要确认的细节，不改变已经冻结的业务模型：
 
 1. SDK 操作超时和最大对象尺寸的默认值。
-2. app.json 是否在 V1.4.2 严格限定单 App。
+2. app.json 在 V1.5.0 严格限定单 App；多 App 聚合配置不在本版本范围。
 3. Runtime 注册响应中的 ProcessID 如何映射为 taskapi.PID（本设计已确定共用同一进程身份）。
 4. Gob 消息类型包的目录和构建依赖组织。
 5. SO SHA256 是 Node 启动时计算一次，还是每次 Runtime 首次加载时重新校验（建议启动计算并在 Runtime 首次加载时复核）。

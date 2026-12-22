@@ -1,7 +1,7 @@
-# V1.4.2 Business Runtime 详细软件设计
+# V1.5.0 Business Runtime 详细软件设计
 
-- 版本：V1.4.2
-- 文档状态：详细设计草案，待评审
+- 版本：V1.5.0
+- 文档状态：详细设计冻结版（实现阶段核对项见文末）
 - 代码基线：V1.4.1-hardening
 - 用户 ABI：02-用户开发契约与SO-ABI详细设计.md
 - IPC 协议：03-IPC通信协议详细设计.md
@@ -267,7 +267,7 @@ Data Pool 最终是否成功投递由 Event Delivery Manager 管理。Task 成�
 
 ### 8.1 固定目录加载
 
-V1.4.1 Plugin Loader 在本地缓存目录查找 SHA 文件，缺失时从 MinIO 下载。V1.4.2 改为直接从只读 SO_DIR 加载：
+V1.4.1 Plugin Loader 在本地缓存目录查找 SHA 文件，缺失时从 MinIO 下载。V1.5.0 改为直接从只读 SO_DIR 加载：
 
 ```text
 SO_DIR/libvoicetask.so
@@ -342,7 +342,7 @@ SDK 不提供 Bucket、Key、Options 或共享内存地址。
 
 ### 10.1 目标与部署约束
 
-Actor Adapter 固定运行在 Business Runtime 业务进程内，且与业务进程位于同一个 Pod。V1.4.2 不支持 Actor 独立进程、独立 Pod 或独立 Socket。
+Actor Adapter 固定运行在 Business Runtime 业务进程内，且与业务进程位于同一个 Pod。V1.5.0 不支持 Actor 独立进程、独立 Pod 或独立 Socket。
 
 Actor Adapter 负责将 Runtime 收到的 MessageWire 转换成业务可识别的 taskapi.Message，并调用本进程的 Actor.OnMessage。它复用 Runtime 的 ProcessID、RuntimeIdentity、UDS 连接和进程生命周期。
 
@@ -464,7 +464,7 @@ stateDiagram-v2
 
 ## 13. V1.4.1 源码改造映射
 
-| V1.4.1 源码 | 当前职责 | V1.4.2 改造 |
+| V1.4.1 源码 | 当前职责 | V1.5.0 改造 |
 |---|---|---|
 | internal/runtime/manager/runtime.go | Runtime 注册、资源采集、Active/History、Drain | 保留主体，替换 NodeClient 为 UDS IPC |
 | internal/runtime/taskqueue/queue.go | 有界 TaskID Queue | 原样复用 |
@@ -486,7 +486,7 @@ stateDiagram-v2
 | 资源采样周期 | 100ms | 资源采集 |
 | 资源视图有效期 | 200ms | Node 判定资源是否新鲜 |
 
-新增待评审：
+新增配置项（实现阶段确定默认值）：
 
 - RUNTIME_SOCKET_PATH
 - DATAPOOL_SOCKET_PATH
@@ -523,7 +523,7 @@ stateDiagram-v2
 | RT-19 | Drain | 停止准入并结算 Active Task |
 | RT-20 | Runtime/Data Pool 断连 | 不错误宣告 READY |
 
-## 16. 待评审问题
+## 16. 实现阶段核对项
 
 1. Message ACK 是否需要额外区分“调用正常返回”和“业务处理成功”。
 2. Worker 数量是否保持 2，是否改为配置项。

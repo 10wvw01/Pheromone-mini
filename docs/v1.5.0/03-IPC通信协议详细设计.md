@@ -1,9 +1,9 @@
-# V1.4.2 IPC 通信协议详细设计
+# V1.5.0 IPC 通信协议详细设计
 
-- 版本：V1.4.2
-- 文档状态：详细设计草案，待评审
+- 版本：V1.5.0
+- 文档状态：详细设计冻结版（实现阶段核对项见文末）
 - 代码基线：V1.4.1-hardening
-- 目标分支：feature/v1.4.2-shm-datapool-ipc
+- 目标分支：feature/v1.5.0-shm-datapool-ipc
 
 ## 1. 目标
 
@@ -23,7 +23,7 @@
 建议统一宿主机 IPC 根目录：
 
 ```text
-/run/pheromone-mini/v1.4.2/ipc/
+/run/pheromone-mini/v1.5.0/ipc/
 ├── datapool.sock
 ├── node.sock
 └── runtime/
@@ -37,7 +37,7 @@
 | node.sock | Node Scheduler | Business Runtime | Runtime 注册、资源上报、Task 状态上报、心跳 |
 | runtime/*.sock | Business Runtime | Node Scheduler | Task Dispatch、Task Resolve、Message Deliver |
 
-Actor Adapter 固定运行在 Business Runtime 进程内。Node 通过 PID 找到对应 Runtime Endpoint，将 MESSAGE_DELIVER 发送到 runtime/*.sock；Runtime 的消息处理器再调用本地 Actor Adapter。V1.4.2 不提供 Actor 独立进程、独立 Pod 或独立 Socket。
+Actor Adapter 固定运行在 Business Runtime 进程内。Node 通过 PID 找到对应 Runtime Endpoint，将 MESSAGE_DELIVER 发送到 runtime/*.sock；Runtime 的消息处理器再调用本地 Actor Adapter。V1.5.0 不提供 Actor 独立进程、独立 Pod 或独立 Socket。
 
 ### 2.2 UDS 权限
 
@@ -308,7 +308,7 @@ EVENT_ACK 表示：
 - Task/Message 工作项已进入 Node 的有界内存 staging 队列。
 - 如果队列无容量、对象 Retain 失败或工作项构建失败，Node 不发送 EVENT_ACK；已部分 Retain 的引用必须回滚，并向 Data Pool 返回可识别的通知失败。
 
-EVENT_ACK 不代表 Task 已被 Runtime 接收，也不代表业务函数或 Actor.OnMessage 已执行成功。ACK 后 Node 进程崩溃仍可能丢失内存 staging 工作项；V1.4.2 不承诺跨进程崩溃恢复。
+EVENT_ACK 不代表 Task 已被 Runtime 接收，也不代表业务函数或 Actor.OnMessage 已执行成功。ACK 后 Node 进程崩溃仍可能丢失内存 staging 工作项；V1.5.0 不承诺跨进程崩溃恢复。
 
 ### 8.3 串行投递与失败处理
 
@@ -317,7 +317,7 @@ EVENT_ACK 不代表 Task 已被 Runtime 接收，也不代表业务函数或 Act
 - 不建立事件去重表。
 - Data Pool 对一次 Event 只发起一次通知尝试，不在连接断开或 ACK 超时后自动重投，避免在没有去重机制时重复创建 Task/Message。
 - 通知失败或 ACK 超时，Put 返回有效 ObjRef 和 NotifyError；对象仍按 Put 的 RetainUntil 保留期管理。通知结果可能处于未知状态，调用方不得将 NotifyError 理解为对象写入失败。
-- V1.4.2 不承诺事件通知的 exactly-once 或自动恢复；需要重新触发时，由业务显式发起新的 Put/业务流程。
+- V1.5.0 不承诺事件通知的 exactly-once 或自动恢复；需要重新触发时，由业务显式发起新的 Put/业务流程。
 
 ### 8.4 对象引用转移与背压
 
@@ -486,7 +486,7 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 
 ## 14. V1.4.1 通信代码映射
 
-| V1.4.1 文件/模块 | V1.4.2 目标 | 处理 |
+| V1.4.1 文件/模块 | V1.5.0 目标 | 处理 |
 |---|---|---|
 | internal/communication/http/http.go | internal/communication/ipc/frame.go、codec.go | 替换 HTTP 编解码为 UDS Frame/Envelope |
 | internal/communication/http/bus.go | internal/communication/ipc/datapool_client.go、subscription.go | 替换 Event Bus HTTP 发布/订阅 |
@@ -524,7 +524,7 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 | IPC-19 | 全链路无 HTTP/TCP Pod 间通信 | 验收通过 |
 | IPC-20 | UDS 并发与背压压测 | 不丢帧、不死锁、队列有界 |
 
-## 16. 待评审点
+## 16. 实现阶段核对项
 
 1. Frame 和对象最大尺寸的最终值。
 2. UDS RPC 连接池规模、每连接并发模型。
@@ -532,6 +532,6 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 4. Message 重试间隔、次数和终止策略；Event 不自动重投。
 5. Actor Adapter 注册、续租和 PID 失效规则。
 6. OBJECT_RETAIN/OBJECT_RELEASE 的调用时机和幂等键。
-7. SO_PEERCRED 是否纳入 V1.4.2 的 IPC 身份校验。
+7. SO_PEERCRED 是否纳入 V1.5.0 的 IPC 身份校验。
 8. 管理面 API 是否保留本地 HTTP；无论如何不得用于 Pod 间内部通信。
 

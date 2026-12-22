@@ -1,14 +1,14 @@
-# V1.4.2 Node Scheduler 详细软件设计
+# V1.5.0 Node Scheduler 详细软件设计
 
-- 版本：V1.4.2
-- 文档状态：详细设计草案，待评审
+- 版本：V1.5.0
+- 文档状态：详细设计冻结版（实现阶段核对项见文末）
 - 代码基线：V1.4.1-hardening
 - 上层接口：用户开发契约 V1.0
 - 通信协议：03-IPC通信协议详细设计.md
 
 ## 1. 设计目标
 
-Node Scheduler 是 V1.4.2 的调度控制面，负责：
+Node Scheduler 是 V1.5.0 的调度控制面，负责：
 
 1. 从宿主机固定目录读取唯一 app.json。
 2. 从宿主机固定 SO 目录校验业务制品。
@@ -126,7 +126,7 @@ Runtime 是否全部 Ready 单独统计；如果没有任何 READY Runtime，Nod
 
 ### 4.1 职责
 
-V1.4.1 的 Artifact Manager 通过 MinIO 上传和读取 SO。V1.4.2 改为固定目录本地制品管理：
+V1.4.1 的 Artifact Manager 通过 MinIO 上传和读取 SO。V1.5.0 改为固定目录本地制品管理：
 
 ```text
 SO_DIR/
@@ -199,7 +199,7 @@ type MessageDefinition struct {
 
 匹配规则：
 
-- Event.AppName 必须先与当前 AppSnapshot.AppName 一致；V1.4.2 的 app.json 描述单个 App。
+- Event.AppName 必须先与当前 AppSnapshot.AppName 一致；V1.5.0 的 app.json 描述单个 App。
 - Task 路径只处理 Category=task，直接遍历 AppSnapshot.Functions，比较每个 definition.TriggerEvents 中的 Category 和 Type。
 - Message 路径只处理 Category=actor，直接遍历 AppSnapshot.Messages，比较每个 definition.TriggerEvents 中的 Category 和 Type。
 - 同一 Function/MessageDefinition 的 trigger_events 中，即使存在多个匹配项，对同一个 Event 也只生成一个对应工作项；匹配到后结束该 definition 的内层遍历。
@@ -222,7 +222,7 @@ func hasMatchingTrigger(event taskapi.Event, triggers []TriggerEventDefinition) 
 
 Task Trigger Manager 和 Message Manager 分别遍历 Functions、Messages，并调用上述字段比较逻辑。Event.AppName 在进入匹配流程前与 AppSnapshot.AppName 校验一次，不参与每条 trigger_events 的比较。
 
-该方式以当前单 App 配置规模和 Event 串行处理为前提，直接遍历 app.json 规则即可满足样机需求；V1.4.2 不引入额外匹配索引。
+该方式以当前单 App 配置规模和 Event 串行处理为前提，直接遍历 app.json 规则即可满足样机需求；V1.5.0 不引入额外匹配索引。
 
 ## 6. Event Consumer
 
@@ -389,7 +389,7 @@ Message Manager 将 MessageEnvelope 交给 Process Router：
 
 ### 9.1 进程身份与注册
 
-V1.4.2 不单独注册 Actor。Business Runtime 启动时通过 REGISTER_RUNTIME 注册，Node 在 RuntimeIdentity 中分配 ProcessID；该 ProcessID 同时作为 taskapi.PID.ProcessID。
+V1.5.0 不单独注册 Actor。Business Runtime 启动时通过 REGISTER_RUNTIME 注册，Node 在 RuntimeIdentity 中分配 ProcessID；该 ProcessID 同时作为 taskapi.PID.ProcessID。
 
 Node 维护唯一的进程路由表：
 
@@ -493,7 +493,7 @@ Score = min(
 )
 ```
 
-不是简单的 CPU/MEM 剩余比例，也不在 V1.4.2 引入新评分算法。
+不是简单的 CPU/MEM 剩余比例，也不在 V1.5.0 引入新评分算法。
 
 评分后：
 
@@ -614,24 +614,23 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | TASK_ACCEPT_DEADLINE | 500ms | Runtime 接收 Task 的截止时间 |
 | TASK_QUEUE_CAPACITY | 32 | Runtime 本地队列容量 |
 
-新增参数（待评审）：
+新增配置项（实现阶段确定默认值）：
 
 - TASK_STAGING_CAPACITY
 - MESSAGE_STAGING_CAPACITY
 - MESSAGE_BUILDER_WORKERS
 - MESSAGE_DISPATCH_TIMEOUT
-- EVENT_DEDUP_TTL
 - MESSAGE_RETRY_LIMIT
 
 所有配置沿用 V1.4.1 的严格启动校验原则：非法、零值或越界参数拒绝启动。
 
 ## 15. V1.4.1 源码改造映射
 
-| V1.4.1 源码 | 当前职责 | V1.4.2 改造 |
+| V1.4.1 源码 | 当前职责 | V1.5.0 改造 |
 |---|---|---|
 | internal/node/registry/registry.go | HTTP 注册、Store 持久化、Bucket/Key Trigger 构建 | 改为固定 app.json 加载和 AppSnapshot |
 | internal/node/artifact/manager.go | MinIO 上传、读取、manifest 校验 | 改为固定 SO 目录校验 |
-| internal/node/trigger/index.go | Bucket/Key、BY_NAME/IMMEDIATE 匹配 | 改为 AppName/Category/Type Event Index |
+| internal/node/trigger/index.go | Bucket/Key、BY_NAME/IMMEDIATE 匹配 | 改为直接遍历 app.json trigger_events，按 Category/Type 比较 |
 | internal/node/eventconsumer/consumer.go | Event 消费、并发、Task 调度 | 保留有界消费，增加 Event ACK、Retain 和 Task/Message 分流 |
 | internal/node/scheduler/schedule.go | 准入、打分、Dispatch、Resolve | 保留算法，替换 Dispatcher 为 IPC |
 | internal/node/scheduler/scoring/score.go | 资源余量评分 | 原样复用 |
@@ -666,14 +665,14 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | NS-19 | Runtime Lease 过期 | PID 标记失效 |
 | NS-20 | 资源账本回归 | 准入、Pending/Committed 和状态合并不退化 |
 
-## 17. 待评审问题
+## 17. 实现阶段核对项
 
-1. app.json 在 V1.4.2 是否严格限定单 App。
+1. app.json 已冻结为单 App 配置；多 App 聚合不在 V1.5.0 范围。
 2. MessageBuilder 是否只允许 Get，是否限制其调用 Put。
 3. MessageBuilder 失败的可重试/终态错误分类。
 4. ProcessID 与 RuntimeIdentity 的代际、唯一性和重启失效规则。
 5. Task/Message staging 队列容量和并发参数。
 6. Task 对象 Owner 的 Lease 续期策略。
 7. 只读管理 HTTP API 的保留范围。
-8. Event Dedup 和 Message Dedup 的内存上限与 TTL。
+8. Message Dedup 的内存上限与 TTL；Event 不设置去重机制。
 

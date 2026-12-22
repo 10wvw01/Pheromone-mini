@@ -266,7 +266,7 @@ Put 的事务由 PutService 编排，避免 Object Manager 直接依赖 Event Tr
 
 ```go
 type ObjectManager interface {
-    Store(ctx context.Context, appName, objectType string, pid *taskapi.PID, data []byte) (taskapi.ObjRef, error)
+    Store(ctx context.Context, appName, objectType string, pid *taskapi.PID, data []byte, initialOwner OwnerKey) (taskapi.ObjRef, error)
     Read(ctx context.Context, appName string, ref taskapi.ObjRef) ([]byte, error)
     Retain(ctx context.Context, appName string, ref taskapi.ObjRef, owner OwnerKey, leaseUntil int64) error
     Release(ctx context.Context, appName string, ref taskapi.ObjRef, owner OwnerKey) error
@@ -319,11 +319,11 @@ sequenceDiagram
 
 1. 校验 AppName、ObjectType、SourcePID 和 Payload。
 2. 在 Event Delivery 中预留一个 Outbox 槽位；预留失败则返回 EVENT_BACKPRESSURE，不写对象。
-3. Arena 分配对象空间；失败则撤销 Event 槽位，返回 POOL_FULL。
-4. 将 Payload 字节复制到 Arena。
-5. 生成 ObjRef。
-6. 创建 ObjectMeta，初始 Owner 为 EventID。
-7. 构建 Event。
+3. 预先生成 EventID，作为初始 Event Owner 的幂等键。
+4. Arena 分配对象空间；失败则撤销 Event 槽位，返回 POOL_FULL。
+5. 将 Payload 字节复制到 Arena。
+6. 生成 ObjRef，并创建 ObjectMeta，初始 Owner 为 EVENT/EventID。
+7. 根据 ObjectType 映射构建 Event，EventID 使用步骤 3 生成的 ID。
 8. 将 Event 放入 Outbox。
 9. 尝试向 Node Scheduler 发送 Event，并等待首个 ACK 窗口。
 10. Node ACK 后，Event Owner 释放；如果未 ACK，保留 Outbox 和 Event Owner，后台重试。
@@ -415,7 +415,7 @@ type PendingEvent struct {
 - PENDING：已进入 Outbox，尚未成功发送。
 - IN_FLIGHT：已发送，等待 ACK。
 - ACKED：已收到 ACK，待清理。
-- DEAD：达到重试终止条件，进入错误计数和告警；对象引用不得无声释放。
+- DEAD：达到重试终止条件，进入有界 Dead 状态并产生错误计数/告警；Event Owner 至少保留到 DEAD_TTL，超过该期限后按终态清理策略释放，避免永久占用 Arena。
 
 ### 10.3 ACK 边界
 
@@ -438,6 +438,7 @@ ACK 不代表 Task 执行成功。
 - Node 重连后优先投递未确认 Event。
 - EventID 不变，Node 负责重复事件去重。
 - 达到重试上限后进入 DEAD 并暴露状态，不得悄悄丢弃。
+- DEAD 事件在内存中保留有限期限，超过 DEAD_TTL 后释放 Event Owner 并记录终态指标。
 - 由于不做磁盘持久化，Data Pool 进程崩溃仍会丢失 Outbox。
 
 ## 11. 对象引用与生命周期

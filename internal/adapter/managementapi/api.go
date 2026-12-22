@@ -8,8 +8,8 @@ import (
 	"net/http"
 	h "triggerEngine/internal/communication/http"
 	"triggerEngine/internal/node/artifact"
-	"triggerEngine/internal/node/noderesource"
 	"triggerEngine/internal/node/registry"
+	"triggerEngine/internal/node/taskstate"
 	c "triggerEngine/pkg/contract"
 )
 
@@ -31,7 +31,13 @@ func result(w http.ResponseWriter, v any, e error) {
 	}
 	h.Send(w, status, v, e)
 }
-func API(m *http.ServeMux, a *artifact.Manager, g *registry.Registry, l *noderesource.Ledger, token string) {
+
+type ResourceReader interface {
+	Views() []c.ProcessResourceView
+	Tasks(string, string) []taskstate.Record
+}
+
+func API(m *http.ServeMux, a *artifact.Manager, g *registry.Registry, l ResourceReader, token string) {
 	auth := func(w http.ResponseWriter, r *http.Request) bool {
 		if token == "" || subtle.ConstantTimeCompare([]byte("Bearer "+token), []byte(r.Header.Get("Authorization"))) != 1 {
 			h.Send(w, 401, nil, errors.New("UNAUTHORIZED"))

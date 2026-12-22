@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
-	"triggerEngine/internal/node/noderesource"
 	"triggerEngine/internal/runtime/manager"
 	c "triggerEngine/pkg/contract"
 )
 
-type Register struct{ RuntimeID, Endpoint string }
+type Register struct {
+	RuntimeID string `json:"runtime_id"`
+	Endpoint  string `json:"endpoint"`
+}
 type Node struct {
 	URL, Endpoint string
 	Updates       chan c.DispatchResult
@@ -70,7 +72,15 @@ func (d *Dispatcher) Resolve(ctx context.Context, id c.RuntimeIdentity, k string
 	e = Post(ctx, a.(string)+"/internal/v1/tasks/"+k+"/resolve", id, &x)
 	return
 }
-func (d *Dispatcher) API(m *http.ServeMux, l *noderesource.Ledger) {
+
+type ResourceReporter interface {
+	Register(string) c.RuntimeIdentity
+	Report(c.Snapshot) error
+	Update(c.DispatchResult)
+	Retire(c.RuntimeIdentity, bool) bool
+}
+
+func (d *Dispatcher) API(m *http.ServeMux, l ResourceReporter) {
 	for _, action := range []string{"drain", "unregister"} {
 		m.HandleFunc("POST /internal/v1/processes/{id}/"+action, func(w http.ResponseWriter, r *http.Request) {
 			var id c.RuntimeIdentity

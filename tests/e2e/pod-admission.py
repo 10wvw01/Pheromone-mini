@@ -37,29 +37,29 @@ def tasks(e):
 
 def state(e, expected):
     rows=tasks(e)
-    return rows if sorted(r['State'] for r in rows)==sorted(expected) else None
+    return rows if sorted(r['state'] for r in rows)==sorted(expected) else None
 
 
 def idle():
-    views=[x for x in call('NODE','/v1/resources') if x['State']=='READY']
+    views=[x for x in call('NODE','/v1/resources') if x['state']=='READY']
     if len(views)==1:
         v=views[0]
-        if v['Busy']==0 and v['Available']['CPU']>=800 and v['Available']['Queue']==32 and all(
-                not any(v[k].values()) for k in ('Committed','Pending')):
+        if v['busy']==0 and v['available']['cpu']>=800 and v['available']['queue']==32 and all(
+                not any(v[k].values()) for k in ('committed','pending')):
             return v
 
 
 def verify(e, expected):
     rows=wait_until(lambda:state(e,expected),'terminal '+str(tasks(e)))
-    check(len({x['Task']['event_context']['event_id'] for x in rows})==1,'event')
+    check(len({x['task']['event_context']['event_id'] for x in rows})==1,'event')
     refs=call('POOL','/internal/v1/sessions/'+e['session_id'])
     check(len(refs)==1+expected.count('SUCCEEDED'),refs)
     for row in rows:
-        t=row['Task']
+        t=row['task']
         check(all(t['event_context'][x]==e[k] for x,k in [
               ('data_ref','data_ref'),('bucket','bucket'),('key','key'),('session_id','session_id')]),t)
-        if row['State']=='FAILED':
-            check(row['Reason']=='NO_RESOURCE',row)
+        if row['state']=='FAILED':
+            check(row['reason']=='NO_RESOURCE',row)
         else:
             ref=refs[t['func_name'][-1].lower()+'_output']
             want=payload+f"|{t['func_name']}:{t['task_id']}:200010000".encode()
@@ -78,9 +78,9 @@ if __name__=='__main__':
     split=wait_until(lambda:state(partial,['QUEUED','FAILED']),'independent admission')
     print(json.dumps(dict(split=split)))
     pair=verify(first,['SUCCEEDED','SUCCEEDED'])
-    a=verify(single,['SUCCEEDED'])[0]['Task']
+    a=verify(single,['SUCCEEDED'])[0]['task']
     verify(partial,['FAILED','SUCCEEDED'])
-    ts=[r['Task']['T'] for r in pair]
-    check(len({r['Task']['WorkerID'] for r in pair})==2,'workers')
-    check(max(x[17] for x in ts)<a['T'][14]<min(x[18] for x in ts)<=a['T'][15],'queue timing')
+    ts=[r['task']['t'] for r in pair]
+    check(len({r['task']['worker_id'] for r in pair})==2,'workers')
+    check(max(x[17] for x in ts)<a['t'][14]<min(x[18] for x in ts)<=a['t'][15],'queue timing')
     print(json.dumps(dict(after=wait_until(idle,'settlement'))))

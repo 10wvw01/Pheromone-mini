@@ -32,7 +32,7 @@ def event(bucket,key):
     return s
 def completed(s):
     rows=tasks(s)
-    return rows if rows and all(r['State'] in ('SUCCEEDED','FAILED') for r in rows) else None
+    return rows if rows and all(r['state'] in ('SUCCEEDED','FAILED') for r in rows) else None
 app=json.load(open('examples/single_test/app.json'))
 path='/v1/apps'
 req(path,app,401)
@@ -52,8 +52,8 @@ subprocess.run(['bash','-ec','''curl -fsS -H @<(printf "Authorization: Bearer %s
 req(path,g,auth=True)
 bad=event('badentry','input')
 row=wait(lambda:completed(bad))[0]
-check(row['Reason']=='FUNCTION_NOT_FOUND',row)
-print('PASS missing function',row['Task']['task_id'])
+check(row['reason']=='FUNCTION_NOT_FOUND',row)
+print('PASS missing function',row['task']['task_id'])
 ctl('restart','bus')
 def ready():
     try:return req('/readyz')['data']
@@ -61,31 +61,31 @@ def ready():
 wait(ready)
 s=event('single_test','input')
 rows=wait(lambda:completed(s))
-check(len(rows)==1 and rows[0]['State']=='SUCCEEDED','resubscription')
+check(len(rows)==1 and rows[0]['state']=='SUCCEEDED','resubscription')
 for b,k in [('other','different'),('single_test','INPUT')]:
     n=call('NODE','/internal/v1/counts')['missed']
     s=event(b,k)
     wait(lambda:call('NODE','/internal/v1/counts')['missed']>n)
     check(not tasks(s),'unexpected match')
 print('PASS resubscription and misses')
-wait(lambda:all(not any(p[k][a] for k in ('Pending','Committed') for a in ('Memory','CPU','Queue')) for p in call('NODE','/v1/resources')))
+wait(lambda:all(not any(p[k][a] for k in ('pending','committed') for a in ('memory','cpu','queue')) for p in call('NODE','/v1/resources')))
 print('PASS settled',json.dumps(call('NODE','/v1/resources')))
 def long_tasks():
     s=sid()
     call('ENDPOINT','/v1/messages',dict(session_id=s,bucket='long',key='input',payload='AA=='))
-    wait(lambda:len(tasks(s))==2 and all(r['State']=='RUNNING' for r in tasks(s)))
+    wait(lambda:len(tasks(s))==2 and all(r['state']=='RUNNING' for r in tasks(s)))
     return s
 s=long_tasks()
 ctl('stop','p1')
 clients.pop('ENDPOINT').close()
 rows=wait(lambda:completed(s))
-check(all(x['State']=='SUCCEEDED' for x in rows),rows)
+check(all(x['state']=='SUCCEEDED' for x in rows),rows)
 print('PASS SIGTERM drain',s)
 subprocess.run(['scripts/local.sh','runtimes'],check=True)
 s=long_tasks()
 subprocess.run(['sudo','-n','systemctl','kill','--kill-whom=main','--signal=SIGKILL',prefix+'-p1'],check=True)
 rows=wait(lambda:completed(s))
-check(all(x['Reason']=='OFFLINE' for x in rows),rows)
+check(all(x['reason']=='OFFLINE' for x in rows),rows)
 print('PASS SIGKILL offline settlement',s)
 ctl('stop','minio')
 req('/v1/artifacts/single_test/task_a.so',code=503)

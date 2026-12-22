@@ -4,9 +4,9 @@ import c "triggerEngine/pkg/contract"
 
 type Record struct {
 	c.DispatchResult
-	Reflected bool
-	Finished  int64
-	Decision  []string
+	Reflected bool     `json:"reflected"`
+	Finished  int64    `json:"finished"`
+	Decision  []string `json:"decision"`
 }
 
 func (r *Record) Merge(x c.DispatchResult, now int64) bool {

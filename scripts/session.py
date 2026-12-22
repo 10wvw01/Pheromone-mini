@@ -26,12 +26,12 @@ def run(bucket,record):
     while True:
         rows=call('NODE','/v1/tasks?session_id='+session) or []
         record['tasks']=rows
-        if any(x['State']=='FAILED' for x in rows) and all(x['State'] in ('FAILED','SUCCEEDED') for x in rows) and len(rows)==len(names):
-            raise ValueError([(x['State'],x['Reason']) for x in rows])
-        if len(rows)==len(names) and all(x['State']=='SUCCEEDED' for x in rows):break
+        if any(x['state']=='FAILED' for x in rows) and all(x['state'] in ('FAILED','SUCCEEDED') for x in rows) and len(rows)==len(names):
+            raise ValueError([(x['state'],x['reason']) for x in rows])
+        if len(rows)==len(names) and all(x['state']=='SUCCEEDED' for x in rows):break
         check(time.monotonic()<deadline,'timeout')
         time.sleep(.001)
-    tasks=sorted([x['Task'] for x in rows],key=lambda t:t['func_name'])
+    tasks=sorted([x['task'] for x in rows],key=lambda t:t['func_name'])
     refs=call('POOL','/internal/v1/sessions/'+session)
     check(len(set(t['task_id'] for t in tasks))==len(names),'duplicate')
     check(len(refs)==len(tasks)+1,'output count')
@@ -39,17 +39,17 @@ def run(bucket,record):
     record['refs']=refs
     key='input'
     for n,t in zip(names,tasks):
-        check(t['func_name']=='Task'+n.upper() and t['event_context']['session_id']==session and t['event_context']['bucket']==bucket and t['event_context']['key']==key and t['event_context']['data_ref']==refs[key],'context')
-        if os.getenv("TRACE")!="off":check(all(t['T'][i]>0 and t['T'][i]<=t['T'][i+1] for i in range(1,18)),'clock order')
+        check(t['func_name']=='task'+n.upper() and t['event_context']['session_id']==session and t['event_context']['bucket']==bucket and t['event_context']['key']==key and t['event_context']['data_ref']==refs[key],'context')
+        if os.getenv("TRACE")!="off":check(all(t['t'][i]>0 and t['t'][i]<=t['t'][i+1] for i in range(1,18)),'clock order')
         expected=data+f"|Task{n.upper()}:{t['task_id']}:200010000".encode()
         out=n+'_output'
         check(call('POOL','/v1/data/'+refs[out],raw=True)==expected,'incorrect output')
-    procs=[t['Target']['ProcessID'] for t in tasks]
+    procs=[t['target']['process_id'] for t in tasks]
     record['processes']=procs
     if names=='bc':
         check(len(set(procs))==1 and all(tasks[0]['event_context'][k]==tasks[1]['event_context'][k] for k in ['event_id','data_ref','session_id','key','bucket']),'fanout')
         if bucket=='long':
-            check(len(set(t['WorkerID'] for t in tasks))==2 and min(t['T'][18] for t in tasks)>max(t['T'][17] for t in tasks),'concurrency')
+            check(len(set(t['worker_id'] for t in tasks))==2 and min(t['t'][18] for t in tasks)>max(t['t'][17] for t in tasks),'concurrency')
     n=len(names)
     expected=dict(committed=n+1,published=n+1,received=n+1,matched=1,missed=n,created=n)
     while True:

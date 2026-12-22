@@ -3,9 +3,14 @@ package taskapi
 import "context"
 
 type TaskContext struct {
-	TaskID, AppName, FuncName string
-	EventID, SessionID        string
-	Bucket, Key, DataRef      string
+	TaskID    string `json:"task_id"`
+	AppName   string `json:"app_name"`
+	FuncName  string `json:"func_name"`
+	EventID   string `json:"event_id"`
+	SessionID string `json:"session_id"`
+	Bucket    string `json:"bucket"`
+	Key       string `json:"key"`
+	DataRef   string `json:"data_ref"`
 }
 type DataSDK interface {
 	Get(context.Context, string) ([]byte, error)

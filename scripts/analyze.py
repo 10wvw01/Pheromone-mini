@@ -32,13 +32,13 @@ def analyze(files):
                 errors[r['error']]+=1
                 continue
             good+=1;counts.update(r['counts'])
-            rows=sorted((x['Task'] for x in r['tasks']),key=lambda t:t['func_name'])
+            rows=sorted((x['task'] for x in r['tasks']),key=lambda t:t['func_name'])
             seq=r['processes']
             paths[''.join(str(seq.index(x)+1) for x in seq)]+=1
             tasks+=len(rows)
             for row in rows:
                 events.add(row['event_context']['event_id'])
-                t,l=row['T'],row['L']
+                t,l=row['t'],row['l']
                 mode='cold' if l[2] else ('warm' if l[5] else 'hot')
                 cache[mode]+=1
                 for i in range(1 if row is rows[0] else 6,18):values[f'T{i:02}-T{i+1:02}'].append(t[i+1]-t[i])
@@ -49,9 +49,9 @@ def analyze(files):
                 values[row['func_name']+'_schedule'].append(t[14]-t[5])
                 values[row['func_name']+'_e2e'].append(t[18]-t[1])
             values['client'].append(r['client_ns'])
-            values['session'].append(max(x['T'][18] for x in rows)-rows[0]['T'][1])
+            values['session'].append(max(x['t'][18] for x in rows)-rows[0]['t'][1])
             if len(rows)==2:
-                b,c=[x['T'] for x in rows]
+                b,c=[x['t'] for x in rows]
                 assert b[1:6]==c[1:6]
                 for name,v in dict(first=min(b[14],c[14])-b[5],both=max(b[14],c[14])-b[5],
                     queue_gap=abs(b[14]-c[14]),start_gap=abs(b[17]-c[17]),
@@ -65,7 +65,7 @@ if __name__=='__main__':
     out=root/'summary'
     out.mkdir(exist_ok=True)
     result={}
-    old=json.loads(Path('test-results/v1.3/kubernetes-single/summary.json').read_text())
+    old=json.loads(Path('test-results/v1.4/summary/summary.json').read_text())
     metrics=[];account=[];compare=[]
     for p in sorted(root.glob('tc0[12]-*')):
         key=p.name[:4]
@@ -79,11 +79,11 @@ if __name__=='__main__':
             account.append(dict(**base,**r['counts'],tasks=r['tasks']))
             for name,v in r['metrics'].items():
                 metrics.append(dict(**base,metric=name,**v))
-                ref=old[key]['hot']['metrics'].get(name)
+                ref=old[key]["merged"]['metrics'].get(name)
                 if ref and label=='merged':
                     for k in ('mean','p50','p95','p99'):
-                        compare.append(dict(scenario=key,metric=name,stat=k,v13_ms=ref[k],v14_ms=v[k],delta_ms=v[k]-ref[k]))
-    for file,data in [('summary',metrics),('latency-breakdown',[x for x in metrics if x['metric'].startswith(('T0','T1','L0'))]),('event-accounting',account),('comparison-v13',compare)]:
+                        compare.append(dict(scenario=key,metric=name,stat=k,v14_ms=ref[k],v141_ms=v[k],delta_ms=v[k]-ref[k]))
+    for file,data in [('summary',metrics),('latency-breakdown',[x for x in metrics if x['metric'].startswith(('T0','T1','L0'))]),('event-accounting',account),('comparison-v14',compare)]:
         with (out/(file+'.csv')).open('w',newline='') as f:
             writer=csv.DictWriter(f,fieldnames=data[0].keys(),lineterminator='\n')
             writer.writeheader();writer.writerows(data)

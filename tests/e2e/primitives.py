@@ -51,7 +51,7 @@ for bucket,key,func in [('probe_input','ready','Validate'),('probe_input','Ready
     while True:
         rows=call('NODE','/v1/tasks?session_id='+sid) or []
         delta={k:v-start[k] for k,v in counters().items()}
-        if delta['received']>=target and delta['matched']+delta['missed']>=target and len(rows)>=int(bool(func)) and all(r['State'] in ('FAILED','SUCCEEDED') for r in rows):
+        if delta['received']>=target and delta['matched']+delta['missed']>=target and len(rows)>=int(bool(func)) and all(r['state'] in ('FAILED','SUCCEEDED') for r in rows):
             break
         check(time.monotonic()<deadline,(rows,delta))
         time.sleep(.002)
@@ -60,6 +60,6 @@ for bucket,key,func in [('probe_input','ready','Validate'),('probe_input','Ready
     check(len(rows)==int(bool(func)),rows)
     if func:
         row,=rows
-        check(row['Task']['func_name']==func and (row['State']=='SUCCEEDED' if success else row['Reason']=='NO_RESOURCE'),row)
+        check(row['task']['func_name']==func and (row['state']=='SUCCEEDED' if success else row['reason']=='NO_RESOURCE'),row)
     print(json.dumps(dict(bucket=bucket,key=key,tasks=rows,counts=delta)))
     call('POOL','/internal/v1/sessions/'+sid,method='DELETE')

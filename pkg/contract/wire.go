@@ -19,8 +19,8 @@ type wireTask struct {
 		Key       string `json:"key"`
 		DataRef   string `json:"data_ref"`
 	} `json:"event_context"`
-	Target   RuntimeIdentity
-	Deadline int64
+	Target   RuntimeIdentity `json:"target"`
+	Deadline int64           `json:"deadline"`
 	Trace
 }
 

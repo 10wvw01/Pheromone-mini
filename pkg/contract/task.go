@@ -55,16 +55,16 @@ type AppDefinition struct {
 	Triggers  []TriggerRule        `json:"triggers"`
 }
 type Trace struct {
-	T        [19]int64
-	L        [8]int64
-	WorkerID int
+	T        [19]int64 `json:"t"`
+	L        [8]int64  `json:"l"`
+	WorkerID int       `json:"worker_id"`
 }
 type Message struct {
 	SessionID string `json:"session_id"`
 	Bucket    string `json:"bucket"`
 	Key       string `json:"key"`
 	Payload   []byte `json:"payload"`
-	Start     int64
+	Start     int64  `json:"start"`
 }
 type Event struct {
 	EventID string `json:"event_id"`
@@ -75,27 +75,36 @@ type Event struct {
 	DataRef   string `json:"data_ref"`
 	Trace
 }
-type RuntimeIdentity struct{ SchedulerEpoch, ProcessID, RuntimeID string }
+type RuntimeIdentity struct {
+	SchedulerEpoch string `json:"scheduler_epoch"`
+	ProcessID      string `json:"process_id"`
+	RuntimeID      string `json:"runtime_id"`
+}
 type TaskInstance struct {
 	taskapi.TaskContext
-	Definition FunctionDefinition
-	Artifact   Artifact
-	Target     RuntimeIdentity
-	Deadline   int64
+	Definition FunctionDefinition `json:"definition"`
+	Artifact   Artifact           `json:"artifact"`
+	Target     RuntimeIdentity    `json:"target"`
+	Deadline   int64              `json:"deadline"`
 	Trace
 }
 type DispatchResult struct {
-	Task          TaskInstance
-	State, Reason string
-	Rev           uint64
-	Accepted      bool
+	Task     TaskInstance `json:"task"`
+	State    string       `json:"state"`
+	Reason   string       `json:"reason"`
+	Rev      uint64       `json:"rev"`
+	Accepted bool         `json:"accepted"`
 }
 
 func (r DispatchResult) Done() bool {
 	return r.State == "FAILED" || r.State == "SUCCEEDED" || r.State == "REJECTED"
 }
 
-type Budget struct{ CPU, Memory, Queue int64 }
+type Budget struct {
+	CPU    int64 `json:"cpu"`
+	Memory int64 `json:"memory"`
+	Queue  int64 `json:"queue"`
+}
 
 func (d Demand) Need() Budget { return Budget{int64(d.Cores*1000 + 0.5), d.MB << 20, 1} }
 func (b Budget) Fits(n Budget) bool {
@@ -105,18 +114,22 @@ func (b Budget) Fits(n Budget) bool {
 type Snapshot struct {
 	RuntimeIdentity
 	Platform
-	Sequence      uint64
-	At            int64
-	Limit, Used   Budget
-	Workers, Busy int
-	Active        []DispatchResult
+	Sequence uint64           `json:"sequence"`
+	At       int64            `json:"at"`
+	Limit    Budget           `json:"limit"`
+	Used     Budget           `json:"used"`
+	Workers  int              `json:"workers"`
+	Busy     int              `json:"busy"`
+	Active   []DispatchResult `json:"active"`
 }
 type ProcessResourceView struct {
 	Snapshot
-	State                         string
-	Available, Pending, Committed Budget
+	State     string `json:"state"`
+	Available Budget `json:"available"`
+	Pending   Budget `json:"pending"`
+	Committed Budget `json:"committed"`
 }
 type ScoredCandidate struct {
 	RuntimeIdentity
-	Score float64
+	Score float64 `json:"score"`
 }

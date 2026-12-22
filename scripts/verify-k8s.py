@@ -41,7 +41,7 @@ def check_run(base, bucket, mode, index, identities, totals):
             require(len(warmup) == amount and all(x['ok'] for x in warmup), context + label)
         end,=rows(d/f'end-{index}.jsonl')
         v,=end
-        require(v['ProcessID']==snapshots[0][0]['ProcessID'] and not v['Busy'] and not v['Active'] and all(not any(v[k].values()) for k in ('Committed','Pending')),context+' settlement')
+        require(v['process_id']==snapshots[0][0]['process_id'] and not v['busy'] and not v['active'] and all(not any(v[k].values()) for k in ('committed','pending')),context+' settlement')
         clock=d/f'clock-{index}.txt'
         if clock.exists():
             times=re.findall(r'time:\[(\d+)\]',clock.read_text())
@@ -52,10 +52,10 @@ def check_run(base, bucket, mode, index, identities, totals):
         unique(identities['containers'], container, context)
         require(len(snap) == 1, context)
         p = snap[0]
-        for key in ('RuntimeID', 'ProcessID'):
+        for key in ('runtime_id', 'process_id'):
             unique(identities[key], p[key], context)
-        require(p['State'] == 'READY' and p['Workers'] == 2 and
-                p['Limit'] == dict(CPU=1000, Memory=512*1024*1024, Queue=32), context)
+        require(p['state'] == 'READY' and p['workers'] == 2 and
+                p['limit'] == dict(cpu=1000, memory=512*1024*1024, queue=32), context)
     for i, session in enumerate(sessions):
         info = f'{context} sample {i}'
         require(session['ok'] and session['bucket'] == bucket, info)
@@ -65,9 +65,9 @@ def check_run(base, bucket, mode, index, identities, totals):
         require(session['index']==i and len(session['refs'])==m+1,info)
         p = snapshots[0 if mode == 'hot' else i][0]
         records = session['tasks']
-        tasks = [r['Task'] for r in records]
+        tasks = [r['task'] for r in records]
         require(len(tasks) == len(names) and {t['func_name'] for t in tasks} == names, info)
-        require(all(r['State'] == 'SUCCEEDED' and r['Accepted'] for r in records), info)
+        require(all(r['state'] == 'SUCCEEDED' and r['accepted'] for r in records), info)
         require(len({t['event_context']['data_ref'] for t in tasks}) == 1, info)
         event = tasks[0]['event_context']['event_id']
         unique(identities['events'], event, info)
@@ -75,13 +75,13 @@ def check_run(base, bucket, mode, index, identities, totals):
             unique(identities['tasks'], t['task_id'], info)
             require(t['event_context']['session_id'] == session['session'] and t['event_context']['event_id'] == event and
                     t['app_name'] == bucket and t['event_context']['bucket'] == bucket and
-                    t['event_context']['key'] == 'input' and t['event_context']['data_ref'] and t['WorkerID'] in (1, 2), info)
-            require(all(t['Target'][k] == p[k] for k in ('ProcessID','RuntimeID','SchedulerEpoch')), info)
+                    t['event_context']['key'] == 'input' and t['event_context']['data_ref'] and t['worker_id'] in (1, 2), info)
+            require(all(t['target'][k] == p[k] for k in ('process_id','runtime_id','scheduler_epoch')), info)
             require(t['artifact']['abi_version']=='task-abi-v2' and t['artifact']['build_id']=='v1.4' and t['event_context']['data_ref']==session['refs']['input'],info)
-            stamps = t['T'][1:]
+            stamps = t['t'][1:]
             require(len(stamps) == 18 and min(stamps)>0 and stamps == sorted(stamps)
-                    and t['T'][1:7] == tasks[0]['T'][1:7], info)
-            loads = t['L'][1:]
+                    and t['t'][1:7] == tasks[0]['t'][1:7], info)
+            loads = t['l'][1:]
             expected = {'cold': '1111111', 'warm': '1001111', 'hot': '1000000'}[mode]
             require(''.join(str(int(v>0)) for v in loads) == expected, info+' cache')
             ordered = [v for v in loads if v]
@@ -90,7 +90,7 @@ def check_run(base, bucket, mode, index, identities, totals):
 
 
 def main(root):
-    ids = {k:set() for k in ('pods','containers','ProcessID','RuntimeID','sessions','events','tasks')}
+    ids = {k:set() for k in ('pods','containers','process_id','runtime_id','sessions','events','tasks')}
     totals = Counter()
     for key,bucket in [('tc01','single_test'),('tc02','dual_test')]:
         folder, = root.glob(key+'-*')

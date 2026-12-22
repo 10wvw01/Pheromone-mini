@@ -81,7 +81,7 @@ type PID struct {
 
 ### 3.3 Event
 
-Event 是 Data Pool 根据一次成功 Put 生成的逻辑通知。当前一次 Put 只产生一个 ObjRef 和一个 Event，因此 Event 直接携带 ObjRef，不额外定义 EventID/EventKey。
+Event 是 Data Pool 根据一次成功 Put 生成的逻辑通知。当前一次 Put 只产生一个 ObjRef 和一个 Event，因此 Event 直接携带 ObjRef，不额外定义独立事件标识。
 
 ```go
 package taskapi

@@ -65,18 +65,19 @@ type ObjRef struct {
 package taskapi
 
 type PID struct {
-    Token string `json:"token"`
+    ProcessID string `json:"process_id"`
 }
 ```
 
 语义：
 
-- PID 是框架管理的业务来源身份令牌。
-- Token 由框架生成和注入，业务代码不得自行构造、修改或解析。
-- PID 不是 Linux PID、Pod UID、容器 ID 或 RuntimeIdentity。
-- Task 执行时沿用触发该 Task 的来源 PID。
-- Task/Actor 使用 DataSDK.Put 写入新对象时，SDK 将当前绑定 PID 传给 Data Pool。
-- Event → Task → Event → Message 链路中，PID 保持业务来源身份不变。
+- PID 是业务进程 ID，用于标识产生业务数据的来源进程，不是 Actor 实例 ID。
+- 一个 Business Runtime 进程对应一个 PID；运行在该进程 Pod 内的 Actor 与业务进程共用同一个 PID。
+- PID 复用 Runtime 注册时由 Node 分配的 `RuntimeIdentity.ProcessID`，由 Runtime 注册响应返回，并绑定该 Runtime 的 UDS Endpoint。
+- PID 在框架内作为进程级路由身份；不直接使用容器内裸 `os.Getpid()` 作为跨 Pod 路由键，因为不同 Pod 的 PID namespace 中可能出现相同数值。
+- Task 执行时沿用触发该 Task 的来源 PID，不替换为当前执行 Runtime 的 PID。
+- Task/Actor 使用 DataSDK.Put 写入新对象时，SDK 将当前绑定的来源 PID 传给 Data Pool。
+- Event → Task → Event → Message 链路中，PID 保持业务来源进程身份不变。
 
 ### 3.3 Event
 
@@ -167,7 +168,7 @@ func (s *DataSDK) Get(ref *ObjRef, dst any) error
 DataSDK 实例由框架创建并注入，内部绑定：
 
 - AppName：当前 App。
-- PID：当前 Actor 或 Task 的业务来源身份。
+- PID：当前业务进程的进程级身份；Actor 与所在业务进程共用该 PID，Task 沿用来源 PID。
 - Context：Actor 生命周期或 Task 执行生命周期。
 - IPC Client：连接 Unified Data Pool 的 UDS Client。
 - Operation Timeout：Put/Get 的内部操作超时。
@@ -411,7 +412,7 @@ func init() {
 }
 ```
 
-Node Scheduler 通过 plugin.Open 加载 MessageBuilder 所在 SO；SO 导入业务公共消息类型包，因此触发对应 init 注册。Actor 进程也必须导入同一公共包，使本进程完成相同类型注册。
+Node Scheduler 通过 plugin.Open 加载 MessageBuilder 所在 SO；SO 导入业务公共消息类型包，因此触发对应 init 注册。承载 Actor Adapter 的 Business Runtime 进程也必须导入同一公共包，使本进程完成相同类型注册。
 
 ### 6.3 Gob 约束
 
@@ -702,7 +703,7 @@ func (a *SessionActor) OnMessage(m taskapi.Message) {
 
 1. SDK 操作超时和最大对象尺寸的默认值。
 2. app.json 是否在 V1.4.2 严格限定单 App。
-3. PID Token 的生成、分配和 Actor Adapter 注册时机。
+3. Runtime 注册响应中的 ProcessID 如何映射为 taskapi.PID（本设计已确定共用同一进程身份）。
 4. Gob 消息类型包的目录和构建依赖组织。
 5. SO SHA256 是 Node 启动时计算一次，还是每次 Runtime 首次加载时重新校验（建议启动计算并在 Runtime 首次加载时复核）。
 

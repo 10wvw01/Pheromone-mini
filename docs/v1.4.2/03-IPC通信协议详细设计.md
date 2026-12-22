@@ -296,6 +296,14 @@ Put/Get、Runtime 注册、资源上报、Task Dispatch、Task Resolve 和 Messa
 
 ### 8.2 Event ACK 语义
 
+EVENT_ACK 的关联身份是 EventKey，而不是 RequestID 或独立随机 EventID。
+
+```go
+type EventAckDTO struct {
+    EventKey taskapi.EventKey `json:"event_key"`
+}
+```
+
 EVENT_ACK 表示：
 
 - Event 已通过基本校验，Node Scheduler 已完成 EventKey 去重检查。

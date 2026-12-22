@@ -4,10 +4,13 @@ set -euo pipefail
 root=${1:-test-results/v1.4}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-ROUNDS=3 WARMUP=50 SAMPLES=500 python3 scripts/verify-k8s.py "$root" >"$tmp/verified.json"
+for file in verify-k8s.py analyze.py;do
+ git show b46e805eaf9114cb09c853bd61abfcaa8cc315d6:scripts/"$file" >"$tmp/$file"
+done
+ROUNDS=3 WARMUP=50 SAMPLES=500 python3 "$tmp/verify-k8s.py" "$root" >"$tmp/verified.json"
 diff -u "$root/verified.json" "$tmp/verified.json"
 for dir in "$root"/tc0[12]-*; do ln -s "$(realpath "$dir")" "$tmp/"; done
-python3 scripts/analyze.py "$tmp"
+python3 "$tmp/analyze.py" "$tmp"
 for f in summary.csv summary.json latency-breakdown.csv comparison-v13.csv event-accounting.csv;do
  cmp "$root/summary/$f" "$tmp/summary/$f"
 done

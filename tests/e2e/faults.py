@@ -48,7 +48,7 @@ g['app_name']='badentry'
 g['functions']=g['functions'][:1];g['functions'][0]['func_name']='NotAnEntry'
 g['triggers'][0]['bucket']='badentry'
 g['triggers'][0]['primitive']['functions']=['NotAnEntry']
-subprocess.run(['bash','-ec','''curl -fsS -H @<(printf "Authorization: Bearer %s\\n" "$(cat "$NS_HOME/admin")") http://127.0.0.1:8080/v1/artifacts -F app_name=badentry -F file=@build/task_a.so -F abi_version=task-abi-v2 -F build_id=v1.4 -F go_version="$(go env GOVERSION)" -F os=linux -F arch=amd64 >/dev/null'''],check=True)
+subprocess.run(['bash','-ec','''curl -fsS -H @<(printf "Authorization: Bearer %s\\n" "$(cat "$NS_HOME/admin")") http://127.0.0.1:8080/v1/artifacts -F app_name=badentry -F file=@build/task_a.so -F abi_version=task-abi-v2 -F build_id=v1.4.1 -F go_version="$(go env GOVERSION)" -F os=linux -F arch=amd64 >/dev/null'''],check=True)
 req(path,g,auth=True)
 bad=event('badentry','input')
 row=wait(lambda:completed(bad))[0]

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-
 	"net/http"
 	"time"
 	"triggerEngine/internal/mock/eventbus"
@@ -98,27 +97,18 @@ func (b Bus) open(ctx context.Context, s Subscription) (stream, error) {
 
 var streamTransport = &http.Transport{ResponseHeaderTimeout: 3 * time.Second}
 
-func (b Bus) Subscribe(ctx context.Context) (<-chan c.Event, error) {
+func (b Bus) Subscribe(ctx context.Context) (func() (c.Event, bool), error) {
 	d, err := b.open(ctx, Subscription{"node-scheduler", "data.written"})
 	if err != nil {
 		return nil, err
 	}
-	events := make(chan c.Event, 256)
-	go func() {
-		defer close(events)
-		defer d.Close()
-		for {
-			var f Frame
-			if d.Decode(&f) != nil || f.Type != "event" || f.Event == nil {
-				return
-			}
-			f.Event.T[5] = timing.Stamp()
-			select {
-			case events <- *f.Event:
-			case <-ctx.Done():
-				return
-			}
+	return func() (c.Event, bool) {
+		var f Frame
+		if err := d.Decode(&f); err != nil || f.Type != "event" || f.Event == nil {
+			d.Close()
+			return c.Event{}, false
 		}
-	}()
-	return events, nil
+		f.Event.T[5] = timing.Stamp()
+		return *f.Event, true
+	}, nil
 }

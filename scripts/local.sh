@@ -7,7 +7,7 @@ if [[ ! -f "$base/admin" ]];then openssl rand -hex 32 >"$base/admin";fi
 if [[ ! -f "$base/env" ]];then
  printf 'MINIO_ENDPOINT=127.0.0.1:9000\nMINIO_ROOT_USER=%s\nMINIO_ROOT_PASSWORD=%s\n' "$(openssl rand -hex 8)" "$(openssl rand -hex 24)" >"$base/env"
 fi
-prefix=ns14-$(sha256sum <<<"$base"|cut -c1-12)
+prefix=ns141-$(sha256sum <<<"$base"|cut -c1-12)
 run(){
  unit=$1;shift;cred=env;if [[ $unit == p[123] ]];then cred=reader;fi
  sudo -n systemd-run --quiet -E "DIAGNOSTIC=${DIAGNOSTIC:-0}" --collect --unit="$prefix-$unit" --uid="$(id -u)" --working-directory="$base" -p "EnvironmentFile=$base/$cred" "$@"

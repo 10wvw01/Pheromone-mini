@@ -19,7 +19,7 @@ type Platform struct {
 }
 
 func Local() Platform {
-	return Platform{"task-abi-v2", "v1.4", runtime.Version(), runtime.GOOS, runtime.GOARCH}
+	return Platform{"task-abi-v2", "v1.4.1", runtime.Version(), runtime.GOOS, runtime.GOARCH}
 }
 
 type Artifact struct {

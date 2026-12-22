@@ -41,12 +41,16 @@ func Decode(w http.ResponseWriter, r *http.Request, x any) bool {
 	return true
 }
 func Post(ctx context.Context, url string, x, y any) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return post(ctx, url, x, y)
+}
+func post(ctx context.Context, url string, x, y any) error {
 	b, e := json.Marshal(x)
 	if e != nil {
 		return e
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
+
 	req, e := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(b))
 	if e != nil {
 		return e

@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"triggerEngine/internal/adapter/datapool"
 	h "triggerEngine/internal/communication/http"
 	"triggerEngine/internal/mock/sdk"
+	"triggerEngine/internal/platform/config"
 	"triggerEngine/internal/platform/logging"
 	"triggerEngine/internal/platform/objectstore"
 	"triggerEngine/internal/platform/pluginloader"
@@ -22,12 +25,17 @@ import (
 
 func main() {
 	logging.Configure()
+	limits, err := config.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Fprintf(os.Stderr, "limits %+v\n", limits)
 	store, e := objectstore.New(context.Background(), false)
 	if e != nil {
 		log.Fatal(e)
 	}
 	client := h.Node{URL: h.Env("NODE", "http://127.0.0.1:8080"), Endpoint: h.Env("ENDPOINT", "http://127.0.0.1:18081"), Updates: make(chan c.DispatchResult, 256)}
-	r := &manager.Runtime{Q: make(taskqueue.Queue, 32), Workers: 2, Capacity: 32, Policy: resource.Standard(), Probe: &resourceprobe.Linux{}, Client: client, Updates: client.Updates}
+	r := &manager.Runtime{Q: make(taskqueue.Queue, limits.QueueCapacity), Workers: 2, Capacity: limits.QueueCapacity, Policy: resource.Standard(), Probe: &resourceprobe.Linux{}, Client: client, Updates: client.Updates}
 	factory := func(id string) taskapi.DataSDK {
 		return sdk.Session{ID: id, Client: datapool.Client(h.Env("POOL", "http://127.0.0.1:8082"))}
 	}

@@ -77,7 +77,7 @@ def check_run(base, bucket, mode, index, identities, totals):
                     t['app_name'] == bucket and t['event_context']['bucket'] == bucket and
                     t['event_context']['key'] == 'input' and t['event_context']['data_ref'] and t['worker_id'] in (1, 2), info)
             require(all(t['target'][k] == p[k] for k in ('process_id','runtime_id','scheduler_epoch')), info)
-            require(t['artifact']['abi_version']=='task-abi-v2' and t['artifact']['build_id']=='v1.4' and t['event_context']['data_ref']==session['refs']['input'],info)
+            require(t['artifact']['abi_version']=='task-abi-v2' and t['artifact']['build_id']=='v1.4.1' and t['event_context']['data_ref']==session['refs']['input'],info)
             stamps = t['t'][1:]
             require(len(stamps) == 18 and min(stamps)>0 and stamps == sorted(stamps)
                     and t['t'][1:7] == tasks[0]['t'][1:7], info)

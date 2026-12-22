@@ -26,3 +26,6 @@ if grep -En 'Subscribe\(|EventSource' internal/node/registry/registry.go || grep
 fi
 for program in node-scheduler business-runtime;do grep -q 'resource.Standard()' "cmd/$program/main.go";done
 echo 'V1.4 protocol, trigger ownership and shared resource policy checks passed'
+if git grep -n 'internal/node/noderesource' -- 'internal/adapter/*.go' 'internal/communication/*.go' 'internal/node/scheduler/*.go' ':!*_test.go';then
+ echo "concrete resource dependency" >&2;exit 1
+fi

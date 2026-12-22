@@ -153,7 +153,7 @@ func (l *Ledger) Reserve(t *c.TaskInstance, id c.RuntimeIdentity) bool {
 	p.active[t.TaskID] = r
 	t.Target = id
 	t.T[11] = timing.Stamp()
-	t.Deadline = timing.Now() + 500000000
+
 	r.Task = *t
 	r.State = "DISPATCHING"
 	return true
@@ -229,4 +229,15 @@ func (l *Ledger) Retire(id c.RuntimeIdentity, exit bool) bool {
 		}
 	}
 	return true
+}
+
+// Outcome also covers acceptance by independent state or snapshot reports.
+func (l *Ledger) Outcome(id string) (bool, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := l.tasks[id]
+	if r == nil {
+		return false, true
+	}
+	return r.Accepted, r.Accepted || r.Done()
 }

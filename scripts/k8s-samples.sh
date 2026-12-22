@@ -3,7 +3,7 @@
 set -euo pipefail
 WARMUP=${WARMUP:-50}; SAMPLES=${SAMPLES:-500}; ROUNDS=${ROUNDS:-3}
 out=${OUT:?new output directory or existing controls directory}
-ns=${NS:-pheromone-v14}
+ns=${NS:-pheromone-v141}
 function cluster_command(){ kubectl -n "$ns" "$@"; }
 function test_client(){ if [[ -n ${CLIENT_WRAPPER:-} ]];then "$CLIENT_WRAPPER" "$@";else "$@";fi; }
 function ready_runtime(){
@@ -19,7 +19,7 @@ function sample(){
  if ! test_client python3 scripts/session.py "$bucket" "$count" >>"$target";then failed=1;fi
 }
 [[ $# -gt 0 ]] || { echo "usage: $0 cold|warm|hot [...]" >&2; exit 2; }
-[[ $(kubectl get namespace "$ns" -o "jsonpath={.metadata.labels.owner}") == pheromone-mini-v14 ]]
+[[ $(kubectl get namespace "$ns" -o "jsonpath={.metadata.labels.owner}") == pheromone-mini-v141 ]]
 [[ $(cluster_command get deployment runtime-1 -o "jsonpath={.spec.replicas}") == 1 ]]
 failed=0
 for mode in "$@";do

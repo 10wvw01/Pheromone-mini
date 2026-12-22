@@ -57,7 +57,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, id c.RuntimeIdentity, t c.Tas
 	}
 	req := c.DispatchRequest{RequestID: c.ID(), SchedulerEpoch: id.SchedulerEpoch, TargetRuntimeID: id.RuntimeID, TargetProcessID: id.ProcessID, AcceptDeadlineNS: t.Deadline, Task: t}
 	var ack c.DispatchResponse
-	e = Post(ctx, a.(string)+"/internal/v1/tasks/dispatch", req, &ack)
+	e = post(ctx, a.(string)+"/internal/v1/tasks/dispatch", req, &ack)
 	if e == nil && (ack.RequestID != req.RequestID || ack.TaskID != t.TaskID || ack.StateRev != ack.Rev) {
 		e = errors.New("DISPATCH_UNKNOWN")
 	}

@@ -14,7 +14,7 @@ type fake struct {
 	got   chan c.TaskInstance
 }
 
-func (f *fake) Subscribe(ctx context.Context) (<-chan c.Event, error) {
+func (f *fake) Subscribe(ctx context.Context) (func() (c.Event, bool), error) {
 	ch := make(chan c.Event, 2)
 	if f.calls.Add(1) == 1 {
 		close(ch)
@@ -22,7 +22,14 @@ func (f *fake) Subscribe(ctx context.Context) (<-chan c.Event, error) {
 		ch <- c.Event{}
 		ch <- c.Event{SessionID: "s", EventID: "e", Bucket: "b", Key: "k", DataRef: "d"}
 	}
-	return ch, nil
+	return func() (c.Event, bool) {
+		select {
+		case e, ok := <-ch:
+			return e, ok
+		case <-ctx.Done():
+			return c.Event{}, false
+		}
+	}, nil
 }
 func (f *fake) Schedule(ctx context.Context, t c.TaskInstance) { f.got <- t }
 func TestReconnect(t *testing.T) {

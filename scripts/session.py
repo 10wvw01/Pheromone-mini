@@ -39,7 +39,7 @@ def run(bucket,record):
     record['refs']=refs
     key='input'
     for n,t in zip(names,tasks):
-        check(t['func_name']=='task'+n.upper() and t['event_context']['session_id']==session and t['event_context']['bucket']==bucket and t['event_context']['key']==key and t['event_context']['data_ref']==refs[key],'context')
+        check(t['func_name']=='Task'+n.upper() and t['event_context']['session_id']==session and t['event_context']['bucket']==bucket and t['event_context']['key']==key and t['event_context']['data_ref']==refs[key],'context')
         if os.getenv("TRACE")!="off":check(all(t['t'][i]>0 and t['t'][i]<=t['t'][i+1] for i in range(1,18)),'clock order')
         expected=data+f"|Task{n.upper()}:{t['task_id']}:200010000".encode()
         out=n+'_output'

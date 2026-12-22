@@ -20,7 +20,7 @@ name='probe.so'
 subprocess.run(['go','build','-buildmode=plugin','-o','build/'+name,'./tests/integration/probe'],check=True)
 subprocess.run(['curl', '-fsS', '-H', '@-', node + '/v1/artifacts',
                 '-F', 'app_name=isolated_probe', '-F', 'file=@build/' + name,
-                '-F', 'abi_version=task-abi-v2', '-F', 'build_id=v1.4',
+                '-F', 'abi_version=task-abi-v2', '-F', 'build_id=v1.4.1',
                 '-F', 'go_version=' + subprocess.check_output(['go','env','GOVERSION'],text=True).strip(),
                 '-F', 'os=linux', '-F', 'arch=amd64'], check=True,
                input=('Authorization: Bearer '+token+'\n').encode(), stdout=subprocess.DEVNULL)

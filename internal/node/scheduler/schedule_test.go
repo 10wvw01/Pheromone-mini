@@ -176,3 +176,16 @@ func TestTieAndExit(t *testing.T) {
 		}
 	}
 }
+
+func TestPlatformRejection(t *testing.T) {
+	l := noderesource.New(resource.Default{})
+	fixture(l, 1000, 512, 32)
+	d := new(fake)
+	s := scheduler.Scheduler{L: l, S: scoring.Default{}, D: d}
+	x := task()
+	x.Artifact.ABI = "incompatible"
+	s.Schedule(t.Context(), x)
+	if d.calls.Load() != 0 || l.Tasks("", x.TaskID)[0].Reason != "NO_RESOURCE" {
+		t.Fatal("platform filter")
+	}
+}

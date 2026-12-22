@@ -18,3 +18,11 @@ for row in sys.stdin:
   if p.endswith("scoring") and dep.startswith("triggerEngine/") and d!="pkg/contract":bad.append((p,d))
 if bad:sys.exit(str(bad))
 print("package dependency checks passed")'
+if grep -En 'EventName|GroupName|TaskName|data-event-rules|task-abi-v1|event_task_mappings' $(git ls-files 'cmd/*.go' 'internal/*.go' 'pkg/*.go' 'examples/*.go'); then
+ echo "obsolete V1.3 protocol" >&2; exit 1
+fi
+if grep -En 'Subscribe\(|EventSource' internal/node/registry/registry.go || grep -En 'Rules|SKIPPED|BY_NAME|IMMEDIATE' internal/mock/{datapool/pool,eventbus/bus}.go; then
+ echo "subscription or trigger ownership violation" >&2; exit 1
+fi
+for program in node-scheduler business-runtime;do grep -q 'resource.Standard()' "cmd/$program/main.go";done
+echo 'V1.4 protocol, trigger ownership and shared resource policy checks passed'

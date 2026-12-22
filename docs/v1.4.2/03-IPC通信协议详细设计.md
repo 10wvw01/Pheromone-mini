@@ -105,7 +105,7 @@ type IPCError struct {
 规则：
 
 - Version 当前建议为 `ipc-v1`。
-- RequestID 用于请求/响应关联；异步通知使用 EventKey、TaskID 或 MessageID。
+- RequestID 用于请求/响应关联；EVENT_NOTIFY 与 EVENT_ACK 通过当前事件携带的 ObjRef 关联，Task/Message 分别使用 TaskID 和 MessageID。
 - Type 使用全大写下划线枚举。
 - AppName 用于 App 作用域校验。
 - Payload 按消息类型反序列化到对应 DTO。
@@ -176,11 +176,10 @@ type PutObjectRequest struct {
 }
 
 type PutObjectResponse struct {
-    RequestID string          `json:"request_id"`
-    ObjRef    taskapi.ObjRef  `json:"obj_ref"`
-    EventKey  taskapi.EventKey `json:"event_key"`
-    Committed bool            `json:"committed"`
-    Notified  bool            `json:"notified"`
+    RequestID string         `json:"request_id"`
+    ObjRef    taskapi.ObjRef `json:"obj_ref"`
+    Committed bool           `json:"committed"`
+    Notified  bool           `json:"notified"`
 }
 ```
 
@@ -189,7 +188,7 @@ type PutObjectResponse struct {
 - Data 是 SDK JSON Marshal 后的字节。
 - Data Pool 不反序列化业务对象，只校验 ObjectType 是否登记。
 - Data Pool 写入共享内存后创建 ObjRef。
-- Event 通知未确认时，响应仍返回有效 ObjRef 和 EventKey，并附带 NotifyError。
+- Event 通知未确认时，响应仍返回有效 ObjRef，并附带 NotifyError。
 - 若对象写入前校验失败、内存分配失败或事件队列无法预留，则返回零值 ObjRef 和错误。
 
 ### 6.2 GetObject
@@ -234,7 +233,6 @@ type TaskEnvelope struct {
     TaskID       string            `json:"task_id"`
     AppName      string            `json:"app_name"`
     Task         taskapi.Task      `json:"task"`
-    EventKey     taskapi.EventKey  `json:"event_key"`
     Target       RuntimeIdentity   `json:"target"`
     DeadlineNS   int64             `json:"deadline_ns"`
     ArtifactSHA  string            `json:"artifact_sha256"`
@@ -310,18 +308,18 @@ EVENT_ACK 表示：
 - Node 已完成该 Event 对应的 functions/messages 匹配和下游工作项构建。
 - 对每个生成的 Task/Message，Node 已为其需要的 ObjRef 完成 OBJECT_RETAIN，确保 Event ACK 后对象不会因 Event 引用释放而提前回收。
 - Task/Message 工作项已进入 Node 的有界内存 staging 队列。
-- 如果队列无容量、对象 Retain 失败或工作项构建失败，Node 不发送 EVENT_ACK；已部分 Retain 的引用必须回滚，等待 Data Pool 重试。
+- 如果队列无容量、对象 Retain 失败或工作项构建失败，Node 不发送 EVENT_ACK；已部分 Retain 的引用必须回滚，并向 Data Pool 返回可识别的通知失败。
 
 EVENT_ACK 不代表 Task 已被 Runtime 接收，也不代表业务函数或 Actor.OnMessage 已执行成功。ACK 后 Node 进程崩溃仍可能丢失内存 staging 工作项；V1.4.2 不承诺跨进程崩溃恢复。
 
-### 8.3 重试与去重
+### 8.3 串行投递与失败处理
 
-- Data Pool 在收到 EVENT_ACK 前保留待投递事件及其对象引用。Node 在 ACK 前必须先为下游 Task/Message 建立对象引用所有权；收到 ACK 后 Data Pool 才能释放 Event 自身持有的引用。
-- 连接断开或 ACK 超时后重试。
-- 同一 EventKey 可能重复到达。
-- Node Scheduler 按 EventKey 做内存去重。
-- 重试次数、退避间隔和待投递队列上限需配置。
-- Data Pool 重启会丢失内存待投递队列；不承诺崩溃恢复。
+- 当前场景按串行模式处理 Event：Data Pool 同一时刻最多投递一个 Event，等待该 Event ACK 后再处理下一次 Put 产生的通知。
+- Node 在 ACK 前必须先为下游 Task/Message 建立对象引用所有权；收到 ACK 后 Data Pool 才释放 Event 自身持有的引用。
+- 不设置 EventKey，不建立事件去重表。
+- Data Pool 对一次 Event 只发起一次通知尝试，不在连接断开或 ACK 超时后自动重投，避免在没有去重机制时重复创建 Task/Message。
+- 通知失败或 ACK 超时，Put 返回有效 ObjRef 和 NotifyError；对象仍按 Put 的 RetainUntil 保留期管理。通知结果可能处于未知状态，调用方不得将 NotifyError 理解为对象写入失败。
+- V1.4.2 不承诺事件通知的 exactly-once 或自动恢复；需要重新触发时，由业务显式发起新的 Put/业务流程。
 
 ### 8.4 对象引用转移与背压
 

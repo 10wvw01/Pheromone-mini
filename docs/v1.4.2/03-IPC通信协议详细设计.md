@@ -12,7 +12,7 @@
 1. 所有跨 Pod 通信使用 Unix Domain Socket。
 2. 所有跨 Pod 对象均序列化传输，接收端反序列化。
 3. 支持同步请求/响应、异步事件通知和长连接订阅。
-4. 支持消息版本、请求关联、超时、ACK、重试、幂等和背压。
+4. 支持消息版本、请求关联、超时、ACK、幂等和背压；重试仅用于明确支持重试的请求/工作项，Event 通知只发送一次，不自动重投。
 5. 不传递 Go 指针、unsafe.Pointer、函数指针或裸共享内存地址。
 6. 协议不依赖 Kubernetes Service、DNS、Pod IP 或 TCP 端口。
 
@@ -334,7 +334,7 @@ Event 关联的 ObjRef 在 Data Pool 中至少有一个 Event 引用。Node 处�
 
 - Node 的 Event Consumer 达到 MaxInflightEvents 后停止读取新 Event。
 - Data Pool 事件队列达到上限时，Put 在写入前无法预留事件槽位，应返回零值 ObjRef 和 EVENT_BACKPRESSURE。
-- 已完成对象写入但通知暂时失败时，返回有效 ObjRef + NotifyError，事件仍留在 Data Pool 内存重试队列。
+- 已完成对象写入但 Event 通知未确认时，返回有效 ObjRef + NotifyError；本次通知不保留为待重试事件，也不自动重投。对象按 RetainUntil 保留期管理。
 - 队列恢复后继续投递。
 
 ## 9. Task Dispatch 与状态

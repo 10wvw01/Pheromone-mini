@@ -44,7 +44,7 @@ internal/node/
 │   ├── index.go              # Event -> MessageBuilder 索引
 │   ├── builder.go            # MessageBuilder 加载和调用
 │   ├── gob.go                # Message.Msg Gob 编码
-│   └── router.go             # PID -> Actor Endpoint
+│   └── router.go             # PID -> Runtime Endpoint
 ├── eventconsumer/
 │   ├── consumer.go           # 有界 Event 消费
 │   ├── source.go             # Data Pool UDS Subscription
@@ -400,53 +400,53 @@ SO/符号/ABI 错误应在 Node 启动阶段尽可能提前发现。
 
 ### 8.4 Message 投递
 
-Message Manager 将 MessageEnvelope 交给 Actor Router：
+Message Manager 将 MessageEnvelope 交给 Process Router：
 
-- PID 存在且 Actor READY：发送 MESSAGE_DELIVER。
-- Actor 暂时离线：进入有界待投递队列，等待注册恢复。
-- Actor 超过 Deadline 或达到重试上限：终结 Message，释放 Message Owner。
+- PID 对应的 Runtime 进程 READY：发送 MESSAGE_DELIVER。
+- PID 对应的 Runtime 暂时离线：进入有界待投递队列，等待进程重新注册。
+- 目标 Runtime 超过 Deadline 或达到重试上限：终结 Message，释放 Message Owner。
 - ACK 丢失：通过 MessageID 查询/幂等重试，不生成新的 MessageID。
 
-## 9. Actor Router
+## 9. Process Router（进程消息路由）
 
-### 9.1 注册
+### 9.1 进程身份与注册
 
-Actor Adapter 启动后向 node.sock 发送 REGISTER_ACTOR。Node 生成不透明 PID，并返回 PID 和注册代际。Actor Adapter 使用返回的 PID 初始化 DataSDK。
+V1.4.2 不单独注册 Actor。Business Runtime 启动时通过 REGISTER_RUNTIME 注册，Node 在 RuntimeIdentity 中分配 ProcessID；该 ProcessID 同时作为 taskapi.PID.ProcessID。
 
-注册信息：
+Node 维护唯一的进程路由表：
 
 ```go
-type ActorRegistration struct {
-    AppName  string
-    Endpoint string
-    Instance string
-}
-
-type ActorRoute struct {
-    PID       taskapi.PID
-    AppName   string
-    Endpoint  string
-    State     string
-    LastSeen  int64
-    Epoch     string
+type ProcessRoute struct {
+    PID        taskapi.PID
+    RuntimeID  string
+    Endpoint   string
+    State      string
+    LastSeen   int64
+    Epoch      string
 }
 ```
 
-### 9.2 两种部署形态
+ProcessRoute 的来源是 Runtime 注册与心跳，不存在独立 ActorRegistration、ActorRoute 或 Actor Endpoint。
 
-- Actor 与 Runtime 同进程：Runtime 的 MESSAGE_DELIVER Handler 将消息转交本地 Actor Adapter。
-- Actor 独立进程/Pod：Actor Adapter 独立监听 actor/*.sock，Node 直接投递。
+### 9.2 Message 投递
 
-两种模式共用 Actor.OnMessage 和 MessageWire。Node 只根据 PID 找到 Endpoint，不向业务暴露 Pod ID 或 Linux PID。
+1. Message Manager 从 Event.Pid 取得来源业务进程 PID。
+2. Process Router 按 PID.ProcessID 查询 ProcessRoute。
+3. 目标 Runtime 为 READY 时，Node 向其 runtime.sock 发送 MESSAGE_DELIVER。
+4. Runtime 的 Message Handler 按 MessageID 做幂等检查。
+5. Runtime 内部 Actor Adapter 完成 Gob Decode，并调用本进程注册的 Actor.OnMessage。
+6. OnMessage 结束后，Runtime 返回 MESSAGE_ACK。
+
+Actor Adapter 始终与业务进程同进程、同 Pod，不单独监听 Socket，不存在 Actor 独立部署模式。
 
 ### 9.3 PID 生命周期
 
-- PID 由 Node 生成，不由业务代码生成。
-- Actor 注册成功后分配 PID。
-- Actor Adapter 周期 Heartbeat。
-- 主动注销或 Lease 超时后 PID 标记失效。
-- Actor 重启后获得新 PID；旧 PID 不自动映射到新进程。
-- Event 中的旧 PID 投递失败时按 Actor Offline 策略终结或等待，不可静默改投其他 Actor。
+- PID 在 Runtime 注册时由 Node 分配，复用 RuntimeIdentity.ProcessID。
+- 同一个业务进程内的 Actor 与 Runtime 共用 PID。
+- Runtime 心跳和连接状态决定 PID 对应进程是否 READY。
+- Runtime 主动注销、Lease 超时或进程退出后，PID 标记失效。
+- Runtime 进程重启后重新注册并获得新 PID；旧 PID 不自动映射到新进程。
+- 旧 PID 对应的 Message 按进程离线、TTL 和重试策略处理，不得静默投递到其他进程。
 
 ## 10. Resource Manager 与 Scheduling Manager
 
@@ -619,7 +619,7 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | Message Delivery Workers | 配置项 | Actor 路由和投递 |
 | Runtime IPC Server | 1 listener + per-connection handler | 注册、资源和状态上报 |
 | Reconcile Worker | 1 | UNKNOWN Task Resolve |
-| Actor Lease Reaper | 1 | PID/Actor Lease 过期处理 |
+| Runtime Lease Monitor | 1 | Runtime/ProcessID Lease 过期处理 |
 
 所有队列有界。队列容量满时通过 Event 不 ACK 形成上游背压，不允许无限增长。
 
@@ -686,8 +686,8 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | NS-15 | Task 终态 | 对象 Owner 释放一次 |
 | NS-16 | MessageBuilder 成功 | Gob Message 正确构建 |
 | NS-17 | MessageBuilder 失败 | 按错误类别重试或终结 |
-| NS-18 | Actor PID 路由 | 消息投递到正确 Actor |
-| NS-19 | Actor Lease 过期 | PID 标记失效 |
+| NS-18 | Process PID 路由 | 消息投递到正确业务进程的 Actor Adapter |
+| NS-19 | Runtime Lease 过期 | PID 标记失效 |
 | NS-20 | 资源账本回归 | 准入、Pending/Committed 和状态合并不退化 |
 
 ## 17. 待评审问题
@@ -695,8 +695,7 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 1. app.json 在 V1.4.2 是否严格限定单 App。
 2. MessageBuilder 是否只允许 Get，是否限制其调用 Put。
 3. MessageBuilder 失败的可重试/终态错误分类。
-4. Actor PID 是每个业务进程一个，还是每个 Actor 实例一个。
-5. Actor Lease 的续期、失效和旧 PID 消息处置。
+4. ProcessID 与 RuntimeIdentity 的代际、唯一性和重启失效规则。
 6. Task/Message staging 队列容量和并发参数。
 7. Task 对象 Owner 的 Lease 续期策略。
 8. 只读管理 HTTP API 的保留范围。

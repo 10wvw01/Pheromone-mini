@@ -282,7 +282,7 @@ type GetService interface {
 }
 ```
 
-PutService 依次协调 Event Slot 预留、ObjectManager.Store、Event Trigger.Build、Event Delivery.Enqueue/Notify。GetService 只调用 ObjectManager.Read。Retain/Release 由内部生命周期服务提供。
+PutService 依次协调 Event Slot 预留、ObjectManager.NewRef、EventKey 派生、ObjectManager.Store、Event Trigger.Build、Event Delivery.Enqueue/Notify。NewRef 只生成尚未提交的逻辑引用；Store 将 Arena 数据和带 Event Owner 的 ObjectMeta 一并提交。GetService 只调用 ObjectManager.Read。Retain/Release 由内部生命周期服务提供。
 
 这些是 Data Pool 内部接口，不是用户 Data SDK 的公开 API。
 

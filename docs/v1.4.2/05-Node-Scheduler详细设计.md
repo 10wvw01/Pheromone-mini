@@ -49,7 +49,6 @@ internal/node/
 │   ├── consumer.go           # 有界 Event 消费
 │   ├── source.go             # Data Pool UDS Subscription
 │   ├── ack.go                # Event ACK
-│   └── dedup.go              # EventKey 去重
 ├── scheduler/
 │   ├── schedule.go           # 资源准入、目标选择和下发
 │   └── reconcile.go          # UNKNOWN Dispatch 对账
@@ -250,7 +249,7 @@ Event Consumer 通过 Data Pool UDS 长连接接收 EVENT_NOTIFY，负责：
 - AppName、PoolEpoch 和 EventKey 一致性校验。
 - EventKey 去重。
 - 根据 Category 分派 Task 或 Message 处理路径。
-- 控制最大并发 Event 数。
+- 当前版本最大并发 Event 数固定为 1。
 - 在成功创建下游工作项并完成对象 Retain 后发送 EVENT_ACK。
 - 实施有界队列和背压。
 
@@ -260,8 +259,7 @@ Event Consumer 通过 Data Pool UDS 长连接接收 EVENT_NOTIFY，负责：
 flowchart TD
   A["Data Pool EVENT_NOTIFY"] --> B["Frame / Envelope 解码"]
   B --> C["Event 字段校验"]
-  C --> D["EventKey 去重"]
-  D --> E{"Category"}
+  C --> D{"Category"}
   E -->|task| F["Task Trigger Match"]
   E -->|actor| G["Message Match + Builder"]
   F --> H["Task Object Retain"]
@@ -287,28 +285,18 @@ Event ACK 不能在刚收到 Frame 时立即发送。必须完成：
 
 任何步骤失败且尚未完成可靠入队时，不发送 EVENT_ACK。部分 Retain 必须回滚。收到 ACK 后 Data Pool 才释放 Event 自身持有的 Owner。
 
-### 6.4 重复 Event
+### 6.4 串行 Event 处理
 
-Node 维护以 `taskapi.EventKey` 结构体为键的去重表，不将 EventKey.Digest 字符串与 EventMatchKey 混用：
-
-```go
-map[taskapi.EventKey]EventDedupState
-```
-
-状态包括：
-
-- PROCESSING：正在处理。
-- ACKED：已经成功 ACK。
-- FAILED_RETRYABLE：可重试错误。
-- FAILED_TERMINAL：不可重试错误，已记录终态。
-
-EventKey 去重记录使用有限容量和 TTL。由于不持久化，Node 重启后不保留历史去重记录；这属于 V1.4.2 的可靠性边界。
+- 当前场景按串行方式处理 Event，Event Consumer 同一时刻只处理一个 EVENT_NOTIFY。
+- 当前一次 Put 只产生一个 Event，Event 直接携带唯一 ObjRef；EVENT_ACK 回传该 ObjRef，用于关联当前待确认通知。
+- 不定义 EventKey，不维护 Event 去重表，也不根据 ObjRef 判断事件是否曾经处理过。
+- Data Pool 不自动重投未确认 Event，因此 Node 不需要通过事件去重处理 ACK 丢失后的重复通知。
 
 ### 6.5 背压
 
 - MaxInflightEvents 达到上限后暂停读取 Event。
 - Task/Message staging 队列满时不 ACK。
-- Data Pool 保留未 ACK Event 并重试。
+- Data Pool 等待 ACK 超时后返回 NotifyError，不自动重投 Event。
 - 不允许 Event Consumer 将无限量 Event 缓存在 Go Channel 或 Slice。
 - 匹配和构建的并发上限与下发并发上限分别控制。
 
@@ -331,7 +319,6 @@ type TaskEnvelope struct {
     TaskID      string
     AppName     string
     Task        taskapi.Task
-    EventKey     taskapi.EventKey
     Artifact    ArtifactDescriptor
     Resource    ResourceDemand
     DeadlineNS  int64
@@ -347,7 +334,7 @@ Task 构建规则：
 - Task.SoName / FuncName 来自 FunctionDefinition。
 - Task.Objs 从 Event.Objs 复制。
 - Task.Pid 从 Event.Pid 原样继承。
-- AppName 和 EventKey 作为内部元数据保留。
+- AppName 作为内部元数据保留；Event 的关联对象通过 Task.Objs 保留。
 - Resource 来自 app.json functions.resource。
 - Artifact 来自 Node 启动时构建的制品索引。
 - Target 在资源调度阶段确定。
@@ -389,7 +376,6 @@ type MessageEnvelope struct {
     Pid       *taskapi.PID
     MsgGob    []byte
     Objs      []*taskapi.ObjRef
-    EventKey   taskapi.EventKey
     Deadline  int64
     Revision  uint64
 }
@@ -399,7 +385,7 @@ type MessageEnvelope struct {
 
 错误分两类：
 
-- 暂时性错误：Data Pool Get 超时、IPC 断连等；回滚已申请的引用，不 ACK Event，等待 Data Pool 重试。
+- 暂时性错误：Data Pool Get 超时、IPC 断连等；回滚已申请的引用，不 ACK Event，记录本次通知失败；Data Pool 不自动重投。
 - 终态错误：Gob 不支持的类型、业务 Builder 返回不可恢复错误、配置/ABI 错误；记录失败状态并按终态策略释放引用，不能无限重试。
 
 SO/符号/ABI 错误应在 Node 启动阶段尽可能提前发现。
@@ -586,7 +572,7 @@ sequenceDiagram
     participant RT as Runtime
 
     DP->>EC: EVENT_NOTIFY
-    EC->>EC: Validate + EventKey Dedup
+    EC->>EC: Validate Event + ObjRef
     alt Category=task
         EC->>TT: Match EventMatchKey
         TT->>EC: Task definitions
@@ -618,7 +604,7 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | 执行单元 | 数量/上限 | 职责 |
 |---|---:|---|
 | Data Pool Subscription Reader | 1 | 读取 Event Frame |
-| Event Decode/Validate Workers | 配置项 | 解码、校验、去重 |
+| Event Consumer | 1 | 串行解码、校验、规则匹配、构建并 ACK Event |
 | Task Match Workers | 配置项 | Event -> Task |
 | Message Builder Workers | 配置项 | Event -> Message |
 | Task Scheduler Workers | 受 MAX_INFLIGHT_DISPATCH 限制 | 资源准入和 Dispatch |
@@ -682,14 +668,14 @@ Event ACK 不等待 Task 执行完成；它只确认 Node 已接管 Event 并为
 | NS-07 | Event Category=actor | 命中 messages |
 | NS-08 | 一个 Event 多函数 | 创建多个独立 Task |
 | NS-09 | 多 Event 一个函数 | 每个 Event 均命中 |
-| NS-10 | EventKey 重复 | 不重复创建 Task/Message |
+| NS-10 | EVENT_ACK 关联校验 | ACK 中 ObjRef 必须与当前 Event 的 ObjRef 一致 |
 | NS-11 | Event ACK 前 Retain 失败 | 不 ACK，已 Retain 回滚 |
 | NS-12 | Event Staging 满 | 不 ACK，形成背压 |
 | NS-13 | Task 多候选调度 | 与 V1.4.1 评分/轮询结果一致 |
 | NS-14 | Runtime ACK 丢失 | Resolve，不盲目重派 |
 | NS-15 | Task 终态 | 对象 Owner 释放一次 |
 | NS-16 | MessageBuilder 成功 | Gob Message 正确构建 |
-| NS-17 | MessageBuilder 失败 | 按错误类别重试或终结 |
+| NS-17 | MessageBuilder 失败 | 不 ACK，回滚 Retain，记录失败；Data Pool 不自动重投 |
 | NS-18 | Process PID 路由 | 消息投递到正确业务进程的 Actor Adapter |
 | NS-19 | Runtime Lease 过期 | PID 标记失效 |
 | NS-20 | 资源账本回归 | 准入、Pending/Committed 和状态合并不退化 |

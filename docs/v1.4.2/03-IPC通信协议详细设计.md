@@ -465,7 +465,7 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 - 启动创建 datapool.sock。
 - Node 建立长连接订阅。
 - Business Runtime 建立短 RPC 或连接池；Actor Adapter 复用所在 Runtime 的连接。
-- Node 断连后 Data Pool 保留内存待投递事件并重试。
+- Node 断连后当前 Event 通知失败并返回 NotifyError；重连后只处理后续新 Put 产生的 Event。
 - Data Pool 关闭时拒绝新 Put/Get，完成必要的连接关闭和内存清理。
 
 ### 13.2 Node Scheduler

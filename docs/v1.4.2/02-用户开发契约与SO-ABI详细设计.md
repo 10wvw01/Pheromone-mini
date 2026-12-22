@@ -92,6 +92,9 @@ type EventKey struct {
     ObjRefID  string `json:"obj_ref_id"`
 }
 
+// Digest 返回 EventKey 的稳定、无歧义摘要，供内部 OwnerKey 使用。
+func (k EventKey) Digest() string
+
 type Event struct {
     EventKey EventKey  `json:"event_key"`
     AppName  string    `json:"app_name"`

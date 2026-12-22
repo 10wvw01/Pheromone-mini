@@ -105,7 +105,7 @@ type Event struct {
 }
 ```
 
-EventKey 由 Data Pool 在 ObjRef 生成后派生，唯一身份为 `(AppName, PoolEpoch, ObjRef.ID)`。不依赖 ObjRef.ID 的内部字符串格式，也不额外生成随机 EventID。当前一次 Put 产生一个 ObjRef 和一个 Event，因此 ObjRef 可以唯一确定该 Event。
+EventKey 由 Data Pool 在 ObjRef 生成后派生，唯一身份为 `(AppName, PoolEpoch, ObjRef.ID)`。不依赖 ObjRef.ID 的内部字符串格式，也不额外生成随机 EventID。当前一次 Put 产生一个 ObjRef 和一个 Event，因此 AppName、PoolEpoch 与 ObjRef.ID 共同唯一确定该 Event。
 
 Category 仅允许：
 

@@ -459,7 +459,7 @@ var inFlight *PendingEvent
 
 ### 10.3 ACK 边界
 
-Node Scheduler 只有在完成 Event 去重、匹配、下游 Task/Message 工作项构建、对象 Retain 和 staging 队列入队后，才允许发送 EVENT_ACK。
+Node Scheduler 只有在完成 Event 校验、规则匹配、下游 Task/Message 工作项构建、对象 Retain 和 staging 队列入队后，才允许发送 EVENT_ACK。
 
 Data Pool 收到 ACK 后：
 

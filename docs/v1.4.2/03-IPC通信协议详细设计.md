@@ -513,7 +513,7 @@ Runtime Worker 在 Task 状态变化时通过 node.sock 上报 Task Status。Nod
 | IPC-08 | RequestID 不匹配 | 客户端判定协议错误 |
 | IPC-09 | 并发 RPC | 不串包、不串响应 |
 | IPC-10 | Event 订阅建立 | Node Ready |
-| IPC-11 | Event ACK 丢失 | Data Pool 重试，Node 去重 |
+| IPC-11 | Event ACK 丢失 | Put 返回 NotifyError，不自动重投；ObjRef 在保留期内仍有效 |
 | IPC-12 | Node 消费队列满 | 不 ACK，形成背压 |
 | IPC-13 | Task ACK 丢失 | Node Resolve，不盲目重派 |
 | IPC-14 | Task 重复下发 | Runtime 按 TaskID 幂等 |

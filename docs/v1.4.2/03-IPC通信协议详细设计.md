@@ -189,7 +189,7 @@ type PutObjectResponse struct {
 - Data 是 SDK JSON Marshal 后的字节。
 - Data Pool 不反序列化业务对象，只校验 ObjectType 是否登记。
 - Data Pool 写入共享内存后创建 ObjRef。
-- Event 通知未确认时，响应仍返回有效 ObjRef，并附带 NotifyError。
+- Event 通知未确认时，响应仍返回有效 ObjRef 和 EventKey，并附带 NotifyError。
 - 若对象写入前校验失败、内存分配失败或事件队列无法预留，则返回零值 ObjRef 和错误。
 
 ### 6.2 GetObject

@@ -488,7 +488,7 @@ Node Scheduler 通过 plugin.Open 加载 MessageBuilder 所在 SO；SO 导入业
 | functions | array | 是 | Event 到 Task 函数的映射 |
 | messages | array | 否 | Event 到 MessageBuilder 的映射 |
 
-V1.5.0 当前 app.json 描述一个 App；是否扩展为多 App 聚合配置不在本次 ABI 草案范围内。
+V1.5.0 当前 app.json 描述一个 App；多 App 聚合配置不在 V1.5.0 范围内。
 
 ### 7.3 objects
 

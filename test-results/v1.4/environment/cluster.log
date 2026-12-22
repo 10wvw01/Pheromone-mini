@@ -1,0 +1,14 @@
+NAME                            STATUS   VOLUME      CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE     VOLUMEMODE
+persistentvolumeclaim/ns-data   Bound    ns14-data   2Gi        RWO                           <unset>                 3m48s   Filesystem
+
+NAME                     TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)             AGE     SELECTOR
+service/mock-data-pool   ClusterIP   10.43.241.252   <none>        8082/TCP            3m50s   app=mock-data-pool
+service/mock-event-bus   ClusterIP   10.43.207.181   <none>        8083/TCP            3m49s   app=mock-event-bus
+service/node-scheduler   ClusterIP   10.43.63.240    <none>        8080/TCP,9000/TCP   3m49s   app=node-scheduler
+service/runtime-1        ClusterIP   10.43.171.169   <none>        18081/TCP           3m49s   app=runtime-1
+
+NAME                                  READY   STATUS    RESTARTS   AGE     IP           NODE   NOMINATED NODE   READINESS GATES
+pod/mock-data-pool-6bb9778c47-zhwxs   1/1     Running   0          2m26s   10.42.0.3    ns14   <none>           <none>
+pod/mock-event-bus-fb85895f6-fqxtk    1/1     Running   0          2m26s   10.42.0.2    ns14   <none>           <none>
+pod/node-scheduler-56b87b6867-2kl7z   2/2     Running   0          2m26s   10.42.0.4    ns14   <none>           <none>
+pod/runtime-1-8658cc5fb7-5gl6h        1/1     Running   0          17s     10.42.0.12   ns14   <none>           <none>

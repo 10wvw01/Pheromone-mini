@@ -1,35 +1,22 @@
-# Pheromone-mini · Node Scheduler V1.3
+# Pheromone-mini · Node Scheduler V1.4
 
-单节点 Linux 事件驱动调度样机。当前验证范围为单业务 Pod 的 TC-01 和 TC-02。见 [Kubernetes 实测报告](docs/kubernetes-single-report.md) 和 [原始证据](test-results/v1.3/kubernetes-single)。之前的本机多进程测试单独归档。
+单节点 Go 样机。数据提交后向固定主题 `data.written` 发布通知。Scheduler 按 Bucket 和 Key 精确匹配 BY_NAME，未命中才按 Bucket 匹配 IMMEDIATE。每个目标独立准入、调度、入队、执行和结算。末端写入也会发布，请把 IMMEDIATE 的输出放在无触发规则的独立桶。
 
-[离线设计入口](docs/V1.3/index.html) · [155 项追踪](docs/implementation-traceability.md) · [架构审查](docs/architecture-review.md) · [设计决定](docs/implementation-decisions.md) · [复用记录](docs/code-reuse-report.md) · [部署指南](docs/deployment-guide.md) · [历史本机性能报告](docs/performance-report.md)
-
-## 从消息到输出
-
-1. business-runtime 的控制协程通过会话 SDK 写入外部消息。
-2. mock-data-pool 保存实际字节，按独立的 Data-Event 规则发布事件。mock-event-bus 通过 NDJSON 推送完整 Event。
-3. node-scheduler 只按 EventName 查内存索引。各 Task 分别过滤、评分、预占并经 HTTP 下发。
-4. business-runtime 本地准入后入队。Worker 下载或复用 Go 插件，校验摘要，解析入口并执行。SDK 写回结果可能触发下一事件。
-
-|目录|职责|
+|进程入口|职责|
 |---|---|
-|cmd|四个独立程序及依赖装配|
-|pkg/contract、pkg/taskapi|跨进程契约、插件 ABI|
-|internal/node|Group、制品、事件、触发、节点账本、评分调度和状态|
-|internal/runtime|进程生命周期、本地准入、任务队列、控制协程及 Worker|
-|internal/resource|两端共享的无状态预算策略|
-|internal/communication、internal/adapter|内部 HTTP、用户管理、数据池接入|
-|internal/platform、internal/mock|MinIO、时钟、cgroup v2、插件、日志及三个 Mock 模块|
-|examples、config|Task A、B、C、Group JSON 和上游规则|
-|deploy、scripts、tests/e2e|镜像与清单、运行脚本、独立故障测试|
+|cmd/node-scheduler|App 和制品注册、恢复、统一订阅、触发、资源账本、评分、下发和状态|
+|cmd/business-runtime|资源采集、控制池、队列、执行池、真实 Go 插件和 Data SDK|
+|cmd/mock-data-pool|提交、读取、发布和会话清理|
+|cmd/mock-event-bus|有界分发和订阅握手|
 
-## 本机运行
+核心代码在 internal/node、runtime、mock 和 resource，通信在 internal/communication 和 adapter，基础设施在 internal/platform，协议与 ABI 在 pkg/contract 和 pkg/taskapi。Go 1.24.13、Linux amd64、CGO、gcc。插件与 Runtime 须同工具链、源码和构建参数。
 
-要求 Go 1.24.13、Linux amd64、CGO、GCC、systemd、cgroup v2、Python 3、curl、openssl 和 MinIO server、mc。使用专用目录与空闲端口。脚本通过 sudo -n 创建本次测试的临时服务。
+## 本机实测入口
+
+在独立 Linux systemd 主机设置 MINIO_BIN 和 MC_BIN 为可执行文件绝对路径，需要 cgroup v2 与 systemd-run 权限。
 
 ```bash
 export NS_HOME="$(mktemp -d)"
-export MINIO_BIN="$(command -v minio)" MC_BIN="$(command -v mc)"
 make check-env build verify
 scripts/local.sh start
 make register
@@ -37,27 +24,10 @@ make e2e
 scripts/local.sh stop
 ```
 
-`make register` 先用 multipart 上传各 SO 及构建信息，再 POST examples/scenarios 下的 JSON。管理令牌来自 ADMIN_TOKEN 或 NS_HOME/admin。上传和注册可重复执行，同名不同内容会被拒绝。只在受控网络中运行可信插件。
+register.sh 先向 POST /v1/artifacts 上传 task-abi-v2、v1.4 的 SO，再将 examples/{single_test,dual_test,long}/app.json 提交到 POST /v1/apps。GET /v1/apps 和 GET /v1/apps/{app} 查询。long 用于小规模准入检查。
 
-单实例测试包括 TC-01 的单任务、TC-02 的双任务和长任务重叠检查。测试检查输出字节和累加结果 200010000。
+## Kubernetes 和复核
 
-## 验证与归档
+见[部署指南](docs/v1.4/deployment-guide.md)。TC-01 为 TaskA，TC-02 为同源 TaskB、TaskC。运行 `OUT=/tmp/new-run scripts/k8s-samples.sh hot`，每轮 50 次预热和 500 次正式采样，各三轮。TC-03 与压力实验未执行。
 
-```bash
-make test check-architecture
-export OUT="$NS_HOME/experiment-1"
-make benchmark
-python3 scripts/analyze.py "$OUT" > "$OUT/summary.json"
-```
-
-本地性能脚本自行启动和停止服务，OUT 必须尚不存在。先结束手动部署。Kubernetes 使用独立的单业务 Pod 测试脚本，部署和预置缓存方法见[部署指南](docs/deployment-guide.md)。
-
-```bash
-make deploy-single
-make register
-make e2e
-python3 scripts/verify-k8s.py test-results/v1.3/kubernetes-single
-python3 scripts/analyze.py test-results/v1.3/kubernetes-single
-```
-
-实验使用可访问 Service 的独立测试客户端。运行期间请勿把测试端点暴露到公网。历史设计文件和旧实验保留，当前验证不运行 TC-03 或大规模并发压力实验。
+`scripts/verify-v14.sh` 可离线校验[归档](test-results/v1.4)并复算统计。参阅[设计入口](docs/V1.4/index.html)、[架构审查](docs/v1.4/architecture-review.md)、[需求追踪](docs/v1.4/implementation-traceability.md)、[验收](docs/v1.4/acceptance-report.md)、[性能](docs/v1.4/performance-report.md)。大写 V 目录保存正式设计，小写 v 目录保存实施资料，检出需区分路径大小写。

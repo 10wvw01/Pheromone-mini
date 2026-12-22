@@ -1,0 +1,89 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "mock-event-bus"
+  },
+  "spec": {
+    "replicas": 1,
+    "strategy": {
+      "type": "Recreate"
+    },
+    "selector": {
+      "matchLabels": {
+        "app": "mock-event-bus"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "mock-event-bus"
+        }
+      },
+      "spec": {
+        "nodeSelector": {
+          "kubernetes.io/hostname": "ns14"
+        },
+        "automountServiceAccountToken": false,
+        "containers": [
+          {
+            "name": "mock-event-bus",
+            "image": "pheromone-mini:v1.4",
+            "imagePullPolicy": "Never",
+            "command": [
+              "/opt/ns/mock-event-bus"
+            ],
+            "ports": [
+              {
+                "containerPort": 8083
+              }
+            ],
+            "env": [
+              {
+                "name": "LISTEN",
+                "value": "0.0.0.0:8083"
+              },
+              {
+                "name": "GOMAXPROCS",
+                "value": "2"
+              }
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/readyz",
+                "port": 8083
+              },
+              "periodSeconds": 2
+            }
+          }
+        ],
+        "hostAliases": [
+          {
+            "ip": "10.43.241.252",
+            "hostnames": [
+              "mock-data-pool"
+            ]
+          },
+          {
+            "ip": "10.43.207.181",
+            "hostnames": [
+              "mock-event-bus"
+            ]
+          },
+          {
+            "ip": "10.43.63.240",
+            "hostnames": [
+              "node-scheduler"
+            ]
+          },
+          {
+            "ip": "10.43.171.169",
+            "hostnames": [
+              "runtime-1"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -33,5 +33,6 @@
 6. 统一数据池使用共享内存作为业务对象存储介质，不做业务数据 IO 落盘。
 7. V1.4.2 不承诺跨节点调度、持久化恢复或 exactly-once。
 8. PID 是业务进程 ID，复用 RuntimeIdentity.ProcessID；Actor 固定运行在 Business Runtime 进程内，与该进程共用 PID，不单独部署。
-9. EventKey 由 (AppName, PoolEpoch, ObjRef.ID) 派生，替代独立随机 EventID；EventMatchKey 专用于 (AppName, Category, Type) 规则匹配。
+9. 当前场景按串行方式处理 Event，不定义 EventID/EventKey，不做事件去重；一次 Put 产生一个 Event，EVENT_ACK 通过该 Event 携带的 ObjRef 关联。EventMatchKey 仅用于 (AppName, Category, Type) 规则匹配。
 10. IPC 跨 Pod 传输采用序列化 Frame：Put/Get 数据面传业务对象字节，Event/Task 传 ObjRef 引用，Message 同时传 Gob 消息字节和 ObjRef 引用。
+11. Data Pool 对 Event 只发起一次通知尝试；通知失败或 ACK 超时返回 NotifyError，不自动重投，避免没有去重机制时重复创建下游工作项。

@@ -368,7 +368,7 @@ sequenceDiagram
 7. 将 Event 放入 Outbox。
 8. 尝试向 Node Scheduler 发送 Event，并等待首个 ACK 窗口。
 9. Node ACK 后释放 Event Owner；如果发送失败或 ACK 超时，返回 NotifyError，不自动重投，并按 Put 的 RetainUntil 管理对象保留期。
-10. 返回包含 ObjRef 和 EventKey 的 PutObjectResponse。
+10. 返回包含 ObjRef 的 PutObjectResponse。
 
 ### 8.3 失败回滚
 

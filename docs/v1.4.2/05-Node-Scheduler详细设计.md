@@ -174,7 +174,7 @@ Node 在 TaskEnvelope 中携带 SOName、SHA256 和 ABI 标识。Runtime 首次�
 
 ## 5. 触发规则配置与直接匹配
 
-Node Scheduler 不建立 EventMatchKey、TaskIndex、MessageIndex 或其他事件索引表。配置快照保留 app.json 中的 functions、messages 原始规则；收到 Event 后直接遍历对应规则并比较字段。
+Node Scheduler 不建立事件复合匹配键或额外事件索引表。配置快照保留 app.json 中的 functions、messages 原始规则；收到 Event 后直接遍历对应规则并比较字段。
 
 \`\`\`go
 type TriggerEventDefinition struct {
@@ -204,7 +204,7 @@ type MessageDefinition struct {
 - Message 路径只处理 Category=actor，直接遍历 AppSnapshot.Messages，比较每个 definition.TriggerEvents 中的 Category 和 Type。
 - 同一 Function/MessageDefinition 的 trigger_events 中，即使存在多个匹配项，对同一个 Event 也只生成一个对应工作项；匹配到后结束该 definition 的内层遍历。
 - 一个 Event 可以匹配多个不同 Function 或 MessageDefinition；每个匹配定义分别生成一个工作项。
-- 不构造复合 Key，不计算 Hash，不维护额外索引或去重结构。
+- 直接比较配置字段，不构造复合 Key，不计算 Hash，不维护额外索引或去重结构。
 - AppSnapshot 安装后只读；配置变更时整体构建并原子替换快照。
 
 该方式以配置规模较小、事件处理串行为前提，优先保持实现简单。只有未来测量证明直接遍历成为瓶颈，才考虑引入索引优化；索引不属于 V1.4.2 设计。
@@ -545,12 +545,12 @@ sequenceDiagram
     DP->>EC: EVENT_NOTIFY
     EC->>EC: Validate Event + ObjRef
     alt Category=task
-        EC->>TT: Scan functions[].trigger_events
+        EC->>TT: Compare Event with functions[].trigger_events
         TT->>EC: Task definitions
         EC->>DP: OBJECT_RETAIN per TaskID
         EC->>EC: Enqueue Task Staging
     else Category=actor
-        EC->>MM: Scan messages[].trigger_events
+        EC->>MM: Compare Event with messages[].trigger_events
         MM->>MM: Load SO + MessageBuilder + Gob Encode
         MM->>DP: OBJECT_RETAIN per MessageID
         MM->>EC: MessageEnvelope

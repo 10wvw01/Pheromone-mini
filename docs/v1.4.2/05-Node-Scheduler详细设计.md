@@ -222,7 +222,7 @@ func hasMatchingTrigger(event taskapi.Event, triggers []TriggerEventDefinition) 
 
 Task Trigger Manager 和 Message Manager 分别遍历 Functions、Messages，并调用上述字段比较逻辑。Event.AppName 在进入匹配流程前与 AppSnapshot.AppName 校验一次，不参与每条 trigger_events 的比较。
 
-该方式以配置规模较小、事件处理串行为前提，优先保持实现简单。只有未来测量证明直接遍历成为瓶颈，才考虑引入索引优化；索引不属于 V1.4.2 设计。
+该方式以当前单 App 配置规模和 Event 串行处理为前提，直接遍历 app.json 规则即可满足样机需求；V1.4.2 不引入额外匹配索引。
 
 ## 6. Event Consumer
 

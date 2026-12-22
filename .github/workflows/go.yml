@@ -12,66 +12,24 @@ jobs:
         with:
           go-version: '1.24.13'
           cache: false
-      - name: Format, build and verify
+      - name: Check source files
         run: |
-          # 先检查 Go 格式及 Python 脚本语法，再编译、执行示例并运行测试。
-          unformatted=$(gofmt -l api cmd internal tests examples mockpool testsupport shm)
-          if [ -n "$unformatted" ]; then
-            printf "Unformatted files:\n%s\n" "$unformatted"
-            gofmt -d api cmd internal tests examples mockpool testsupport shm
-            exit 1
-          fi
-          python3 -m py_compile scripts/v07-e2e.py scripts/v07-chain.py scripts/v07-latency-chain.py
+          gofmt -l cmd examples internal mock pkg tests | tee /tmp/unformatted
+          test ! -s /tmp/unformatted
+          python3 -m compileall -q scripts tests/e2e/v150
+          for script in scripts/v150/*.sh; do bash -n "$script"; done
           go mod verify
-          go build ./...
-          go run ./examples
-          go test -count=1 ./...
           go vet ./...
-          # 检查并发执行时的竞争，关闭竞态检测器默认的退出延迟。
-          GORACE=atexit_sleep_ms=0 go test -race -count=1 ./...
-      # 分别覆盖配置解析、通知入口和任务受理序列。
-      - name: Fuzz configuration and event sequences
+      - name: Build programs, business plugin and image archive
         run: |
-          go test ./tests/config -run='^$' -fuzz='^FuzzConfig$' -fuzztime=30s -parallel=4
-          go test ./tests/engine -run='^$' -fuzz='^FuzzNotify$' -fuzztime=30s -parallel=4
-          go test ./tests/engine -run='^$' -fuzz='^FuzzAdmissionSequence$' -fuzztime=30s -parallel=4
-
-  chain-quota-e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.24.13'
-          cache: false
-      - name: Real cgroup quota chain functional smoke
+          sudo apt-get update
+          sudo apt-get install -y busybox-static
+          make build
+      - name: Run unit, integration and race tests
+        run: GORACE=atexit_sleep_ms=0 make test
+      - name: Verify archived three-pod results
         run: |
-          set -euo pipefail
-          build=$(mktemp -d)
-          delegated="/sys/fs/cgroup/pheromone-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          sudo mkdir "$delegated"
-          trap 'sudo rmdir "$delegated"; rm -rf "$build"' EXIT
-          bash scripts/v07.sh build "$build"
-          sudo env PATH="$PATH" GOMAXPROCS=2 PHEROMONE_V07_BUILD="$build" \
-            bash scripts/v07.sh e2e --chain --delegated-path "$delegated" \
-            --rounds 3 --results "$RUNNER_TEMP/chain-quota-functional" --queue-backend shared
-          sudo env PATH="$PATH" GOMAXPROCS=2 PHEROMONE_V07_BUILD="$build" \
-            bash scripts/v07.sh latency-chain --delegated-path "$delegated" \
-            --rounds 1 --warmup 1 --samples 5 --unblocked --direct-readable \
-            --results "$RUNNER_TEMP/chain-quota-unblocked" --queue-backend shared
-          sudo env PATH="$PATH" GOMAXPROCS=2 PHEROMONE_V07_BUILD="$build" \
-            bash scripts/v07.sh latency-chain --delegated-path "$delegated" \
-            --rounds 1 --warmup 1 --samples 5 --unblocked --direct-readable \
-            --defer-worker-logs --batch-trace \
-            --results "$RUNNER_TEMP/chain-low-noise" --queue-backend shared
-          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/chain-low-noise"
-          python3 -B scripts/v07-latency-analyze.py "$RUNNER_TEMP/chain-low-noise"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: chain-quota-evidence
-          path: |
-            ${{ runner.temp }}/chain-quota-functional
-            ${{ runner.temp }}/chain-quota-unblocked
-            ${{ runner.temp }}/chain-low-noise
+          results=$(mktemp -d)
+          tar -xzf test-results/v1.5.0/three-pods/raw.tar.gz -C "$results"
+          RESULTS="$results" python3 tests/e2e/v150/verify.py
+          diff -u test-results/v1.5.0/three-pods/latency.csv "$results/performance/latency.csv"

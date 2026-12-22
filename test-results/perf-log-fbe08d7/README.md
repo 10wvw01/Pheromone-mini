@@ -47,7 +47,7 @@ G4 的 A 与 B/C/D 差距分别由 25.099、28.929、34.257 降到 0.840、1.330
 
 每项 30 轮，每轮目标 100 ms。统计对象是各轮 Go benchmark 的平均 µs/op，分位数描述轮间波动，不能当作单次调用尾延迟。取时 Mean 0.188387，单条 Mark（含取时）0.229050，给定时间戳单条 Save 0.028241。五条已有时间戳逐条写入 0.141183，批量写入 0.093420，节省约 33.83%，摊至每条 0.018684。原有取时仍保留，因此批写降幅不等于整链降幅。
 
-[六项统计](bench-us.csv) · [仓库基准原始输出](bench.log) · [独立 Mark 输出](mark.log) · [仅测试用 overlay](mark.sh)
+[六项统计](bench-us.csv) · [仓库基准原始输出](bench.log) · [独立 Mark 输出](mark.log) · [仅测试用 overlay](https://github.com/10wvw01/Pheromone-mini/blob/989f3a0d7ce76bcd1e310b78c905e641c7a1dac5/test-results/perf-log-fbe08d7/mark.sh)
 
 ## 完整性
 

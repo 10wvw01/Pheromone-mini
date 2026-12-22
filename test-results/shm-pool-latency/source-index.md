@@ -33,6 +33,6 @@
 | D15.finished | Worker 结束执行，输入 Pin 已释放，原有 Worker 状态恢复为空闲 | [chain_linux.go:203](../../cmd/business-process/chain_linux.go#L203) |
 | D16.enter、D16.release、D16.exit | Worker 进入测试屏障、控制命令发布关闭信号、Worker 实际退出等待 | [chain_linux.go:276](../../cmd/business-process/chain_linux.go#L276) · [chain_linux.go:354](../../cmd/business-process/chain_linux.go#L354) |
 | `data_sdk.put_start`、`data_sdk.committed` | D 的最终输出 Put 入口和同步 Hook 入口。最终输出 commit 与 D.T25 使用同一读数 | [chain_linux.go:459](../../cmd/business-process/chain_linux.go#L459) |
-| `cpu_load.started`、`cpu_load.stopped` | P1 真实 CPU 工作负载的 ticker 启停。控制器原始命令时间保存在 Session 的 `control` 中 | [chain_linux.go:485](../../cmd/business-process/chain_linux.go#L485) · [v07-chain.py](../../scripts/v07-chain.py) |
+| `cpu_load.started`、`cpu_load.stopped` | P1 真实 CPU 工作负载的 ticker 启停。控制器原始命令时间保存在 Session 的 `control` 中 | [chain_linux.go:485](../../cmd/business-process/chain_linux.go#L485) · [v07-chain.py](https://github.com/10wvw01/Pheromone-mini/blob/989f3a0d7ce76bcd1e310b78c905e641c7a1dac5/scripts/v07-chain.py) |
 
 历史详细模式的附加点仍沿用原有开关和源码。 [历史源码索引](../latency-breakdown/source-index.md)

@@ -17,7 +17,7 @@ P1/P2 各 256 MiB、1 Worker，配额 400m/800m，池容量 16/1。每任务申�
 
 以 CLOCK_MONOTONIC_RAW 逐条相减。正式样本合并后计算算术平均、最小、最近秩 P50/P95/P99 和最大值。原始 Trace、原生分析器输出及 Go 原始日志保留 ns，[对照表](tables.md)、[全量分段](latency-us.csv)、[节点差值](gap-us.csv)、[微基准](bench-us.csv) 统一为 µs。条件唤醒区间仅在对应事件存在时有定义，样本量见 N。无慢样本剔除。相邻任务输出提交和下一任务输入提交共用时间点，分位数不能相加。A/D 本地入池，B/C 经跨进程调度，T05→T21 路径不同。仅 B/C 逐次严格小于 1000 µs 参与验收，[达标表](pass.csv) 包含同链两次均通过的比例及两函数合并比例。
 
-主区间按 [分析器 LEVEL](../../scripts/v07-latency-analyze.py) 定义。data_write、ready_notice、trigger_match、task_build 分别为 T01→02、02→03、03→04、04→05。资源检查为 T05→06。dispatch_enqueue 为 T05→21。worker_wait、data_read、function、output_with_control 分别为 T21→22、22→23、23→24、24→25。schedule、before_run、task_e2e 自 T03 至 T21、22、24。from_data_write、through_output 自 T01 至 T24、25。细分沿用 [调度脚本](../chain-e2e-linux-20261212/scheduling-report.py)。A 差值为相同统计量相减，BCD 参考值取三个函数统计量的算术平均。
+主区间按 [分析器 LEVEL](https://github.com/10wvw01/Pheromone-mini/blob/989f3a0d7ce76bcd1e310b78c905e641c7a1dac5/scripts/v07-latency-analyze.py) 定义。data_write、ready_notice、trigger_match、task_build 分别为 T01→02、02→03、03→04、04→05。资源检查为 T05→06。dispatch_enqueue 为 T05→21。worker_wait、data_read、function、output_with_control 分别为 T21→22、22→23、23→24、24→25。schedule、before_run、task_e2e 自 T03 至 T21、22、24。from_data_write、through_output 自 T01 至 T24、25。细分沿用 [调度脚本](https://github.com/10wvw01/Pheromone-mini/blob/989f3a0d7ce76bcd1e310b78c905e641c7a1dac5/test-results/chain-e2e-linux-20261212/scheduling-report.py)。A 差值为相同统计量相减，BCD 参考值取三个函数统计量的算术平均。
 
 ## 复核命令
 

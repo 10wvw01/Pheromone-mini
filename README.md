@@ -38,7 +38,7 @@ Pheromone-mini/
 │   │   ├── manager/             # 注册、资源上报、任务历史和退出
 │   │   └── taskqueue/           # 有界 TaskID 队列
 │   ├── resource/                # Node 与 Runtime 共用的资源准入策略
-│   └── platform/                # 环境配置、插件加载、资源采集、日志和计时
+│   └── platform/                # 环境配置、插件加载、资源采集和计时
 ├── mock/                        # 样机依赖，实际使用共享内存和 UDS
 │   ├── datapool/                # memfd Arena、ObjRef、Owner、TTL、单槽通知
 │   ├── ipc/                     # UDS 分帧、请求响应、消息结构和 ACK
@@ -64,7 +64,7 @@ Pheromone-mini/
 
 **开发业务**从 [app.json](examples/v150/app.json)、[业务 ABI](pkg/taskapi/task.go) 和 [示例插件](examples/v150/plugin/main.go) 开始。**排查触发链路**可依次查看 [SDK 客户端](mock/datasdk/client.go)、[数据池服务](mock/datapool/server.go)、[事件暂存](internal/node/stage.go)、[调度器](internal/node/scheduler/schedule.go) 和 [Runtime](internal/runtime/runtime.go)。
 
-根目录的 `config/runtime-policy.json` 是历史对象存储策略，`testsupport/` 保留旧版测试配置。V1.5.0 的进程参数在 [internal/platform/config/](internal/platform/config/) 解析，部署时使用 [Kubernetes 清单](deploy/kubernetes/v150.yaml) 和上面的单份 app.json。
+V1.5.0 的进程参数在 [internal/platform/config/](internal/platform/config/) 解析，部署时使用 [Kubernetes 清单](deploy/kubernetes/v150.yaml) 和上面的单份 app.json。
 
 ## 构建与部署
 
@@ -100,7 +100,7 @@ func (a *Actor) OnMessage(m taskapi.Message)
 
 SDK 由框架注入，仅提供 `Put(obj any) (ObjRef, error)`、`Get(ref *ObjRef, dst any) error`。Put 接收具名结构体或它的非空指针。Get 需要同名结构体的非空指针。对象为 JSON，Gob 仅用于动态消息值。消息类型在两端导入的公共包 init 中注册。替换示例 Actor 时，在 cmd/business-runtime 中绑定相应业务处理器并同步编译。插件与主程序须使用相同工具链、依赖、CGO 和构建参数。
 
-若 errors.As 匹配 *taskapi.NotifyError，引用有效，通知结果未知，禁止重投。示例直接调用 `Put`，不自动重试。收到 `EVENT_BACKPRESSURE` 时，Actor 停止当前批次，TaskA 将错误返回给 Runtime。Event ACK 表示工作项已完成构建、Retain 和暂存。Task 最终状态独立结算，Dispatch 结果未知时向原目标 Resolve。Message 允许按同一 MessageID 重试。系统不承诺 exactly-once。
+若 errors.As 匹配 *taskapi.NotifyError，引用有效，通知结果未知，禁止重投。示例直接调用 `Put`，不自动重试。收到 `EVENT_BACKPRESSURE` 时，Actor 停止当前批次，TaskA 将错误返回给 Runtime。Event ACK 表示工作项已完成构建、Retain 和暂存。Node 发出 ACK 后即可调度，数据池收到 ACK 并释放事件槽位需要时间。因此即使示例按会话串行运行，下一次 Put 也可能遇到背压。Task 最终状态独立结算，Dispatch 结果未知时向原目标 Resolve。Message 允许按同一 MessageID 重试。系统不承诺 exactly-once。
 
 ## 验证
 
@@ -123,4 +123,4 @@ sudo env OUT=build/queue /usr/bin/python3 tests/e2e/v150/queue_full.py
 OUT=build/soak python3 tests/e2e/v150/soak.py >build/memory.csv
 ```
 
-[冻结设计](docs/v1.5.0/README.md) · [迁移追踪](docs/v1.5.0/implementation.md) · [单业务进程全量复测](test-results/v1.5.0/three-pods/README.md) · [历史验收报告](test-results/v1.5.0/REPORT.md)。历史 HTTP、MinIO 和单 Pod 脚本仅供对应旧版本复核，V1.5.0 入口为 Makefile、scripts/v150 和 tests/e2e/v150。
+[冻结设计](docs/v1.5.0/README.md) · [迁移追踪](docs/v1.5.0/implementation.md) · [单业务进程全量复测](test-results/v1.5.0/three-pods/README.md) · [历史验收报告](test-results/v1.5.0/REPORT.md)。旧版本的测试与分析脚本可从清理前的提交 `989f3a0` 查阅。

@@ -285,6 +285,48 @@ PutService 依次协调 Event Slot 预留、ObjectManager.Store、Event Trigger.
 
 这些是 Data Pool 内部接口，不是用户 Data SDK 的公开 API。
 
+### 7.1 Get 的完整读取路径
+
+```mermaid
+sequenceDiagram
+    participant APP as Task / Actor 业务代码
+    participant SDK as DataSDK
+    participant UDS as Data Pool UDS Server
+    participant GS as GetService
+    participant OM as Object Manager
+    participant IDX as Object Index
+    participant ARENA as mmap Arena
+
+    APP->>SDK: Get(&ObjRef, &dst)
+    SDK->>SDK: 构造 GetObjectRequest(AppName, ObjRef)
+    SDK->>UDS: GET_OBJECT (JSON Envelope + Frame)
+    UDS->>GS: Get(AppName, ObjRef)
+    GS->>OM: Read(AppName, ObjRef)
+    OM->>IDX: 查询 AppName + ObjRef.ID
+    IDX-->>OM: ObjectMeta(Offset, Size, Type, Epoch, State)
+    OM->>OM: 校验 Type / PoolEpoch / State / Bounds
+    OM->>ARENA: 复制 Arena[Offset:Offset+Size]
+    ARENA-->>OM: 独立 []byte
+    OM-->>GS: 序列化对象字节
+    GS-->>UDS: GetObjectResponse(Data)
+    UDS-->>SDK: GET_OBJECT_RESP
+    SDK->>SDK: json.Unmarshal(Data, dst)
+    SDK-->>APP: 返回 dst 或错误
+```
+
+读取步骤：
+
+1. 业务代码传入 ObjRef 和目标结构体指针 dst。
+2. DataSDK 取自身绑定的 AppName，与 ObjRef 一起构造 GET_OBJECT 请求，通过 UDS 发送给 Data Pool。
+3. Data Pool 以 `AppName + ObjRef.ID` 查询进程内 Object Index；ObjRef 本身不携带 Arena 地址或 Offset。
+4. Object Manager 校验 ObjRef.Type、PoolEpoch、对象状态，以及 Offset/Size 是否落在 Arena 有效范围内。
+5. 在防止 Reaper 并发回收的临界区内，将 mmap Arena 中对应字节复制到独立 Go `[]byte`。锁不跨 IPC 网络写入。
+6. Data Pool 将字节放入 GET_OBJECT_RESP，通过 UDS 返回。跨 Pod 传输的是序列化字节，不是共享内存指针。
+7. DataSDK 对返回字节执行 JSON Unmarshal，写入调用方提供的 dst。
+8. Get 完成后，业务进程持有的是自己的 Go 对象副本；后续 Data Pool 回收 Arena 中的原始对象，不会使已经返回的 dst 失效。
+
+因此，ObjRef 是“查找数据的逻辑句柄”，不是数据地址。真正的地址映射关系只存在于 Data Pool 内部的 Object Index：`ObjRef → ObjectMeta → Arena Offset/Size`。当前设计采用复制读取，不是跨 Pod 零拷贝。
+
 ## 8. Put 事务设计
 
 ### 8.1 Put 流程

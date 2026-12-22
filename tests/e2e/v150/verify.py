@@ -8,7 +8,7 @@ import tempfile
 import shutil
 import e2e
 
-root = Path(os.getenv("RESULTS", "build/three"))
+root = Path(os.getenv("RESULTS", "build/ack-e2e"))
 for name in ("go-test.log", "go-race.log"):
     text = (root/name).read_text()
     assert "FAIL" not in text and "SKIP" not in text and "DATA RACE" not in text
@@ -55,7 +55,10 @@ for i in ("1", "2", "3"):
         assert messages == ids(r"message=(\w+) pid="+pid+" ack=true", source)
         assert messages == ids(r"message=(\w+) pid="+pid+" result=<nil>", node)
         print("linked", i, phase, n)
-assert "objects=0 owners=0 reclaimed=3306" in (perf/"reclamation.log").read_text()
+reclaimed = (perf/"reclamation.log").read_text().splitlines()[-1]
+assert "used=0 " in reclaimed and "objects=0 owners=0 reclaimed=3306" in reclaimed
+assert "pending=false puts=3306 gets=4959 errors=0 pressure=0 full=0 notify_errors=0" in reclaimed
+print("performance pool reclaimed, zero pressure")
 assert "fault checks passed" in (root/"faults.log").read_text()
 assert "after_crash 1" in (root/"resolve.log").read_text()
 assert "after_queue 1" in (root/"queue.log").read_text()
@@ -72,11 +75,21 @@ def soak(role):
 
 
 assigned = re.findall(r"metric=schedule ns=\d+ task=(\w+) target=(\w+)", soak("node"))
+pool = soak("pool")
+assert "EVENT_BACKPRESSURE" not in pool
+assert " used=0 " in pool.splitlines()[-1] and "objects=0 owners=0" in pool.splitlines()[-1]
 raw = soak("source")
+assert "timeout session=" not in raw and "put error=" not in raw
 loads = re.findall(r"metric=load .*?task=(\w+) source=(\w+) target=(\w+)", raw)
 pids = {target for _, _, target in loads}
 assert len(pids) == 1 and all(origin == target for _, origin, target in loads)
-assert raw.count("pid="+pids.pop()+" ack=true") == 2400
+pid = pids.pop()
+received = re.findall(r"message=(\w+) pid="+pid+" ack=true", raw)
+delivered = re.findall(r"message=(\w+) pid="+pid+" result=<nil>", soak("node"))
+assert len(received) == len(set(received)) == 2400 and sorted(received) == sorted(delivered)
+sessions = re.findall(r"metric=e2e ns=\d+ session=(\S+) ref=", raw)
+assert sessions == [f"soak{i:02d}-{j}" for i in range(24) for j in range(100)]
+print("linked soak messages and sessions", len(received))
 executed = [(task, target) for task, _, target in loads]
 assert sorted(x[0] for x in loads) == sorted(re.findall(r"metric=execution ns=\d+ task=(\w+)", raw))
 print("source executions", len(loads))

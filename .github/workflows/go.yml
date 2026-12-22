@@ -30,6 +30,6 @@ jobs:
       - name: Verify archived three-pod results
         run: |
           results=$(mktemp -d)
-          tar -xzf test-results/v1.5.0/three-pods/raw.tar.gz -C "$results"
+          tar -xzf test-results/v1.5.0/ack-handoff/raw.tar.gz -C "$results"
           RESULTS="$results" python3 tests/e2e/v150/verify.py
-          diff -u test-results/v1.5.0/three-pods/latency.csv "$results/performance/latency.csv"
+          diff -u test-results/v1.5.0/ack-handoff/latency.csv "$results/performance/latency.csv"

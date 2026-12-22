@@ -100,11 +100,11 @@ func (a *Actor) OnMessage(m taskapi.Message)
 
 SDK 由框架注入，仅提供 `Put(obj any) (ObjRef, error)`、`Get(ref *ObjRef, dst any) error`。Put 接收具名结构体或它的非空指针。Get 需要同名结构体的非空指针。对象为 JSON，Gob 仅用于动态消息值。消息类型在两端导入的公共包 init 中注册。替换示例 Actor 时，在 cmd/business-runtime 中绑定相应业务处理器并同步编译。插件与主程序须使用相同工具链、依赖、CGO 和构建参数。
 
-若 errors.As 匹配 *taskapi.NotifyError，引用有效，通知结果未知，禁止重投。示例直接调用 `Put`，不自动重试。收到 `EVENT_BACKPRESSURE` 时，Actor 停止当前批次，TaskA 将错误返回给 Runtime。Event ACK 表示工作项已完成构建、Retain 和暂存。Node 发出 ACK 后即可调度，数据池收到 ACK 并释放事件槽位需要时间。因此即使示例按会话串行运行，下一次 Put 也可能遇到背压。Task 最终状态独立结算，Dispatch 结果未知时向原目标 Resolve。Message 允许按同一 MessageID 重试。系统不承诺 exactly-once。
+若 errors.As 匹配 *taskapi.NotifyError，引用有效，通知结果未知，禁止重投。示例直接调用 `Put`，不自动重试。收到 `EVENT_BACKPRESSURE` 时，Actor 停止当前批次，TaskA 将错误返回给 Runtime。Event ACK 表示工作项已完成构建、Retain 和暂存。Node 写完 ACK 后即可调度。若完整 ACK 已到达订阅 Socket 或正在校验，数据池先完成该事件的清理再判断槽位是否可用。槽位占用且尚无完整 ACK 时，Put 返回背压，既不写入对象也不重投。Task 最终状态独立结算，Dispatch 结果未知时向原目标 Resolve。Message 允许按同一 MessageID 重试。系统不承诺 exactly-once。
 
 ## 验证
 
-执行 `go test ./tests/...` 运行模块测试，执行 `make test` 检查全仓库及 race。最新结果的离线核验命令见[复测报告](test-results/v1.5.0/three-pods/README.md)。
+执行 `go test ./tests/...` 运行模块测试，执行 `make test` 检查全仓库及 race。最新结果的离线核验命令见[复测报告](test-results/v1.5.0/ack-handoff/README.md)。
 
 先确认三个 Pod Ready。以下命令只在本地示例 Actor 写入启动指令，业务数据经真实 SDK、Arena 和插件往返。
 
@@ -123,4 +123,4 @@ sudo env OUT=build/queue /usr/bin/python3 tests/e2e/v150/queue_full.py
 OUT=build/soak python3 tests/e2e/v150/soak.py >build/memory.csv
 ```
 
-[冻结设计](docs/v1.5.0/README.md) · [迁移追踪](docs/v1.5.0/implementation.md) · [单业务进程全量复测](test-results/v1.5.0/three-pods/README.md) · [历史验收报告](test-results/v1.5.0/REPORT.md)。旧版本的测试与分析脚本可从清理前的提交 `989f3a0` 查阅。
+[冻结设计](docs/v1.5.0/README.md) · [迁移追踪](docs/v1.5.0/implementation.md) · [单业务进程全量复测](test-results/v1.5.0/ack-handoff/README.md) · [历史验收报告](test-results/v1.5.0/REPORT.md)。旧版本的测试与分析脚本可从清理前的提交 `989f3a0` 查阅。

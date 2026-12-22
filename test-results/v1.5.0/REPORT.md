@@ -1,6 +1,6 @@
 # V1.5.0 四 Pod 历史验收报告
 
-当前单业务进程部署的结果见[三 Pod 复测报告](three-pods/README.md)。
+当前单业务进程部署的结果见[ACK 修复后复测报告](ack-handoff/README.md)，此前的[三 Pod 复测报告](three-pods/README.md)保留供对照。
 
 2026-12-23，Asia/Shanghai。容器日志为 UTC。测试对象为 `0fec667a7fd065834393885b9619e83de899aad2` 的三个可执行程序及同批 Go 插件。后续提交补充测试、脚本、文档和证据。原始环境、制品 SHA256 见 [environment.txt](environment.txt)。
 

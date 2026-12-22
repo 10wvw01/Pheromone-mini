@@ -222,7 +222,7 @@ type EventDTO struct {
 }
 ```
 
-EventDTO 是 Wire 结构，不能包含 Go 指针。传输后接收端重建为逻辑 Event。Event 通知只携带事件元数据和 ObjRef，不携带业务对象 Data 字节。EventKey 由 AppName、PoolEpoch 和当前唯一 ObjRef.ID 组成；EventDTO 中的 AppName、PoolEpoch 与 EventKey 对应字段必须一致，且 EventKey.ObjRefID 必须等于当前唯一 ObjRef.ID。
+EventDTO 是 Wire 结构，不能包含 Go 指针。传输后接收端重建为逻辑 Event。Event 通知只携带事件元数据和 ObjRef，不携带业务对象 Data 字节。PoolEpoch 用于校验 ObjRef 是否属于当前 Data Pool 实例，不承担事件身份或去重职责。
 
 ### 6.4 TaskEnvelope
 
@@ -292,17 +292,17 @@ Put/Get、Runtime 注册、资源上报、Task Dispatch、Task Resolve 和 Messa
 
 ### 8.2 Event ACK 语义
 
-EVENT_ACK 的关联身份是 EventKey，而不是 RequestID 或独立随机 EventID。
+EVENT_ACK 通过当前 Event 的 ObjRef 关联待确认通知。当前一次 Event 只包含一个 ObjRef，因此 ACK 无需独立事件标识。
 
 ```go
 type EventAckDTO struct {
-    EventKey taskapi.EventKey `json:"event_key"`
+    ObjRef taskapi.ObjRef `json:"obj_ref"`
 }
 ```
 
 EVENT_ACK 表示：
 
-- Event 已通过基本校验，Node Scheduler 已完成 EventKey 去重检查。
+- Event 已通过基本校验，Node Scheduler 已完成规则匹配和下游工作项构建。
 - Node 已完成该 Event 对应的 functions/messages 匹配和下游工作项构建。
 - 对每个生成的 Task/Message，Node 已为其需要的 ObjRef 完成 OBJECT_RETAIN，确保 Event ACK 后对象不会因 Event 引用释放而提前回收。
 - Task/Message 工作项已进入 Node 的有界内存 staging 队列。

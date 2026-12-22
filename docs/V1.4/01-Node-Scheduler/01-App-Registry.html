@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head><meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/><title>App 注册管理 | Node Scheduler V1.4</title><link href="../assets/vendor/prism.css" rel="stylesheet"/><link href="../assets/css/style.css" rel="stylesheet"/></head><body data-root="../"><header><button aria-label="打开导航" class="menu-toggle" id="menu">☰</button><a class="brand" href="../index.html"><span class="brand-mark">▦</span><span>Node Scheduler<small>V1.4 软件设计方案</small></span></a><div class="spacer"></div><input aria-label="全文文档索引检索" class="searchbox" id="doc-search" placeholder="检索章节 / GR-01" type="search"/><button id="theme" title="切换明暗主题">明暗</button><button class="print" id="print">打印</button></header><div class="search-results" hidden="" id="search-results"></div><div class="shell"><aside aria-label="文档导航" class="sidebar"><a class="navlink" href="../index.html"><span class="num">00</span>总体软件设计</a><div class="nav-group">Node Scheduler</div><a aria-current="page" class="navlink active" href="../01-Node-Scheduler/01-App-Registry.html"><span class="num">01</span>App 注册管理</a><a class="navlink" href="../01-Node-Scheduler/02-Artifact-Manager.html"><span class="num">02</span>SO 制品管理</a><a class="navlink" href="../01-Node-Scheduler/03-Event-Consumer.html"><span class="num">03</span>事件订阅与消费</a><a class="navlink" href="../01-Node-Scheduler/04-Task-Trigger-Manager.html"><span class="num">04</span>Task 触发管理</a><a class="navlink" href="../01-Node-Scheduler/05-Node-Resource-Manager.html"><span class="num">05</span>节点资源管理</a><a class="navlink" href="../01-Node-Scheduler/06-Scheduling-Manager.html"><span class="num">06</span>调度管理</a><a class="navlink" href="../01-Node-Scheduler/07-Task-State-Manager.html"><span class="num">07</span>Task 状态管理</a><div class="nav-group">Business Runtime</div><a class="navlink" href="../02-Business-Runtime/08-Runtime.html"><span class="num">08</span>Runtime 管理</a><a class="navlink" href="../02-Business-Runtime/09-Task-Queue.html"><span class="num">09</span>Task Queue</a><a class="navlink" href="../02-Business-Runtime/10-Coroutine-Pool-1.html"><span class="num">10</span>Coroutine Pool 1 控制协程池</a><a class="navlink" href="../02-Business-Runtime/11-Coroutine-Pool-2.html"><span class="num">11</span>Coroutine Pool 2 Worker 协程池及 SO 动态加载</a><div class="nav-group">Mock Modules</div><a class="navlink" href="../03-Mock-Modules/12-Framework-Data-SDK.html"><span class="num">12</span>编程框架 SDK / Data SDK（Mock）</a><a class="navlink" href="../03-Mock-Modules/13-Data-Pool.html"><span class="num">13</span>统一数据池（Mock）</a><a class="navlink" href="../03-Mock-Modules/14-Event-Bus.html"><span class="num">14</span>Event Bus（Mock）</a><div class="nav-group">公共支撑</div><a class="navlink" href="../04-Common/15-Common-Infrastructure.html"><span class="num">15</span>公共支撑能力</a><div class="nav-group">专项设计</div><a class="navlink" href="../05-Special-Design/16-API-Specification.html"><span class="num">16</span>API 接口规格</a><a class="navlink" href="../05-Special-Design/17-Deployment-and-Engineering.html"><span class="num">17</span>部署与工程实现</a><a class="navlink" href="../05-Special-Design/18-Test-and-Acceptance.html"><span class="num">18</span>功能与性能测试验收</a></aside><main class="main"><article class="article"><div class="breadcrumb"><a href="../index.html">总体设计</a> / App 注册管理</div><div class="hero"><div class="eyebrow">V1.4 · Design Document 01</div><h1>App 注册管理</h1><div class="sub">设计版本：V1.4 · 设计基线：V1.4 · 单节点事件驱动调度 · 未实机验证</div></div><h2 id="section-01">01 模块概述</h2><p>App Registry 是 Node Scheduler 管理面，负责 app.json 的注册、校验、持久化、恢复及查询。函数静态定义与代码制品分离；MinIO 是权威存储，不可变内存索引是运行时读取视图。</p><h2 id="section-02">02 功能需求</h2>
+<div class="table-wrap"><table><thead><tr><th>编号</th><th>功能点</th><th>功能需求</th></tr></thead><tbody><tr><td><span class="req-id" id="GR-01">GR-01</span></td><td>App 定义</td><td>支持定义独立 App（函数定义与触发规则管理单元）</td></tr><tr><td><span class="req-id" id="GR-02">GR-02</span></td><td>函数定义</td><td>配置 SOName、FuncName；FuncName 在 App 内唯一</td></tr><tr><td><span class="req-id" id="GR-03">GR-03</span></td><td>函数资源定义</td><td>支持 CPU、Memory 资源需求配置</td></tr><tr><td><span class="req-id" id="GR-04">GR-04</span></td><td>触发规则定义</td><td>配置 BY_NAME / IMMEDIATE 及一个或多个目标函数</td></tr><tr><td><span class="req-id" id="GR-05">GR-05</span></td><td>HTTP 配置上传</td><td>接收用户上传的 App JSON</td></tr><tr><td><span class="req-id" id="GR-06">GR-06</span></td><td>配置解析</td><td>解析 functions、triggers 及制品引用</td></tr><tr><td><span class="req-id" id="GR-07">GR-07</span></td><td>配置校验</td><td>校验 App、Bucket 归属、规则唯一性、函数引用、资源和制品</td></tr><tr><td><span class="req-id" id="GR-08">GR-08</span></td><td>SO 引用校验</td><td>校验配置关联的 SO 制品是否已上传</td></tr><tr><td><span class="req-id" id="GR-09">GR-09</span></td><td>App 注册</td><td>登记合法 App，处理重复注册及冲突</td></tr><tr><td><span class="req-id" id="GR-10">GR-10</span></td><td>MinIO 持久化</td><td>将合法 App 配置及必要注册信息存储至 MinIO</td></tr><tr><td><span class="req-id" id="GR-11">GR-11</span></td><td>配置加载</td><td>注册与重启恢复时安装不可变触发索引，不依赖 App 级订阅</td></tr><tr><td><span class="req-id" id="GR-12">GR-12</span></td><td>App 查询</td><td>查询函数定义、触发规则及加载状态</td></tr></tbody></table></div>
+<h2 id="section-03">03 功能边界</h2><p>仅支持注册、加载、查询；本期不实现注销、在线覆盖、启停、版本回滚、DIRECT 依赖；不参与事件订阅、运行时匹配、SO 加载及进程调度。</p><h2 id="section-04">04 软件架构</h2>
+<figure><a href="../assets/images/registry.svg" target="_blank"><img alt="App Registry 内部架构" src="../assets/images/registry.svg"/></a><figcaption>App Registry 内部架构 · 点击查看原图</figcaption></figure>
+<h2 id="section-05">05 核心业务流程</h2>
+<figure><a href="../assets/images/register.svg" target="_blank"><img alt="App 注册时序" src="../assets/images/register.svg"/></a><figcaption>App 注册时序 · 点击查看原图</figcaption></figure>
+<figure><a href="../assets/images/recover.svg" target="_blank"><img alt="Scheduler 重启恢复" src="../assets/images/recover.svg"/></a><figcaption>Scheduler 重启恢复 · 点击查看原图</figcaption></figure>
+<h2 id="section-06">06 核心数据结构</h2><pre><code class="language-json">{
+  "app_name": "demo_app",
+  "functions": [
+    {
+      "so_name": "task_a.so",
+      "func_name": "TaskA",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    },
+    {
+      "so_name": "task_b.so",
+      "func_name": "TaskB",
+      "resource": {
+        "cpu_cores": 0.4,
+        "memory_mb": 64
+      }
+    },
+    {
+      "so_name": "task_c.so",
+      "func_name": "TaskC",
+      "resource": {
+        "cpu_cores": 0.3,
+        "memory_mb": 64
+      }
+    },
+    {
+      "so_name": "task_d.so",
+      "func_name": "TaskD",
+      "resource": {
+        "cpu_cores": 0.2,
+        "memory_mb": 32
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "bucket": "demo",
+      "trigger_name": "to_a",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "input",
+        "functions": [
+          "TaskA"
+        ]
+      }
+    },
+    {
+      "bucket": "demo",
+      "trigger_name": "to_b",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "a_output",
+        "functions": [
+          "TaskB"
+        ]
+      }
+    },
+    {
+      "bucket": "demo",
+      "trigger_name": "to_c",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "b_output",
+        "functions": [
+          "TaskC"
+        ]
+      }
+    },
+    {
+      "bucket": "demo",
+      "trigger_name": "to_d",
+      "primitive_type": "BY_NAME",
+      "primitive": {
+        "key_name": "c_output",
+        "functions": [
+          "TaskD"
+        ]
+      }
+    }
+  ]
+}</code></pre><div class="table-wrap"><table><thead><tr><th>字段</th><th>类型</th><th>约束</th></tr></thead><tbody><tr><td>app_name</td><td>string</td><td>全局唯一，安全路径标识</td></tr><tr><td>functions</td><td>array</td><td>非空；func_name 在 App 内唯一</td></tr><tr><td>so_name</td><td>string</td><td>合法文件名，不含路径</td></tr><tr><td>func_name</td><td>string</td><td>Go 导出函数入口</td></tr><tr><td>resource.cpu_cores</td><td>number</td><td>正数，精度 0.001 核</td></tr><tr><td>resource.memory_mb</td><td>integer</td><td>正整数，实际 MiB</td></tr><tr><td>triggers</td><td>array</td><td>非空</td></tr><tr><td>bucket</td><td>string</td><td>非空；全局仅归属一个 App</td></tr><tr><td>trigger_name</td><td>string</td><td>App 内唯一</td></tr><tr><td>primitive_type</td><td>enum</td><td>BY_NAME / IMMEDIATE</td></tr><tr><td>primitive.key_name</td><td>string</td><td>BY_NAME 必填非空；IMMEDIATE 禁止配置</td></tr><tr><td>primitive.functions</td><td>array</td><td>非空、不重复，均引用本 App 的 func_name</td></tr></tbody></table></div><h2 id="section-07">07 详细功能设计</h2><p>AppName 全局唯一，FuncName 在 App 内唯一；制品身份 AppName + SOName，入口为 ArtifactRef + FuncName。同一函数可由多条规则引用；同一 Bucket/Key 最多一条 BY_NAME，同一 Bucket 最多一条 IMMEDIATE；一对多通过 functions 数组表达。Bucket 属于唯一 App；输出专用 Bucket 无规则时无需注册。不同 App 禁止声明同一触发 Bucket。拒绝未知字段、悬空引用、重复目标、非法路径和无效资源。</p><p>注册流程：解析与校验 → 查询已上传制品并固定 ArtifactRef → 在管理面串行锁中检查 App/Bucket 冲突及构建完整候选索引 → 持久化 apps/{app_name}/registration.json → 原子替换快照 → ACTIVE。相同配置幂等；不同配置拒绝覆盖。持久化失败不激活；若持久化后进程崩溃，重启恢复。</p><p>STORED：已持久化、未安装；ACTIVE：索引已安装。Scheduler 启动恢复所有记录后才能订阅；无效记录使 Scheduler NotReady。连接故障仅影响 Scheduler 消费就绪，不改变 App ACTIVE。在线注册不增建连接；以事件处理时读取的快照为准，注册前已消费的事件不重放。</p><h3 id="v14-detail-1">管理面边界</h3><p>Registry 仅依赖配置存储、Artifact 查询和索引安装端口；HTTP Handler 位于 internal/adapter/managementapi。</p><h2 id="section-08">08 接口设计</h2><div class="table-wrap"><table><thead><tr><th>API ID</th><th>Method / URL</th><th>入参</th><th>出参</th><th>异常</th></tr></thead><tbody><tr><td>MG-03</td><td>POST /v1/apps</td><td>完整 app.json</td><td>app_name, state=ACTIVE, function_count, trigger_count</td><td>INVALID_CONFIG / APP_CONFLICT / BUCKET_CONFLICT / ARTIFACT_NOT_FOUND / STORAGE_ERROR</td></tr><tr><td>MG-04</td><td>GET /v1/apps</td><td>无</td><td>App 列表及状态</td><td>STORAGE_ERROR</td></tr><tr><td>MG-05</td><td>GET /v1/apps/{app}</td><td>app</td><td>App 定义、触发规则及状态</td><td>404</td></tr></tbody></table></div><div class="table-wrap"><table><thead><tr><th>内部 API</th><th>调用方</th><th>语义</th></tr></thead><tbody><tr><td>RegisterApp(config)</td><td>HTTP Handler</td><td>AppConfig → App / error</td></tr><tr><td>LoadApps()</td><td>Scheduler 初始化</td><td>恢复记录 → error</td></tr><tr><td>GetApp(name)</td><td>管理接口</td><td>App / error</td></tr><tr><td>InstallIndex(index)</td><td>Registry → Task Trigger</td><td>原子发布完整不可变索引</td></tr></tbody></table></div><pre><code class="language-bash">curl -X POST http://localhost:8080/v1/apps \
+ -H "Authorization: Bearer $ADMIN_TOKEN" \
+ -H "Content-Type: application/json" --data-binary @app.json</code></pre><h2 id="section-09">09 并发与资源管理</h2><p>注册互斥保护 App/Bucket 唯一性；快照一次性发布，读侧无管理锁、无 MinIO I/O。旧快照可由已开始处理的事件继续使用。</p><h2 id="section-10">10 异常处理</h2><div class="table-wrap"><table><thead><tr><th>场景</th><th>处理</th></tr></thead><tbody><tr><td>非法 JSON、规则、函数</td><td>INVALID_CONFIG</td></tr><tr><td>制品缺失</td><td>ARTIFACT_NOT_FOUND</td></tr><tr><td>App/Bucket 冲突</td><td>APP_CONFLICT / BUCKET_CONFLICT</td></tr><tr><td>MinIO 失败</td><td>STORAGE_ERROR；不发布新快照</td></tr><tr><td>事件连接故障</td><td>Scheduler NotReady，App 保持 ACTIVE</td></tr></tbody></table></div><h2 id="section-11">11 配置参数</h2><p><code>minio.app_bucket=apps</code>；配置与制品在不同存储桶；不支持在线版本切换。</p><h2 id="section-12">12 代码组织</h2><p>主实现目录：<code>internal/node/registry</code>。同包单元测试使用 <code>*_test.go</code>；跨模块集成测试放在 <code>tests/</code>。构造函数显式注入必要依赖，禁止反向依赖装配层。详见 <a href="../05-Special-Design/17-Deployment-and-Engineering.html#section-07">V1.4 工程目录</a>。</p>
+<h2 id="section-13">13 测试验收</h2><p>AT-02/03/04：合法注册、相同配置幂等、不同配置冲突、Bucket 跨 App 冲突、重复规则、非法函数引用、持久化失败不激活、重启恢复；验证注册不新增订阅。</p><h2 id="section-14">14 设计决策与风险</h2><p>Bucket 全局归属是本期最小隔离选择，未来同名 Bucket 需要显式命名空间；旧配置不自动迁移，无事件重放。</p></article><footer class="footer">Node Scheduler V1.4 · Software Design Specification · 离线文档集</footer></main><aside aria-label="本页章节" class="toc"><strong>本页章节</strong><a href="#section-01">01 模块概述</a><a href="#section-02">02 功能需求</a><a href="#section-03">03 功能边界</a><a href="#section-04">04 软件架构</a><a href="#section-05">05 核心业务流程</a><a href="#section-06">06 核心数据结构</a><a href="#section-07">07 详细功能设计</a><a href="#section-08">08 接口设计</a><a href="#section-09">09 并发与资源管理</a><a href="#section-10">10 异常处理</a><a href="#section-11">11 配置参数</a><a href="#section-12">12 代码组织</a><a href="#section-13">13 测试验收</a><a href="#section-14">14 设计决策与风险</a></aside></div><button class="top-btn" type="button">↑ 顶部</button><script src="../assets/vendor/prism.js"></script><script src="../assets/vendor/prism-go.min.js"></script><script src="../assets/vendor/prism-json.min.js"></script><script src="../assets/vendor/prism-yaml.min.js"></script><script src="../assets/vendor/prism-bash.min.js"></script><script src="../assets/js/data.js"></script><script src="../assets/js/navigation.js"></script><script src="../assets/js/interactive.js"></script></body></html>

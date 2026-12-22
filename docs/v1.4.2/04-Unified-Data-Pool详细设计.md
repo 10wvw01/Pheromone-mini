@@ -266,7 +266,8 @@ Put 的事务由 PutService 编排，避免 Object Manager 直接依赖 Event Tr
 
 ```go
 type ObjectManager interface {
-    Store(ctx context.Context, appName, objectType string, pid *taskapi.PID, data []byte, initialOwner OwnerKey) (taskapi.ObjRef, error)
+    NewRef(objectType string) (taskapi.ObjRef, error)
+    Store(ctx context.Context, appName string, ref taskapi.ObjRef, pid *taskapi.PID, data []byte, initialOwner OwnerKey) error
     Read(ctx context.Context, appName string, ref taskapi.ObjRef) ([]byte, error)
     Retain(ctx context.Context, appName string, ref taskapi.ObjRef, owner OwnerKey, leaseUntil int64) error
     Release(ctx context.Context, appName string, ref taskapi.ObjRef, owner OwnerKey) error
@@ -345,10 +346,11 @@ sequenceDiagram
   OM->>OM: 校验 App / ObjectType / Size
   OM->>ED: Reserve()
   ED-->>OM: Reservation
+  OM->>OM: NewRef + Derive EventKey
   OM->>SHM: Allocate + Copy
   SHM-->>OM: Offset
-  OM->>OM: Create ObjRef + ObjectMeta(Event Owner)
-  OM->>ET: ObjectReady(ObjectType, ObjRef, PID)
+  OM->>OM: Create ObjectMeta(Event Owner)
+  OM->>ET: ObjectReady(ObjectType, ObjRef, EventKey, PID)
   ET->>ET: Build Event
   ET->>ED: Enqueue(Event)
   ED->>IPC: Deliver Event to Node
@@ -394,6 +396,7 @@ type ObjectReady struct {
     AppName    string
     ObjectType string
     ObjRef     taskapi.ObjRef
+    EventKey   taskapi.EventKey
     PID        *taskapi.PID
     CreatedAt  int64
 }
@@ -407,7 +410,7 @@ ObjectReady 是 Data Pool 内部事件，不通过用户 SDK 暴露。
 
 ```go
 taskapi.Event{
-    EventKey: eventKey,
+    EventKey: ready.EventKey,
     AppName:  appName,
     Category: rule.Category,
     Type:     rule.Type,
@@ -422,7 +425,7 @@ Data Pool 不匹配 functions/messages，不创建 Task，也不调用 SO。
 
 - 一个 ObjectReady 只构建一个 Event。
 - 一个 Event 当前只包含一个 ObjRef。
-- EventKey = (AppName, PoolEpoch, ObjRef.ID)，在当前 Pool Epoch 内唯一。OwnerKey.ID 使用 EventKey 的稳定、无歧义 Digest 表示，以便与现有 OwnerKey 结构兼容。
+- EventKey = (AppName, PoolEpoch, ObjRef.ID)，在当前 Pool Epoch 内唯一。OwnerKey.ID 使用 EventKey 的稳定、无歧义 Digest 表示，以便与现有 OwnerKey 结构兼容。EventKey.Digest 使用字段长度前缀编码后计算 SHA-256，避免简单字符串拼接产生歧义。
 - EventKey 不单独随机生成；同一 ObjRef 在同一 App/Pool Epoch 下始终派生出相同 EventKey。
 - Event 必须携带原始 PID。
 - Event 构建失败不能静默丢弃 ObjectReady。
@@ -444,7 +447,6 @@ Data Pool 不匹配 functions/messages，不创建 Task，也不调用 SO。
 ```go
 type PendingEvent struct {
     Event      taskapi.Event
-    EventKey   taskapi.EventKey
     Attempts   uint32
     NextRetry  int64
     CreatedAt  int64
